@@ -58,6 +58,7 @@
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { sceneRoomLink } from '$lib/domain/review-room-links';
 	import { SEED, connect, deriveSpine, disconnect, linksOf, spineOf, type SpineLink } from '$lib/domain/spine';
 	import type { Project, ProjectSummary, CanvasLayout, ShotReference } from '$lib/domain/schemas';
 	import { previousPick } from '$lib/domain/shot-references';
@@ -227,6 +228,12 @@
 		event.preventDefault();
 		ui.chatOpen = true;
 		agentTalk = true;
+	}
+	/** The icon rail's keys: / opens Search (the palette), I shows or hides the details column. */
+	function onRailKeydown(event: KeyboardEvent) {
+		if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || editing(event.target) || ui.paletteOpen) return;
+		if (event.key === '/') { event.preventDefault(); ui.paletteOpen = true; }
+		else if ((event.key === 'i' || event.key === 'I') && window.matchMedia('(min-width: 1024px)').matches) { event.preventDefault(); detailsOpen = !detailsOpen; }
 	}
 	function onAgentKeyup(event: KeyboardEvent) {
 		if (event.key === 'v' || event.key === 'V') agentTalk = false;
@@ -680,6 +687,8 @@
 
 	// --- Board groups (V1S-131): which set of shots the board shows (remembered per project).
 	let activeGroup = $state<string>(MAIN_GROUP);
+	/** The rail's Review Room icon: the open scene's folder there, else the project's; none when it is not stored there. */
+	const roomHref = $derived(activeProject && !doorShown ? sceneRoomLink(page.data.reviewRoomUrl, activeProject, isBoardView(activeGroup) ? MAIN_GROUP : activeGroup) : null);
 	const activeAssembly = $derived(activeProject && isAssemblyView(activeGroup) ? (activeProject.production.assemblies ?? []).find((a) => `${ASSEMBLY_VIEW}${a.assembly_id}` === activeGroup) ?? null : null);
 	/** Selected scene nodes in reading order, and the shots they play (story order within, benched skipped). */
 	/** Selected assembly items (scenes and single shots) in reading order. */
@@ -1446,7 +1455,7 @@
 
 
 <svelte:head><title>{activeProject ? `${activeProject.title} — Creative Studio Pro` : 'Creative Studio Pro'}</title></svelte:head>
-<svelte:window onkeydown={(event) => { canvasKey(event); onAgentKeydown(event); }} onkeyup={onAgentKeyup} onblur={() => (agentTalk = false)} />
+<svelte:window onkeydown={(event) => { canvasKey(event); onAgentKeydown(event); onRailKeydown(event); }} onkeyup={onAgentKeyup} onblur={() => (agentTalk = false)} />
 
 <div class="grid h-full min-w-0 overflow-x-hidden" style="grid-template-rows: auto minmax(0,1fr) 24px">
 	<!-- The top bar (Shots look 2): the crumb (series / project, its menu), the four stages (one with views opens them
@@ -1914,6 +1923,29 @@
 				</div>
 			</aside>
 		{/if}
+		<!-- The icon rail (Shots look 4): plain grey icons on the side tone; the open one takes the graphite fill.
+		     Each names itself and its key in a tooltip. On a phone it folds away with the other side columns. -->
+		<nav class="wa-icons iconrail hidden min-h-0 md:ml-[3px] md:flex" aria-label="Tools">
+			<button type="button" class="ib" data-tip="Search" data-key="/" aria-label="Search" aria-keyshortcuts="/" aria-pressed={ui.paletteOpen} onclick={() => (ui.paletteOpen = !ui.paletteOpen)}>
+				<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+			</button>
+			{#if roomHref}
+				<a class="ib" href={roomHref} target="_blank" rel="noopener" data-tip="Review Room" aria-label="Open in Review Room">
+					<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="9" rx="1.5"/><path d="M6.5 6l3 1.5-3 1.5z"/></svg>
+				</a>
+			{:else}
+				<button type="button" class="ib" data-tip="Review Room: not stored there yet" aria-label="Review Room" disabled>
+					<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="9" rx="1.5"/><path d="M6.5 6l3 1.5-3 1.5z"/></svg>
+				</button>
+			{/if}
+			<button type="button" class="ib max-lg:hidden" data-tip="Details" data-key="I" aria-label="Details" aria-keyshortcuts="I" aria-pressed={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
+				<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.2v.1"/></svg>
+			</button>
+			<span class="grow"></span>
+			<a class="ib" href="/settings" data-tip="Settings" aria-label="Settings">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3"/></svg>
+			</a>
+		</nav>
 	</div>
 
 	<!-- The Next line (24px): what is waiting on the operator. Stages and gates stay with their runs. -->
@@ -1941,6 +1973,19 @@
 	.layer-row b { font-size: 11px; font-weight: 500; }
 	.layer-row small { font: 9px var(--font-mono); color: #626b70; }
 	.wordmark { color: var(--color-ink-2); letter-spacing: 0.24em; }
+	/* The icon rail (Shots look 4): 30px squares, grey; hover and the open one take the grey fills only, no colour. */
+	.iconrail { flex-direction: column; align-items: center; gap: 4px; padding: 5px 0 8px; border-radius: 10px; background: var(--color-side); }
+	.iconrail .ib { position: relative; display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--color-ink-3); cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+	.iconrail .ib svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+	.iconrail .ib:hover { background: oklch(.2 .0036 70 / .7); color: var(--color-ink); }
+	.iconrail .ib[aria-pressed='true'] { background: var(--color-selected); color: var(--color-ink); }
+	.iconrail .ib:disabled { opacity: .45; cursor: default; }
+	.iconrail .ib:disabled:hover { background: none; color: var(--color-ink-3); }
+	.iconrail .ib:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
+	/* The tooltip: name, then the key in mono, to the left of the icon. */
+	.iconrail .ib:hover::after { content: attr(data-tip); position: absolute; top: 50%; right: calc(100% + 8px); z-index: 50; transform: translateY(-50%); border-radius: 5px; background: oklch(.22 .004 70); padding: 4px 8px; color: var(--color-ink); font: 12px var(--font-sans); white-space: nowrap; pointer-events: none; box-shadow: 0 6px 18px #0008; }
+	.iconrail .ib[data-key]:hover::after { content: attr(data-tip) '\2002' attr(data-key); }
+
 	/* The crumb: series in grey, the project in ink; it opens the project menu. */
 	.crumb { display: flex; min-width: 0; max-width: min(340px, 100%); align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
 	.crumb:hover, .crumb[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); }
