@@ -32,3 +32,10 @@ test('a stage with views and the crumb open joined dropdowns, drawn as a tone wi
 	expect(joined).toContain("event.key === 'Escape'");
 	expect(joined).toContain('onpointerdowncapture');
 });
+
+test('at phone width the bar stays one row: no wrap, the wordmark gives way, the series truncates', () => {
+	expect(bar).toContain('flex-nowrap');
+	expect(bar).not.toContain('flex-wrap');
+	expect(bar).toMatch(/class="wordmark[^"]*max-sm:hidden/);
+	expect(page).toMatch(/\.crumb \.series \{[^}]*text-overflow: ellipsis/);
+});

@@ -1436,12 +1436,12 @@
 <div class="grid h-full min-w-0 overflow-x-hidden" style="grid-template-rows: auto minmax(0,1fr) 24px">
 	<!-- The top bar (Shots look 2): the crumb (series / project, its menu), the four stages (one with views opens them
 	     in a menu joined to the bar) and Review Room's state. It never clips, so its menus can hang below it. -->
-	<div class="topbar relative z-40 flex min-h-[40px] min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 pr-3 pl-3.5">
-		<span class="wordmark cp shrink-0" aria-label="Creative Studio Pro">Studio</span>
+	<div class="topbar relative z-40 flex h-[40px] min-w-0 flex-nowrap items-center gap-x-3 pr-3 pl-3.5 max-sm:gap-x-1.5 max-sm:px-1.5">
+		<span class="wordmark cp shrink-0 max-sm:hidden" aria-label="Creative Studio Pro">Studio</span>
 		<span class="relative min-w-0 shrink">
 			<button type="button" class="crumb" bind:this={crumbButton} aria-haspopup="menu" aria-expanded={menuOpen} title={activeProject ? `${activeProject.title}: switch project, new, publish, the app's pages` : 'Open a project'} onclick={() => { menuOpen = !menuOpen; publishOpen = false; }}>
 				{#if crumb}
-					{#if crumb.series}<span class="text-ink-2">{crumb.series} /</span>{/if}<b>{crumb.name}</b>
+					{#if crumb.series}<span class="series">{crumb.series} /</span>{/if}<b>{crumb.name}</b>
 				{:else}
 					<b>{projects.length ? 'Open a project' : 'No project open'}</b>
 				{/if}
@@ -1923,7 +1923,10 @@
 	.crumb { display: flex; min-width: 0; max-width: 340px; align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
 	.crumb:hover, .crumb[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); }
 	.crumb:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
-	.crumb b { overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
+	.crumb b { min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
+	/* On a narrow screen the series gives way first (ellipsis), the project's code last; nothing wraps. */
+	.crumb .series { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--color-ink-2); text-overflow: ellipsis; }
+	.crumb b { flex: 0 0 auto; max-width: 100%; }
 	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
 	.caret { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 160ms ease; }
 	.stage[aria-expanded='true'] .caret { transform: rotate(180deg); }
