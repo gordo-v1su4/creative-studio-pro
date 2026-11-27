@@ -7,6 +7,19 @@ section in `PLAN.md` (same folder), which holds the dated status notes for every
 
 The operator looked at the local copy beside the agreed mocks and said the app is "a mix of a hot mess": new pieces around old screens, wrong names, and stale test material. Everything below this section is still true as a record of what was built, but **the way of working has changed**. Read this section first; it wins where it disagrees with the rest.
 
+### Next session starts here (2026-11-28): Story, then the rest
+
+**Done 2026-11-27.** The visual pass ran from references (Inspo board https://claude.ai/artifact/59Kg9Tv9p6aW9eSExK2ffT) and prototypes on real material (branch `prototype/shots-look-v2`: `prototypes/shots-v2/`, `prototypes/prep/`). Every choice and rule is in `DECISIONS.md` ("the visual pass, from references" onward): graphite, one top glow, one side tone, lists that fold to codes, open by growing in place (Prep: a block with the other cards around it), glass Agent bar, right icon rail, joined dropdowns drawn as tone only (line still to workshop), every thumbnail filling a 16:9 frame at any window size, an open card fitting on screen, and **375px checked with every screen**.
+
+| Screen | Tickets | State |
+| --- | --- | --- |
+| Shots | Shots look 1–9 = GitHub #47–#55 / V1S-525–533 | 1 done and merged (`d63a26b`). 5 done on `refs/heads/claude/sleepy-hellman-27ce5f` (`c9bea64`, Outline only), **not merged: needs the operator's word**. 2 was still building in session `shots-look-2` at day's end (its branch, not merged); review its diff and screenshots (1440 and 375) first thing. 3 waits on 2; 4 follows 2 (both touch `+page.svelte`); 6 waits on 2; 7 on 6; **8 (the bottom band) is on hold until the band gets its own design round**; 9 is the operator's check. |
+| Prep | Prep look 1–6 = GitHub #56–#61 / V1S-534–539 | Ticketed, not started. 1 (review slice 6 on `refs/heads/slice-6-prep-intake`) can start now; 2 waits on 1 and Shots 2; 3 on 1 and Shots 5; 4 and 5 on 2; 6 is the operator's check. |
+
+**Next:** this thread is the orchestrator. Tomorrow: review Shots look 2, ask to merge 2 and 5, start the next unblocked tickets (Shots 3/4/6, Prep 1), then the visual pass on **Story**, then the bottom band's design round, then Canvas, Cut, Settings. Same way of working: reuse the chosen look, offer only what is new to the screen as switches on real material, record each choice, ticket in both trackers.
+
+**Also from today:** #42's locations: gym, party house and rooftops already exist at 2K on the PC (the operator's own pictures; sent by the parent thread); the house-party hallway prompt and Mara's dorm prompt are in `issues/42-location-prompts.md`. Renders happen in Claude through the Higgsfield connector with Unlimited only; the connector here was still on the lite account. Reference pictures mostly live on the Windows PC: `ssh -p 2222 gordo@100.73.126.36` (read only).
+
 ### Tomorrow (2026-11-27): the visual pass, from references
 
 - The UX (how the app acts) is settled. Next is how it looks and responds: colours, boxes or no boxes, spacing, how one step leads to the next, animation, screen by screen in the screen order (Shots first).
