@@ -1940,6 +1940,9 @@
 	.layer-row > span { width: 6px; height: 6px; }
 	.layer-row b { font-size: 11px; font-weight: 500; }
 	.layer-row small { font: 9px var(--font-mono); color: #626b70; }
+	/* The bar carries the same tone as the menus joined to it, so an open menu is one shape with it. */
+	/* No blur on the bar itself: a blurred parent would stop its menus' own blur (it becomes their backdrop). */
+	.topbar { background: var(--bar-tone); }
 	.wordmark { color: var(--color-ink-2); letter-spacing: 0.24em; }
 	/* The crumb: series in grey, the project in ink; it opens the project menu. */
 	.crumb { display: flex; min-width: 0; max-width: min(340px, 100%); align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
