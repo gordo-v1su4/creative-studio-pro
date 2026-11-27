@@ -9,6 +9,7 @@
 	import CommandPalette from '$lib/ui/CommandPalette.svelte';
 	import CapabilityDrawer from '$lib/ui/CapabilityDrawer.svelte';
 	import CapabilityChip from '$lib/ui/CapabilityChip.svelte';
+	import { auditionSelection } from '$lib/ui/selection-audition';
 
 	let { children } = $props();
 
@@ -35,6 +36,13 @@
 	const watching = $derived(page.url.pathname === '/watch' || page.url.pathname.startsWith('/watch/'));
 	/** A copy running on this machine (ADR 0007): it never holds real projects. */
 	const localCopy = $derived(['localhost', '127.0.0.1', '[::1]'].includes(page.url.hostname) || page.url.hostname.endsWith('.localhost'));
+
+	/* Issue 01, open item 5: on the local copy, `?sel=graphite|solid|<any CSS colour>` tries a selection fill live. */
+	$effect(() => {
+		const value = localCopy ? auditionSelection(page.url.searchParams.get('sel')) : null;
+		if (value) document.documentElement.style.setProperty('--color-selected', value);
+		else document.documentElement.style.removeProperty('--color-selected');
+	});
 
 	function onGlobalKeydown(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -70,7 +78,8 @@
 		<div class="min-h-0 grow overflow-y-auto">{@render children()}</div>
 	</div>
 {:else}
-<div class="flex h-screen flex-col bg-surface-base text-text-primary">
+<!-- The project screen sits on one glow from the top centre; its panels carry no fills of their own. -->
+<div class={['flex h-screen flex-col text-text-primary', page.url.pathname === '/' ? 'ground-glow' : 'bg-surface-base']}>
 	{#if localCopy}
 		<!-- ADR 0007: Hosted Studio is the only home of real projects; a local copy is for testing code. -->
 		<p class="cp shrink-0 px-4 py-1 text-center text-ink-3" role="note">

@@ -159,7 +159,7 @@
 </div>
 
 <style>
-	.strip { display: flex; height: 56px; min-width: 0; flex: none; align-items: center; gap: 4px; overflow: hidden; border-radius: 8px; background: var(--color-raised); padding: 0 10px; white-space: nowrap; }
+	.strip { display: flex; height: 56px; min-width: 0; flex: none; align-items: center; gap: 4px; overflow: hidden; border-radius: 8px; background: none; padding: 0 10px; white-space: nowrap; }
 	.who { display: flex; width: 86px; flex: none; flex-direction: column; gap: 1px; overflow: hidden; margin-right: 6px; color: var(--color-ink); }
 	.code { font: 10.5px var(--font-mono); letter-spacing: 0.01em; }
 	.who .code { overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-3); }

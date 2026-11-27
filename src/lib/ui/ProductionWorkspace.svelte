@@ -642,7 +642,7 @@
 		</div>
 		{#if dropping}<div class="shots-drop-hint cp" aria-hidden="true">{dropHint}</div>{/if}
 		<!-- The takes band stays put under the grid, so selecting a shot never moves the page. -->
-		<div class="bands-area sticky bottom-0 z-[5] bg-panel p-1"><div class="bands">
+		<div class="bands-area side-solid sticky bottom-0 z-[5] p-1"><div class="bands">
 			<TakesBand title={selectedShot?.title ?? null} facts={selectedFacts} takes={selectedShot ? takesFor(draft, selectedShot.card_id, true) : []} busy={pickBusy || unsaved || shotBusy !== null} onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)} onopen={() => onOpenDetails?.()} />
 			<SelectionStrip project={live} selectedId={selectedShotId} read={readLengths} busy={pickBusy || unsaved || shotBusy !== null} note={pushNote} onselect={(cardId) => (selectedShotId = cardId)} onplay={() => { pushNote = ''; reviewSequence.playing = true; }} onpush={() => void pushSelection()} />
 		</div></div>

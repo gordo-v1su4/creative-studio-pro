@@ -1420,7 +1420,7 @@
 <svelte:head><title>{activeProject ? `${activeProject.title} — Creative Studio Pro` : 'Creative Studio Pro'}</title></svelte:head>
 <svelte:window onkeydown={canvasKey} />
 
-<div class="grid h-full min-w-0 overflow-x-hidden bg-ground" style="grid-template-rows: auto minmax(0,1fr) 24px">
+<div class="grid h-full min-w-0 overflow-x-hidden" style="grid-template-rows: auto minmax(0,1fr) 24px">
 	<!-- The top bar (34px, wrapping on a narrow screen): the project, the four stages, the views of the open stage, then the Agent and the menu. It never clips, so its menus can hang below it. -->
 	<div class="topbar relative z-40 flex min-h-[34px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-0.5 px-3">
 		<span class="wordmark cp shrink-0" aria-label="Creative Studio Pro">Studio</span>
@@ -1489,7 +1489,7 @@
 	>
 		{#if !canvasOpen}
 			<!-- The outline: the project's groups and shots. On the canvas the layers panel takes its place. -->
-			<aside class="wa-outline hidden min-h-0 overflow-hidden rounded-[10px] bg-panel md:mr-[3px] md:block">
+			<aside class="wa-outline hidden min-h-0 overflow-hidden rounded-[10px] bg-side md:mr-[3px] md:block">
 				{#if currentStage === 'cut' && !doorShown}
 					<CutOutline project={activeProject} tab={currentTab} onOpenAssembly={(viewId) => { showGroup(viewId); openWorkspace('canvas'); }} />
 				{:else}
@@ -1497,7 +1497,7 @@
 				{/if}
 			</aside>
 		{/if}
-		<aside class={['rail wa-rail relative hidden bg-panel md:flex md:flex-col', canvasOpen && !railCollapsed ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed}>
+		<aside class={['rail wa-rail relative hidden bg-side md:flex md:flex-col', canvasOpen && !railCollapsed ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed}>
 			{#if canvasOpen && !railCollapsed}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div class={['rail-resize', railResizing && 'active']} role="separator" aria-orientation="vertical" aria-label="Resize the layers panel" aria-valuemin={RAIL_MIN} aria-valuemax={RAIL_MAX} aria-valuenow={railWidth} tabindex="0" title="Drag to resize" onpointerdown={startRailResize} onkeydown={nudgeRail} ondblclick={() => { railWidth = 260; try { localStorage.setItem('csp.rail-width', '260'); } catch { /* private mode */ } }}></div>
@@ -1614,7 +1614,7 @@
 			</button>
 		{/if}
 
-		<main class="wa-main relative min-w-0 overflow-hidden rounded-[10px] bg-panel">
+		<main class="wa-main relative min-w-0 overflow-hidden rounded-[10px]">
 			{#if loadError}
 				<div
 					class="absolute inset-x-0 top-0 z-10 border-b border-[color-mix(in_srgb,var(--color-gate-failed)_55%,var(--color-border-default))] bg-surface-raised-2 px-3 py-2 text-gate-failed"
@@ -1744,7 +1744,7 @@
 
 		<aside
 			class={[
-				'wa-inspector overflow-hidden rounded-[10px] bg-panel',
+				'wa-inspector overflow-hidden rounded-[10px] side-solid',
 				inspectorOpen
 					? 'fixed bottom-[24px] right-0 top-[62px] z-30 block w-[min(92vw,420px)] lg:static lg:ml-[3px] lg:w-auto'
 					: 'hidden'
@@ -1860,7 +1860,7 @@
 		</aside>
 		{#if dockOpen}
 			<!-- The Agent, docked beside the work; below 1024px it lies over it. -->
-			<aside class="wa-dock min-h-0 max-lg:contents lg:ml-[3px] lg:flex lg:flex-col lg:overflow-hidden lg:rounded-[10px] lg:bg-panel" aria-label="Agent and details">
+			<aside class="wa-dock min-h-0 max-lg:contents lg:ml-[3px] lg:flex lg:flex-col lg:overflow-hidden lg:rounded-[10px] lg:bg-side" aria-label="Agent and details">
 				<div class="flex shrink-0 items-center gap-px px-1.5 pt-1.5 max-lg:hidden" role="group" aria-label="Dock">
 					<button type="button" class="shell-tab agent" aria-pressed={dockTab === 'agent'} onclick={() => (dockTab = 'agent')}>Agent</button>
 					<button type="button" class="tg" aria-pressed={dockTab === 'details'} onclick={() => (dockTab = 'details')}>Details</button>

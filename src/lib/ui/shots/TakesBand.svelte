@@ -45,7 +45,7 @@
 </div>
 
 <style>
-	.band { display: flex; height: 56px; flex: none; align-items: center; gap: 10px; overflow: hidden; border-radius: 8px; background: var(--color-raised); padding: 0 10px; white-space: nowrap; }
+	.band { display: flex; height: 56px; flex: none; align-items: center; gap: 10px; overflow: hidden; border-radius: 8px; background: none; padding: 0 10px; white-space: nowrap; }
 	.hint { color: var(--color-ink-3); }
 	.who { display: flex; flex: none; flex-direction: column; gap: 1px; color: var(--color-ink); }
 	.code { font: 10.5px var(--font-mono); letter-spacing: 0.01em; }
