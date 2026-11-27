@@ -80,12 +80,6 @@
 {:else}
 <!-- The project screen sits on one glow from the top centre; its panels carry no fills of their own. -->
 <div class={['flex h-screen flex-col text-text-primary', page.url.pathname === '/' ? 'ground-glow' : 'bg-surface-base']}>
-	{#if localCopy}
-		<!-- ADR 0007: Hosted Studio is the only home of real projects; a local copy is for testing code. -->
-		<p class="cp shrink-0 px-4 py-1 text-center text-ink-3" role="note">
-			Local test copy<span class="max-sm:hidden"> · your projects live on</span> · <a class="text-teal hover:text-teal-ink" href="https://studio.v1su4.com">studio.v1su4.com</a><span class="max-md:hidden"> · nothing here syncs there</span>
-		</p>
-	{/if}
 	<!-- The project screen carries its own single navigation bar; other pages share this one. -->
 	{#if page.url.pathname !== '/'}
 		<header class="flex h-12 shrink-0 items-center border-b border-border-default bg-surface-base px-4 max-sm:px-3">
