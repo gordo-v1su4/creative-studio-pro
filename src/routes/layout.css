@@ -24,25 +24,40 @@
 
 /*
  * Creative Studio Pro visual tokens — canonical source:
- * docs/planning/ux-designs/ux-streamline-2026-11-23/DESIGN.md. Black ground,
- * zinc greys, teal as the one colour; purple and pink belong to the Agent.
- * The older token names below keep their names and take the new values, so
- * screens not yet rebuilt follow the look; dynamic voice palette for model lanes.
+ * docs/planning/ux-designs/ux-streamline-2026-11-23/DESIGN.md. Graphite greys
+ * (neutral with the slightest warmth, hue 70; issue 01, open item 3), teal as
+ * the one colour; purple and pink belong to the Agent. The older token names
+ * below keep their names and take the new values, so screens not yet rebuilt
+ * follow the look; dynamic voice palette for model lanes. A grey between two
+ * stops keeps its old lightness on the graphite hue and chroma.
  */
 @theme {
-	--color-surface-base: #000000;
-	--color-surface-raised: #0c0c0e;
-	--color-surface-raised-2: #141417;
-	--color-border-default: #1e1e22;
-	--color-border-subtle: #17171a;
-	--color-text-primary: #e4e4e7;
-	--color-text-muted: #a1a1aa;
-	--color-text-dim: #7c7c86;
+	/* The graphite scale: Tailwind neutral's lightness steps, hue 70, chroma tapering to the ends. */
+	--color-graphite-50: oklch(.985 .0029 70);
+	--color-graphite-100: oklch(.97 .0030 70);
+	--color-graphite-200: oklch(.922 .0034 70);
+	--color-graphite-300: oklch(.87 .0037 70);
+	--color-graphite-400: oklch(.708 .0049 70);
+	--color-graphite-500: oklch(.556 .0060 70);
+	--color-graphite-600: oklch(.439 .0052 70);
+	--color-graphite-700: oklch(.371 .0047 70);
+	--color-graphite-800: oklch(.269 .0040 70);
+	--color-graphite-900: oklch(.205 .0036 70);
+	--color-graphite-950: oklch(.145 .0031 70);
+
+	--color-surface-base: var(--color-ground);
+	--color-surface-raised: oklch(.155 .0032 70);
+	--color-surface-raised-2: oklch(.193 .0035 70);
+	--color-border-default: oklch(.237 .0038 70);
+	--color-border-subtle: var(--color-graphite-900);
+	--color-text-primary: var(--color-graphite-200);
+	--color-text-muted: var(--color-graphite-400);
+	--color-text-dim: oklch(.59 .0057 70);
 	--color-gate-pending: #fbbf24;
 	--color-gate-approved: #4ade80;
 	--color-gate-quoted: #60a5fa;
 	--color-gate-failed: #f87171;
-	--color-capability-offline: #71717a;
+	--color-capability-offline: var(--color-graphite-500);
 	--color-focus-ring: oklch(0.72 0.18 195);
 	--color-voice-1: oklch(0.72 0.18 195);
 	--color-voice-2: oklch(0.65 0.15 175);
@@ -51,24 +66,24 @@
 	--color-voice-5: oklch(0.645 0.246 16.439);
 	--color-voice-6: oklch(0.488 0.243 264.376);
 	--color-voice-7: oklch(0.696 0.17 162.48);
-	--color-voice-8: #d4d4d8;
+	--color-voice-8: var(--color-graphite-300);
 
 	/* Charm / Bubble Tea palette: pastel-neon TUI accents for agent surfaces. */
 	/* Narrate board tokens (V1S-133): every board, card, timeline and player colour. */
-	--color-nr-ink: #e4e4e7;
-	--color-nr-text: #c8c8ce;
-	--color-nr-muted: #a1a1aa;
-	--color-nr-dim: #7c7c86;
-	--color-nr-faint: #52525b;
+	--color-nr-ink: var(--color-graphite-200);
+	--color-nr-text: oklch(.835 .0039 70);
+	--color-nr-muted: var(--color-graphite-400);
+	--color-nr-dim: oklch(.59 .0057 70);
+	--color-nr-faint: var(--color-graphite-600);
 	--color-nr-accent: #7dd9c8;
 	--color-nr-accent-deep: #1b4741;
 	--color-nr-blue: #6dbff3;
-	--color-nr-line: #1e1e22;
-	--color-nr-line-soft: #17171a;
-	--color-nr-raised: #141417;
-	--color-nr-surface: #0c0c0e;
-	--color-nr-card: #101012;
-	--color-nr-deep: #08080a;
+	--color-nr-line: oklch(.237 .0038 70);
+	--color-nr-line-soft: var(--color-graphite-900);
+	--color-nr-raised: oklch(.193 .0035 70);
+	--color-nr-surface: oklch(.155 .0032 70);
+	--color-nr-card: oklch(.174 .0033 70);
+	--color-nr-deep: oklch(.135 .0030 70);
 	--color-nr-mark: #f5b84a;
 	--color-nr-mark-dim: #c9b27a;
 	--color-nr-mark-line: #6a5a26;
@@ -78,15 +93,17 @@
 	--color-nr-danger-line: #6b3a3a;
 	--color-nr-danger-bg: #1a0f10;
 	/* Streamlined look (DESIGN.md): the names new screens use. */
-	--color-ground: #000000;
-	--color-panel: #0c0c0e;
-	--color-raised: #141417;
-	--color-control: #1e1e22;
-	--color-selected: #10221f;
-	--color-selected-row: #0c1a18;
-	--color-ink: #e4e4e7;
-	--color-ink-2: #a1a1aa;
-	--color-ink-3: #7c7c86;
+	--color-ground: oklch(.105 .003 70);
+	--color-panel: oklch(.155 .0032 70);
+	--color-raised: oklch(.193 .0035 70);
+	--color-control: oklch(.237 .0038 70);
+	--color-selected: oklch(.24 .004 70);
+	--color-selected-row: oklch(.19 .0035 70);
+	/* The one side tone (scene list, icon rail, takes band, viewer), over the glow; never a shade per panel. */
+	--color-side: oklch(0 0 0 / .16);
+	--color-ink: var(--color-graphite-200);
+	--color-ink-2: var(--color-graphite-400);
+	--color-ink-3: oklch(.59 .0057 70);
 	--color-teal: #7dd9c8;
 	--color-teal-deep: #1b4741;
 	--color-teal-ink: #cdf3ea;
@@ -129,7 +146,23 @@ body {
 
 /* Custom component classes live in the components layer so Tailwind
    utilities (which sit in the later utilities layer) can override them. */
+/* One glow for the whole project screen, from the top centre (Shots look, 2026-11-27): warm graphite fading
+   to the ground. Panels sit on it without fills of their own, so no section looks cut off. */
+:root {
+	--ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.25 .011 62), var(--color-ground) 72%);
+}
+
 @layer components {
+.ground-glow {
+	background: var(--ground-glow);
+}
+/* A side surface that must hide what scrolls under it (the takes band, the viewer, an inspector lying over the
+   work): the side tone over the same glow, fixed to the window so it lines up with the glow behind it. */
+.side-solid {
+	background: linear-gradient(var(--color-side), var(--color-side)), var(--ground-glow);
+	background-attachment: fixed;
+}
+
 /* Mono micro-label layer: uppercase, tracked (DESIGN.md Typography). */
 .meta-label {
 	font-family: var(--font-mono);
@@ -182,7 +215,7 @@ body {
 /* Keep native overflow/edit chrome inside the dark control-room palette. */
 * {
 	scrollbar-width: thin;
-	scrollbar-color: #2a2a30 transparent;
+	scrollbar-color: var(--color-graphite-800) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -197,11 +230,11 @@ body {
 *::-webkit-scrollbar-thumb {
 	border: 0;
 	border-radius: 6px;
-	background: #2a2a30;
+	background: var(--color-graphite-800);
 }
 
 *::-webkit-scrollbar-thumb:hover {
-	background: #3a3a42;
+	background: oklch(.33 .0045 70);
 }
 
 textarea::-webkit-resizer {
@@ -341,7 +374,7 @@ textarea::-webkit-resizer {
 
 /* Empty state sits on the same dot grid the live canvas uses. */
 .canvas-empty {
-	background-image: radial-gradient(#3a3a40 1.4px, transparent 1.4px);
+	background-image: radial-gradient(oklch(.33 .0045 70) 1.4px, transparent 1.4px);
 	background-size: 22px 22px;
 }
 }
@@ -455,7 +488,7 @@ textarea::-webkit-resizer {
 	color: var(--color-ink);
 }
 .key:hover:not(:disabled) {
-	background: #26262b;
+	background: oklch(.26 .0039 70);
 }
 .key.go {
 	background: var(--color-teal-deep);

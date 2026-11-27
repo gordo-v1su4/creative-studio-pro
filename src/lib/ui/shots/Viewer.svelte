@@ -281,7 +281,7 @@
 {/if}
 
 <style>
-	.viewer { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--color-panel); }
+	.viewer { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: linear-gradient(var(--color-side), var(--color-side)), var(--ground-glow); background-attachment: fixed; }
 	header { display: flex; flex: none; align-items: center; gap: 8px; overflow: hidden; padding: 8px 10px 6px; white-space: nowrap; }
 	h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); font-size: 13px; font-weight: 400; }
 	.grow { flex: 1; }
