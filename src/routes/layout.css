@@ -2,23 +2,26 @@
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
 
-/* The shell's work area: outline or layers, the work, the references drawer, the Agent's dock. */
+/* The shell's work area: outline or layers, the work, the references drawer, the details dock, the icon rail
+   (40px plus its 3px gap; on a phone it folds away). */
 .work-area {
 	grid-template-columns: minmax(0, 1fr);
 }
-.wa-outline, .wa-rail, .wa-main, .wa-inspector, .wa-dock { grid-row: 1; }
+.wa-outline, .wa-rail, .wa-main, .wa-inspector, .wa-dock, .wa-icons { grid-row: 1; }
 
 @media (min-width: 768px) {
-	.work-area { grid-template-columns: var(--outline-width, 0px) var(--rail-width, 0px) minmax(0, 1fr); }
+	.work-area { grid-template-columns: var(--outline-width, 0px) var(--rail-width, 0px) minmax(0, 1fr) 43px; }
 	.wa-outline { grid-column: 1; }
 	.wa-rail { grid-column: 2; }
 	.wa-main { grid-column: 3; }
+	.wa-icons { grid-column: 4; }
 }
 
 @media (min-width: 1024px) {
-	.work-area { grid-template-columns: var(--outline-width, 0px) var(--rail-width, 0px) minmax(0, 1fr) var(--inspector-width, 0px) var(--dock-width, 0px); }
+	.work-area { grid-template-columns: var(--outline-width, 0px) var(--rail-width, 0px) minmax(0, 1fr) var(--inspector-width, 0px) var(--dock-width, 0px) 43px; }
 	.wa-inspector { grid-column: 4; }
 	.wa-dock { grid-column: 5; }
+	.wa-icons { grid-column: 6; }
 }
 @import '@xyflow/svelte/dist/style.css';
 
