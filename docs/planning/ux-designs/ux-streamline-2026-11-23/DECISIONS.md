@@ -226,3 +226,14 @@ The operator looked at the chat in the app and at every earlier mock of it side 
   - **One side tone.** Every side surface (scene list, icon rail, takes band, viewer) uses one and the same shade over the glow (`--side`, black at 16%), never a slightly different one per panel; with no borders, a mismatch reads as a seam (operator, 2026-11-27).
   - **The joined dropdown is not final.** "This is how I like it for now"; whether it reads without the line, wants the line, or is dropped is still to be workshopped in context. Built tone only, with the line switchable by one token.
 - **Ticketed (2026-11-27):** Shots look 1–9 = GitHub #47–#55 / Linear V1S-525, 526, 530, 527, 528, 531, 532, 529, 533 (in ticket order). Start: 1 (#47), then 2, 4, 5, 8 in parallel where files allow, then 3 and 6, then 7, then the operator's check (9). Prototype kept on branch `prototype/shots-look-v2` (`eb6cc14`, `prototypes/shots-v2/`).
+- **The bottom band still needs its own look pass** (operator, 2026-11-27: "we didn't really talk too much about the bottom bar"). Shots look 8 (#54 / V1S-529) is on hold until then; a coming round designs it.
+
+## 2026-11-27: Prep, the visual pass
+
+- Prep takes the Shots look as it stands (graphite, one top glow, one side tone, a list that folds to codes, open by growing in place, glass Agent bar, right icon rail) instead of a new round of references; only what is new to Prep is offered as options. Prototype: `prep.html` beside the Shots prototype, on TR110's 38 references (10 characters, 25 locations, 3 props; 12 need a sheet). No bottom band on Prep until the band is designed.
+- **Prep look chosen (operator, 2026-11-27): cropped cards, code first, open with details.** A card's picture fills its 16:9 frame; an open reference shows the whole sheet.
+- **An open reference takes its own full-width row where it sits.** The cards before it stay put and the ones after it move down together; no back-filling (the operator found cards sliding in from the side and from below confusing).
+- **Versions are managed on the open reference.** Hovering a version gives "Use this" and "Set aside" (dimmed and kept, as Review Room keeps set-aside versions; "Restore" brings it back). A "+" tile at the end of the strip adds one: upload a picture, a change of clothes, or a new look from a prompt; a new version is only used on "Use this".
+- **Removing a reference** is a quiet "Remove reference…" at the foot of its details, with a line saying what it removes (Notion's References and Prep; the sheets stay in Review Room) before it does it.
+- **Add reference** is a menu (Character, Location, Prop), and sheets can be dropped anywhere on the page for the Agent to sort; new references go to Notion first (drift ticket 02). Clicking an item in "Found in the story" adds it.
+- Open from the operator: Bryson's second look is to be set aside. A real data change, done in the app once Prep is built, not by hand.
