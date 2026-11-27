@@ -233,7 +233,8 @@
 	function onRailKeydown(event: KeyboardEvent) {
 		if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || editing(event.target) || ui.paletteOpen) return;
 		if (event.key === '/') { event.preventDefault(); ui.paletteOpen = true; }
-		else if ((event.key === 'i' || event.key === 'I') && window.matchMedia('(min-width: 1024px)').matches) { event.preventDefault(); detailsOpen = !detailsOpen; }
+		// After every other handler has had the key: the player takes I as its in point and claims it.
+		else if ((event.key === 'i' || event.key === 'I') && window.matchMedia('(min-width: 1024px)').matches) setTimeout(() => { if (!event.defaultPrevented) detailsOpen = !detailsOpen; });
 	}
 	function onAgentKeyup(event: KeyboardEvent) {
 		if (event.key === 'v' || event.key === 'V') agentTalk = false;

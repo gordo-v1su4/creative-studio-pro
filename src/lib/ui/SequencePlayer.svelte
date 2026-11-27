@@ -780,8 +780,8 @@
 		else if (event.key === 'ArrowLeft') { event.preventDefault(); step(event.shiftKey ? -10 : -1); }
 		else if (event.key === 'ArrowDown') { event.preventDefault(); startClip(index + 1); }
 		else if (event.key === 'ArrowUp') { event.preventDefault(); startClip(index - 1); }
-		else if ((event.key === 'i' || event.key === 'I') && current) { trim(index, 'in', playhead); trimEnd(); }
-		else if ((event.key === 'o' || event.key === 'O') && current) { trim(index, 'out', playhead); trimEnd(); }
+		else if ((event.key === 'i' || event.key === 'I') && current) { event.preventDefault(); trim(index, 'in', playhead); trimEnd(); }
+		else if ((event.key === 'o' || event.key === 'O') && current) { event.preventDefault(); trim(index, 'out', playhead); trimEnd(); }
 	}
 
 	function scheduleSave() {

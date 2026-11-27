@@ -37,3 +37,10 @@ test('/ opens Search and I shows or hides the details column, never while typing
 	expect(keys).toContain("if (event.key === '/') { event.preventDefault(); ui.paletteOpen = true; }");
 	expect(keys).toContain('detailsOpen = !detailsOpen');
 });
+
+test('I in the player sets its in point and does not also open the details', () => {
+	const page = readFileSync('src/routes/+page.svelte', 'utf8');
+	const player = readFileSync('src/lib/ui/SequencePlayer.svelte', 'utf8');
+	expect(player).toContain("(event.key === 'i' || event.key === 'I') && current) { event.preventDefault();");
+	expect(page).toContain('setTimeout(() => { if (!event.defaultPrevented) detailsOpen = !detailsOpen; })');
+});
