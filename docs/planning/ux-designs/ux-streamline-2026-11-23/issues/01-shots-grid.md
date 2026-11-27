@@ -129,3 +129,10 @@ selection, main button, card text and outline (kept in the session scratchpad, `
    operator wants to **audition colours in context later**, on the finished screen beside everything else, so the
    fill must stay one token (`--color-selected`) and the build must leave a quick way to try other values live
    (for example a small dev-only picker, or a `?sel=` setting read on the local copy) without a code change.
+
+## The look, chosen and ticketed (2026-11-27)
+
+From references and a prototype on TR130 (DECISIONS.md, "the visual pass, from references"): graphite greys and
+selection, one top glow, one side tone, a scene list that folds to codes, a shot that grows in place on double-click,
+the Agent as a glass bar that drops out of the top bar, a right icon rail, joined dropdowns drawn as tone only (line
+still to workshop). Tickets: Shots look 1–9, GitHub #47–#55 / Linear V1S-525–533. This issue is done when #55 is.

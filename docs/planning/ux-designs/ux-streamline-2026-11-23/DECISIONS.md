@@ -198,3 +198,31 @@ The operator looked at the chat in the app and at every earlier mock of it side 
 - **Level approvals live on the production** (`production.story_levels`): when each of the five levels was approved, plus the show code and project code the brief fixed. Scene codes stay on the story plan's scenes; a shot's code is on the shot (`scene_code` and `shot_number`).
 - **The lock is enforced in the gateway**, not in the screens: approving is one command, and every whole-project save keeps the approvals, restores a fixed code that is missing and refuses one that is changed.
 - **Approving is repeatable.** Something added to an approved level waits, and approving the level again names only what is new. Nothing is named the moment it is typed, so a scene called "New scene" is not stuck with `NSC`.
+
+## 2026-11-27: the visual pass, from references (Shots first)
+
+- **References pulled from Inspo** (board: https://claude.ai/artifact/59Kg9Tv9p6aW9eSExK2ffT): Diffusion Studio (one flat surface, panels told apart by tone), Frame.io (card = still, name line, grey meta line; grey fill for the current row), Poster (picture brightest, tiny mono captions), Design Maestro (command-list rows, grey selected row, shortcut right-aligned), Oz Gultekin (Geist with mono index labels). Inspo holds websites, so these are marketing pages with app shots in them, not app screens.
+- **Raised by the operator, liked, not yet chosen (TradingView, seen 2026-11-26):**
+  - **A dropdown that grows out of its button.** Open, the trigger and its menu are one outlined shape: the line runs from the bar, curves inward where the menu is wider, wraps the menu and comes back to join the bar. Collapsed, it is the plain bar again. "Very cool, really cool actually."
+  - **A right-edge icon rail**: small icons that either open a menu or panel or just take you somewhere, which keeps a dense screen easy to find your way in. (Matches the 40px right strip already chosen for Shots in round four.)
+  - **The Agent as a clear glass bar** that drops down into its panel the same joined way.
+  - Note: TradingView draws the joined shape with a 1px line, which DESIGN.md's rule 1 (no borders) forbids. Both a line and a tone-only version are in the prototype; whichever is chosen becomes the rule's one stated exception or stays tone only.
+- **Prototype:** three Shots layouts on TR130's real stills with live switches (selection fill, menu edge, Agent place, depth). A: one surface with outline, grid and band (Diffusion). B: a two-column grid beside a big viewer, scenes in a joined dropdown (Frame.io). C: every scene as a wall of stills, scene codes on the rail (Poster).
+- **After the first three layouts (operator, same day):**
+  - **Selection is graphite** (`oklch(.24 .004 70)`), not the proposed `#1c1c21` and not the old green. "Lifted" was liked but too see-through; a solid lifted grey stays on the switches for one more look.
+  - **Only the shot gets the fill.** The open scene above it is shown by brighter text and a teal code, never a second filled row (two filled rows stacked read as two boxes).
+  - **One layout, not three.** A, B and C are the same screen with columns that open and fold, as in Review Room: scenes | grid | viewer | icon rail.
+  - **The scene list folds to codes.** Folded, it shows each scene's three-letter code and the open scene's shot numbers, with the name in a tooltip; it can be stepped through either way. Opening a shot folds it automatically.
+  - **A shot must be watchable big.** Two ways being tried: the viewer slides in from the right (and the scene list folds), or a double-click grows the card in place to six cards' size and pushes the others aside. Hover still plays the small card.
+  - **One background glow for the whole screen**, not one per panel, so no section looks cut off (as in Review Room). The warm graphite glow in the middle was liked; its position is being tried (top, top right, centre, bottom, none).
+  - **Dropdowns drop out of the bar's own line**: the line leaves the bar with an inward curve, runs round the menu and curves back in. The Agent's glass panel and the Shots tab's menu both do this. "I love that a lot, it just needs a little more finessing."
+  - **The icon rail stays plain**: no colour on hover or selection beyond the grey fill.
+  - The single letter after a card on the picture wall was the status initial ("A" for Awaiting); dropped.
+- **Shots look chosen (operator, 2026-11-27), on prototype v2:**
+  - **Glow: top.** One radial glow from the top centre (warm graphite `oklch(.25 .011 62)` fading to the ground `oklch(.105 .003 70)` by about 72%) behind the whole screen; panels sit on it without their own backgrounds, so nothing looks cut off.
+  - **A shot opens by growing in place.** Double-click (or Enter on the selected shot) grows the card to six cards' size (three columns by two rows), playing with controls, and the other cards move aside with a short animation; double-click or Esc shrinks it. The sliding viewer column was not chosen for Shots.
+  - **Bar line: tone only.** The joined dropdown keeps its shape (inward curves where it leaves and rejoins the bar) but is drawn as a tone, with no line. DESIGN.md's rule 1 (no borders) stands with no exception.
+  - **Selection: graphite** (`oklch(.24 .004 70)`).
+  - **One side tone.** Every side surface (scene list, icon rail, takes band, viewer) uses one and the same shade over the glow (`--side`, black at 16%), never a slightly different one per panel; with no borders, a mismatch reads as a seam (operator, 2026-11-27).
+  - **The joined dropdown is not final.** "This is how I like it for now"; whether it reads without the line, wants the line, or is dropped is still to be workshopped in context. Built tone only, with the line switchable by one token.
+- **Ticketed (2026-11-27):** Shots look 1–9 = GitHub #47–#55 / Linear V1S-525, 526, 530, 527, 528, 531, 532, 529, 533 (in ticket order). Start: 1 (#47), then 2, 4, 5, 8 in parallel where files allow, then 3 and 6, then 7, then the operator's check (9). Prototype kept on branch `prototype/shots-look-v2` (`eb6cc14`, `prototypes/shots-v2/`).
