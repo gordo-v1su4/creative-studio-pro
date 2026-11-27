@@ -5,6 +5,7 @@
 	 * it. Which cut and version is open comes from the Cut outline (cut-view). A cut can be opened, locked, mixed and
 	 * exported without leaving the stage.
 	 */
+	import type { Snippet } from 'svelte';
 	import type { Project } from '$lib/domain/schemas';
 	import type { WorkspaceTab } from '$lib/domain/stages';
 	import { cutsOf } from '$lib/domain/cuts';
@@ -16,7 +17,7 @@
 	import CutOutline from './CutOutline.svelte';
 	import { cutView } from './cut-view.svelte';
 
-	let { project, tab = $bindable(), detailsHost = null, onUpdated, onAgent, onManifest, notice = null }: {
+	let { project, tab = $bindable(), detailsHost = null, onUpdated, onAgent, onManifest, notice = null, score }: {
 		project: Project;
 		tab: Exclude<WorkspaceTab, 'canvas'>;
 		detailsHost?: HTMLElement | null;
@@ -26,6 +27,8 @@
 		onManifest?: () => void;
 		/** What the last change that opened a cut here did (the first cut to the score). */
 		notice?: string | null;
+		/** The score line (add a score, tag shots, first cut to score), shown over Picture; moved here from Shots. */
+		score?: Snippet;
 	} = $props();
 
 	const step = $derived(stepOfTab(tab));
@@ -82,6 +85,7 @@
 <div class="cut-stage">
 	<div class="phone-bar"><button type="button" class="tg" aria-pressed={phoneCuts} aria-expanded={phoneCuts} onclick={() => (phoneCuts = !phoneCuts)}>Cuts{cut ? ` · ${cut.name}` : ''}</button></div>
 	{#if phoneCuts}<div class="phone-cuts"><CutOutline {project} {tab} /></div>{/if}
+	{#if score && step === 'picture'}{@render score()}{/if}
 	{#if !cut}
 		<div class="bar"><h1>Cut</h1></div>
 		<div class="none">

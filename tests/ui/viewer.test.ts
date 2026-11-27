@@ -40,9 +40,13 @@ test('frames, scrub bar and sound are lanes of one bar under one playhead, each 
 
 test('the frame under the pointer comes from the strip, not from seeking the video', () => {
 	expect(viewer).toContain('stripFrameStyle(strip, stripIndex(hover, length))');
+});
+
+test('hovering a shot card plays its pick muted, from its in point, over its still (Shots look 6)', () => {
 	const card = readFileSync('src/lib/ui/shots/ShotCard.svelte', 'utf8');
-	expect(card).toContain('stripFrameStyle(strip, stripIndexInSpan(along, pick.duration_s, pick.in_s, pick.out_s))');
-	expect(card).toContain('warmStrip(strip)');
+	expect(card).toContain('<video bind:this={video} class:playing src={`${proxyUrl(pick.url)}#t=${spanIn}`} muted loop playsinline');
+	expect(card).toContain("onpointerenter={(event) => { if (event.pointerType !== 'touch') play(); }}");
+	expect(card).toContain('onpointerleave={stop}');
 });
 
 test('a timeline opens from what is already known and reads its files while it plays', () => {

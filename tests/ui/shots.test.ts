@@ -136,7 +136,7 @@ test('on the canvas the dock shows the selected shot read-only, and canvas drops
 	expect(page).toContain("cardId ? { kind: 'shot', cardId } : { kind: 'space', groupId: space }, dropContext)");
 });
 
-test('takes can be seen and chosen on the card itself: marks open into chips, with nothing added or removed on click', () => {
+test('takes can be seen and chosen on the canvas card: marks open into chips, with nothing added or removed on click', () => {
 	const cardStyle = card.slice(card.indexOf('<style>'));
 	// The chips are always in the card; hovering, selecting or focusing it only shows them in place of the marks.
 	expect(cardStyle).toMatch(/\.chips \{[^}]*position: absolute;[^}]*display: none;/);
@@ -145,7 +145,9 @@ test('takes can be seen and chosen on the card itself: marks open into chips, wi
 	expect(markup(card)).toContain('if (choosable) onpick(take.id);');
 	// The pick and excluded takes cannot be chosen, and nothing can while a pick is being saved.
 	expect(markup(card)).toContain('{@const choosable = !take.pick && !take.excluded && !pickBusy}');
-	expect(workspace).toContain('onpick={(takeId) => void makePick(card.card_id, takeId)}');
+	// Shots look 6: on the Shots grid the card shows its takes as marks only (the takes band chooses); the canvas keeps the chips.
+	expect(workspace).not.toContain('onpick={(takeId) => void makePick(card.card_id, takeId)}');
+	expect(workspace).toContain('onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)}');
 });
 
 test('a pick that does not reach Review Room is reported, kept and sent again', () => {
