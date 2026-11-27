@@ -10,6 +10,7 @@ How the engineering skills should consume this repo's domain documentation when 
 - **`docs/AGENT-HANDOFF.md`** and **`HANDOFF.md`**: runtime setup, S1/S2 gates, Creative Room, and bridge contracts for this app.
 - **`docs/planning/`** — PRD, UX, architecture spine, epics ([README](../planning/README.md)).
 - **`docs/implementation/`** — build specs and epic context.
+- **The operator's own reference pictures** (2K location, character and prop sheets) mostly live on the Windows PC, not in this checkout. Before writing an image prompt or asking for references, search there read only: `ssh -p 2222 gordo@100.73.126.36` (port 22 is closed; route in the vault note "Tailscale Agent Access"), starting with `Documents/Github/creative-studio-pro/data/projects/*/files/trailer/refs/` (numbered `NN-…-2k.png`), `…/files/references/locations/sources/` and `Downloads/`. For PowerShell beyond one simple command, `scp` a `.ps1` to `%TEMP%` and run it with `-File`; inline quoting breaks over ssh.
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 

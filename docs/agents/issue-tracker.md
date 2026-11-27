@@ -23,6 +23,11 @@ from the other. They are kept the same by hand, so a change written to only one 
   comment. Then tick the ticket in the plan it came from (`PLAN.md` or the spec).
 - **Changed scope**: edit the body in both, and say in a comment on both what changed and why.
 
+## Writing ticket bodies
+
+- **GitHub references in Linear bodies are written in full**: `gordo-v1su4/creative-studio-pro#57` or the issue URL. Linear links a bare `#57` to another repository's pull request.
+- **Every UI ticket's acceptance criteria include a 375px phone check** beside 1440px: nothing spills sideways, no one-line label wraps, long rows scroll inside themselves (`DECISIONS.md`, the visual pass rules).
+
 ## GitHub commands
 
 - Create: `gh issue create --title "..." --body "..." --label ready-for-agent` (heredoc for long bodies)
