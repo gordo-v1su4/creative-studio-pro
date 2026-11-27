@@ -208,13 +208,29 @@
 	/** The series names, for the crumb ("Blood Rush / TR130"); read once, from this machine's series list. */
 	let seriesNames = $state<SeriesName[]>([]);
 	const crumb = $derived(activeProject ? projectCrumb(activeProject, seriesNames) : null);
-	/** The dock holds the Agent and the selected shot's details. */
-	let dockTab = $state<'agent' | 'details'>('agent');
+	/** The dock holds the selected shot's details (the Agent left it for the top bar's glass bar, Shots look 3). */
 	let detailsHost = $state<HTMLElement | null>(null);
-	/** The Agent is docked beside the work; whether it is open is remembered on this machine. */
-	let agentRestored = $state(false);
-	const dockOpen = $derived(ui.chatOpen && ui.chatMode === 'dock');
-	$effect(() => { if (agentRestored) localStorage.setItem('csp.agent-open', ui.chatOpen ? '1' : '0'); });
+	let detailsOpen = $state(false);
+	/** The Agent's glass bar in the top bar: the chat drops out of it (ui.chatOpen). */
+	let agentButton = $state<HTMLButtonElement>();
+	/** V is held down: the Agent opens and dictation runs while it is held. */
+	let agentTalk = $state(false);
+	/** The Agent has something to say for this project: an action running, or a draft, teaser or drift report waiting. */
+	const agentNews = $derived(Boolean(agentWork.busy) || (!!activeProject && [agentWork.drift, agentWork.teaser, agentWork.briefDraft].some((item) => item?.projectId === activeProject?.project_id)));
+	function editing(target: EventTarget | null) {
+		const element = target as HTMLElement | null;
+		return !!element && (element.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName));
+	}
+	function onAgentKeydown(event: KeyboardEvent) {
+		if (event.key !== 'v' && event.key !== 'V') return;
+		if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || editing(event.target) || ui.paletteOpen) return;
+		event.preventDefault();
+		ui.chatOpen = true;
+		agentTalk = true;
+	}
+	function onAgentKeyup(event: KeyboardEvent) {
+		if (event.key === 'v' || event.key === 'V') agentTalk = false;
+	}
 	// The front door: the one way into a new project (decision 3). It takes the place of the work, never a dialog.
 	let doorOpen = $state(false);
 	/** The project list has been read and it is empty. */
@@ -1188,7 +1204,7 @@
 			doorOpen = false;
 			ui.storyLevel = 'brief';
 			openWorkspace('story');
-			ui.chatMode = 'dock'; ui.chatOpen = true;
+			ui.chatOpen = true;
 			ui.agentAsk = { projectId: id, action: start.then };
 			// What was dropped: the song becomes the score, pictures and clips become shots (unplaced until they are put in a scene).
 			if (files.song && activeProject?.project_id === id) {
@@ -1395,14 +1411,13 @@
 		if (restored) {
 			openWorkspace(restored);
 		}
-		// The Agent sits in the dock; on a narrow screen it starts closed so it does not cover the work.
-		ui.chatMode = 'dock';
-		ui.chatOpen = localStorage.getItem('csp.agent-open') !== '0' && window.innerWidth >= 1024;
-		agentRestored = true;
+		// The Agent drops out of the top bar when asked; it starts closed so it never covers the work.
+		ui.chatOpen = false;
 		ui.activeProjectUpdater = (project) => adoptProject(project, layout);
 		ui.pageActions = [
 			{ id: 'new-project', label: 'new project', hint: 'seed · s0', run: () => void createProject() },
-			{ id: 'toggle-inspector', label: 'toggle inspector', hint: 'panel', run: () => (inspectorOpen = !inspectorOpen) }
+			{ id: 'toggle-inspector', label: 'toggle inspector', hint: 'panel', run: () => (inspectorOpen = !inspectorOpen) },
+			{ id: 'toggle-details', label: 'toggle details', hint: 'shot', run: () => (detailsOpen = !detailsOpen) }
 		];
 		void fetch('/api/series').then((response) => response.json()).then((body) => { seriesNames = body?.data?.series ?? []; }).catch(() => {});
 		void loadProjects().then(() => {
@@ -1431,7 +1446,7 @@
 
 
 <svelte:head><title>{activeProject ? `${activeProject.title} — Creative Studio Pro` : 'Creative Studio Pro'}</title></svelte:head>
-<svelte:window onkeydown={canvasKey} />
+<svelte:window onkeydown={(event) => { canvasKey(event); onAgentKeydown(event); }} onkeyup={onAgentKeyup} onblur={() => (agentTalk = false)} />
 
 <div class="grid h-full min-w-0 overflow-x-hidden" style="grid-template-rows: auto minmax(0,1fr) 24px">
 	<!-- The top bar (Shots look 2): the crumb (series / project, its menu), the four stages (one with views opens them
@@ -1472,6 +1487,11 @@
 			{/each}
 		</nav>
 		<span class="flex-1"></span>
+		<!-- The Agent (Shots look 3): a glass bar; the chat drops out of it, joined to the bar. -->
+		<button type="button" class={['agentbar', ui.chatOpen && 'open']} bind:this={agentButton} aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label="Agent" title="The Agent: ask, or hold V to talk" onclick={() => (ui.chatOpen = !ui.chatOpen)}>
+			<span class={['agent-mark', agentNews && 'news']} aria-hidden="true"></span><span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>
+		</button>
+		<span class="flex-1 max-sm:hidden"></span>
 		<span class="cp hidden shrink-0 text-ink-3 sm:inline" title={roomState.error ?? (roomState.outbox[0]?.error ? `Not sent: ${roomState.outbox[0].error}` : "Every take's media is stored in Review Room. Its changes are read every ten seconds; yours are sent at once.")} aria-live="polite">Review Room <b class={['font-normal', roomStatus.tone === 'ok' ? 'text-teal' : roomStatus.tone === 'bad' ? 'text-[#ff7a6b]' : 'text-ink-3']} style="display: inline-block; min-width: 9ch;">{roomStatus.text}</b></span>
 		<!-- The two menus joined to the bar; direct children of it, so they can draw across it. -->
 		<JoinedDropdown bind:open={viewsOpen} trigger={stageButtons[currentStage]} width={180} label="{STAGES.find((stage) => stage.id === currentStage)?.label} views" baseline>
@@ -1480,6 +1500,9 @@
 					<button type="button" class="jm-item" role="menuitemradio" aria-checked={currentTab === view.tab} onclick={() => { viewsOpen = false; openWorkspace(view.tab); }}><span>{view.label}</span></button>
 				{/each}
 			</div>
+		</JoinedDropdown>
+		<JoinedDropdown bind:open={ui.chatOpen} trigger={agentButton} width={460} align="center" label="Agent" role="dialog">
+			<AgentChat bind:open={ui.chatOpen} place="drop" talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} />
 		</JoinedDropdown>
 		<JoinedDropdown bind:open={menuOpen} trigger={crumbButton} width={260} label="Project menu">
 			<ProjectMenu
@@ -1503,7 +1526,7 @@
 	<!-- Work area: lane rail + canvas + inspector -->
 	<div
 		class={['work-area relative grid min-h-0 min-w-0 px-1', !railResizing && 'transition-[grid-template-columns] duration-300 ease-out']}
-		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen ? '0px' : '223px'}; --dock-width: ${dockOpen ? '363px' : '0px'}`}
+		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen ? '0px' : '223px'}; --dock-width: ${detailsOpen ? '363px' : '0px'}`}
 	>
 		{#if !canvasOpen}
 			<!-- The outline: the project's groups and shots. On the canvas the layers panel takes its place. -->
@@ -1741,7 +1764,7 @@
 					{#if animateCardId && activeProject}<AnimatePanel project={activeProject} cardId={animateCardId} onUpdated={(project) => adoptProject(withPendingPicks(project), layout)} onclose={() => (animateCardId = null)} onsent={notify} />{/if}
 				</div>
 			{:else if activeProject}
-				<ProductionWorkspace project={activeProject} onUpdated={(project) => adoptProject(project, layout)} onAddFiles={(files, place) => importFiles(files, place?.cardId ? { cardId: place.cardId } : { unbenched: true })} onImportRenders={(jobIds) => importRenders(jobIds, undefined, true)} onOpenBoard={(groupId) => { if (groupId) showGroup(groupId); openWorkspace('canvas'); }} bind:tab={productionTab} {detailsHost} onOpenAgent={() => { dockTab = 'agent'; ui.chatMode = 'dock'; ui.chatOpen = true; }} onOpenDetails={() => { dockTab = 'details'; /* Below 1024px the dock lies over the work, so it is not opened for the viewer. */ if (window.matchMedia('(min-width: 1024px)').matches) { ui.chatMode = 'dock'; ui.chatOpen = true; } }} />
+				<ProductionWorkspace project={activeProject} onUpdated={(project) => adoptProject(project, layout)} onAddFiles={(files, place) => importFiles(files, place?.cardId ? { cardId: place.cardId } : { unbenched: true })} onImportRenders={(jobIds) => importRenders(jobIds, undefined, true)} onOpenBoard={(groupId) => { if (groupId) showGroup(groupId); openWorkspace('canvas'); }} bind:tab={productionTab} {detailsHost} onOpenAgent={() => (ui.chatOpen = true)} onOpenDetails={() => { /* Below 1024px there is no room for the details column. */ if (window.matchMedia('(min-width: 1024px)').matches) detailsOpen = true; }} />
 			{:else}
 				<div class="canvas-empty flex h-full items-center justify-center p-6">
 					<div class="w-full max-w-[340px] rounded-md border border-dashed border-border-default bg-surface-raised/80 p-5 text-center backdrop-blur-sm">
@@ -1876,18 +1899,17 @@
 				</div>
 			</div>
 		</aside>
-		{#if dockOpen}
-			<!-- The Agent, docked beside the work; below 1024px it lies over it. -->
-			<aside class="wa-dock min-h-0 max-lg:contents lg:ml-[3px] lg:flex lg:flex-col lg:overflow-hidden lg:rounded-[10px] lg:bg-side" aria-label="Agent and details">
-				<div class="flex shrink-0 items-center gap-px px-1.5 pt-1.5 max-lg:hidden" role="group" aria-label="Dock">
-					<button type="button" class="shell-tab agent" aria-pressed={dockTab === 'agent'} onclick={() => (dockTab = 'agent')}>Agent</button>
-					<button type="button" class="tg" aria-pressed={dockTab === 'details'} onclick={() => (dockTab = 'details')}>Details</button>
-				</div>
-				<div class={dockTab === 'agent' ? 'min-h-0 max-lg:contents lg:grow' : 'lg:hidden max-lg:contents'}>
-					<AgentChat bind:open={ui.chatOpen} projectTitle={ui.activeProjectTitle} project={activeProject} />
+		{#if detailsOpen}
+			<!-- The selected shot's details, beside the work on a wide screen. The Agent is no longer docked here: it drops
+			     out of the top bar's glass bar. -->
+			<aside class="wa-dock min-h-0 max-lg:hidden lg:ml-[3px] lg:flex lg:flex-col lg:overflow-hidden lg:rounded-[10px] lg:bg-side" aria-label="Details">
+				<div class="flex shrink-0 items-center gap-px px-1.5 pt-1.5">
+					<span class="cp px-1.5 text-ink-3">Details</span>
+					<span class="grow"></span>
+					<button type="button" class="tg" onclick={() => (detailsOpen = false)} aria-label="Close the details">Close</button>
 				</div>
 				<!-- The selected shot's details are drawn here by the Shots workspace. -->
-				<div bind:this={detailsHost} class={['min-h-0 grow overflow-y-auto max-lg:hidden', dockTab !== 'details' && 'hidden']}>
+				<div bind:this={detailsHost} class="min-h-0 grow overflow-y-auto">
 					{#if canvasOpen && activeProject}<ShotBrief project={activeProject} card={briefCard} code={briefCard ? (activeProject.review_room?.shots[briefCard.card_id]?.code ?? null) : null} onUpdated={(project) => adoptProject(project, layout)} />{/if}
 				</div>
 			</aside>
@@ -1920,13 +1942,25 @@
 	.layer-row small { font: 9px var(--font-mono); color: #626b70; }
 	.wordmark { color: var(--color-ink-2); letter-spacing: 0.24em; }
 	/* The crumb: series in grey, the project in ink; it opens the project menu. */
-	.crumb { display: flex; min-width: 0; max-width: 340px; align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
+	.crumb { display: flex; min-width: 0; max-width: min(340px, 100%); align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
 	.crumb:hover, .crumb[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); }
 	.crumb:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
 	.crumb b { min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
 	/* On a narrow screen the series gives way first (ellipsis), the project's code last; nothing wraps. */
 	.crumb .series { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--color-ink-2); text-overflow: ellipsis; }
 	.crumb b { flex: 0 0 auto; max-width: 100%; }
+	/* The Agent's glass bar (Shots look 3): a little lighter than the bar and blurred; open, it gives way to the
+	   joined shape so bar and chat read as one. The mark glows when the Agent has something to say. */
+	.agentbar { display: flex; flex: 0 1 440px; min-width: 0; height: 26px; align-items: center; gap: 8px; overflow: hidden; border: 0; border-radius: 8px; background: var(--agent-glass); padding: 0 10px; color: var(--color-ink-3); font: 12.5px var(--font-sans); white-space: nowrap; cursor: text; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); transition: background 150ms ease; }
+	.agentbar:hover { background: oklch(.92 .003 70 / .09); }
+	.agentbar.open { background: transparent; }
+	.agentbar:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: 1px; }
+	.agentbar .who { flex: none; color: #8f86b8; }
+	.agentbar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.agent-mark { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: .75; transition: box-shadow 200ms ease, opacity 200ms ease; }
+	.agent-mark.news { opacity: 1; box-shadow: 0 0 10px var(--color-agent-purple); }
+	/* On a phone the bar shrinks to its mark (the name is in its title and label). */
+	@media (max-width: 640px) { .agentbar { flex: 0 0 26px; justify-content: center; padding: 0; } .agentbar .who, .agentbar .hint { display: none; } }
 	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
 	.caret { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 160ms ease; }
 	.stage[aria-expanded='true'] .caret { transform: rotate(180deg); }

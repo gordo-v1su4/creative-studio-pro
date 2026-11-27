@@ -108,7 +108,8 @@ test('the grid, the outline and the selection strip all ask the one resolver wha
 test('G makes a group with no dialog, in the grid and on the canvas', () => {
 	expect(workspace).toContain('const name = nextGroupName(project.production);');
 	expect(workspace).toContain("if (group) { event.preventDefault(); void groupGathered(); return; }");
-	expect(page).toContain('<svelte:window onkeydown={canvasKey} />');
+	// The window's keydown runs canvasKey first (hold V for the Agent shares the handler, Shots look 3).
+	expect(page).toContain('<svelte:window onkeydown={(event) => { canvasKey(event); onAgentKeydown(event); }}');
 	const boxed = page.slice(page.indexOf('function groupBoxed()'), page.indexOf('function canvasKey'));
 	expect(boxed).toContain('nextGroupName(activeProject.production)');
 	expect(boxed).not.toContain('newGroupName');

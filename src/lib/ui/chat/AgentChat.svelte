@@ -17,7 +17,15 @@
 	import EffectsProposal from '$lib/ui/cut/EffectsProposal.svelte';
 	import { soundDesk } from '$lib/ui/cut/sound-desk.svelte';
 
-	let { open = $bindable(false), projectTitle = '', project = null }: { open?: boolean; projectTitle?: string; project?: Project | null } = $props();
+	let { open = $bindable(false), projectTitle = '', project = null, place, talk = false }: {
+		open?: boolean;
+		projectTitle?: string;
+		project?: Project | null;
+		/** 'drop': the project screen's Agent, dropped out of the top bar's glass bar (Shots look 3, #49 / V1S-530). */
+		place?: 'drop';
+		/** Held true while V is held down on the project screen: dictation runs while it is held. */
+		talk?: boolean;
+	} = $props();
 	type TranscriptMessage = Pick<UIMessage, 'id' | 'role'> & { text: string };
 	type AgentData = { project: Project; message: string; next_question: string | null; provider?: string; model?: string };
 
@@ -40,7 +48,9 @@
 	let otherAnswer = $state('');
 	let choiceQuestion = $state('');
 	let recognition: SpeechRecognitionLike | null = null;
-	let docked = $derived(ui.chatMode === 'dock');
+	let dropped = $derived(place === 'drop');
+	/** Docked or dropped, the Agent waits to be asked; only focus starts the interview by itself. */
+	let docked = $derived(dropped || ui.chatMode === 'dock');
 	type DecisionOption = { key: string; text: string };
 	function parseDecisionQuestion(value: string | null): { prompt: string; options: DecisionOption[] } {
 		if (!value) return { prompt: '', options: [] };
@@ -179,6 +189,12 @@
 		}
 	}
 
+	// Hold V: dictation starts while it is held (when there is a question to answer) and stops when it is let go.
+	$effect(() => {
+		if (talk && !listening && project && pendingQuestion && !busy) toggleDictation();
+		else if (!talk && listening) recognition?.stop();
+	});
+
 	function toggleDictation() {
 		if (listening) {
 			recognition?.stop();
@@ -208,17 +224,20 @@
 	}
 </script>
 
-{#if open}
-	{#if !docked}
+<!-- Dropped, the chat stays mounted so it folds back into the bar with its text, and keeps its place between opens. -->
+{#if open || dropped}
+	{#if !docked && !dropped}
 		<button type="button" class="fixed inset-0 z-40 cursor-default bg-black/65 backdrop-blur-[3px]" transition:fade={{ duration: 140 }} onclick={() => (open = false)} aria-label="Close the Agent"></button>
 	{/if}
 	<div
-		class={docked
+		class={dropped
+			? 'agent-shell agent-drop flex flex-col'
+			: docked
 			? 'agent-shell agent-docked flex min-h-0 flex-col max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(420px,100vw)] lg:h-full lg:w-full lg:overflow-hidden lg:rounded-[10px]'
 			: 'agent-shell fixed left-1/2 top-1/2 z-50 flex h-[min(720px,76vh)] w-[min(760px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col shadow-[0_28px_100px_rgba(0,0,0,0.72)] max-sm:inset-0 max-sm:h-full max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0'}
-		transition:fly={{ x: docked ? 36 : 0, y: docked ? 0 : -12, duration: 220, easing: quintOut }}
-		role="dialog"
-		aria-modal={!docked}
+		transition:fly={{ x: docked ? 36 : 0, y: docked ? 0 : -12, duration: dropped ? 0 : 220, easing: quintOut }}
+		role={dropped ? undefined : 'dialog'}
+		aria-modal={dropped ? undefined : !docked}
 		aria-label="Agent conversation"
 	>
 		<header class="agent-header">
@@ -231,7 +250,7 @@
 					<button type="button" class="tg" aria-pressed={mode === 'brief'} onclick={() => (mode = 'brief')} title="The brief interview">Brief</button>
 					<button type="button" class="tg" aria-pressed={mode === 'story'} onclick={() => (mode = 'story')} title="Story interview: idea, three directions, then season and episode structure">Story</button>
 					<span class="grow"></span>
-					<button type="button" class="tg" onclick={() => (ui.chatMode = docked ? 'focus' : 'dock')} aria-label={docked ? 'Open Agent in focus mode' : 'Dock Agent on the right'}>{docked ? 'Focus' : 'Dock'}</button>
+					{#if !dropped}<button type="button" class="tg" onclick={() => (ui.chatMode = docked ? 'focus' : 'dock')} aria-label={docked ? 'Open Agent in focus mode' : 'Dock Agent on the right'}>{docked ? 'Focus' : 'Dock'}</button>{/if}
 					<button type="button" class="tg" onclick={() => (open = false)} aria-label="Close the Agent">Close</button>
 				</div>
 				{#if inSeries}<div class="modes"><button type="button" class="tg" disabled={agentWork.busy !== null} onclick={checkDrift} title="Compare Notion's References, every project's Prep and Review Room's reference folders. It only reads.">What's out of step?</button></div>{/if}
@@ -326,6 +345,15 @@
 		font: 12.5px/1.5 var(--font-sans);
 	}
 	.agent-shell.agent-docked { box-shadow: none; }
+	/* Dropped out of the top bar: glass. The joined shape blurs what is behind; this tone keeps the text readable
+	   over busy stills, and the purple wash still rises from the composer and fades out about halfway up. */
+	.agent-shell.agent-drop {
+		height: min(560px, calc(100dvh - 72px));
+		border-radius: 0;
+		background:
+			linear-gradient(to top, rgb(167 139 250 / 0.2) 0, rgb(120 96 220 / 0.09) 20%, transparent 52%),
+			var(--agent-drop-tone);
+	}
 
 	.agent-header { display: flex; flex: none; align-items: center; padding: 6px 6px 0; }
 	.agent-more { display: flex; flex: none; flex-direction: column; gap: 6px; padding: 4px 10px 6px; }

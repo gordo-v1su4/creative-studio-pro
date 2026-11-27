@@ -115,8 +115,8 @@
 	</div>
 </div>
 
-<!-- On the project screen the docked Agent lives inside the shell's work area; everywhere else, and in focus mode, it is mounted here. -->
-{#if !(page.url.pathname === '/' && ui.chatMode === 'dock')}
+<!-- On the project screen the Agent drops out of the top bar's glass bar (Shots look 3); everywhere else it is mounted here. -->
+{#if page.url.pathname !== '/'}
 	<div class={ui.chatMode === 'dock' ? 'lg:fixed lg:inset-y-12 lg:right-0 lg:z-40 lg:w-[400px]' : 'contents'}>
 		<AgentChat bind:open={ui.chatOpen} projectTitle={ui.activeProjectTitle} project={ui.activeProject} />
 	</div>

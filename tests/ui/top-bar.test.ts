@@ -21,7 +21,8 @@ test('the local test copy banner is gone', () => {
 });
 
 test('a stage with views and the crumb open joined dropdowns, drawn as a tone with the line off by one token', () => {
-	expect(bar.match(/<JoinedDropdown /g)?.length).toBe(2);
+	// The stage's views, the Agent (Shots look 3) and the project menu.
+	expect(bar.match(/<JoinedDropdown /g)?.length).toBe(3);
 	expect(css).toContain('--joined-line: transparent;');
 	expect(css).toMatch(/--joined-tone: oklch\(/);
 	expect(joined).toContain('stroke: var(--joined-line)');

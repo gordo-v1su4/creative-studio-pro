@@ -155,6 +155,10 @@ body {
 	--joined-tone: oklch(.16 .0035 70 / .55);
 	--joined-line: transparent;
 	--joined-radius: 9px;
+	/* The Agent's glass bar in the top bar (Shots look 3): a little lighter than the bar, blurred. */
+	--agent-glass: oklch(.92 .003 70 / .06);
+	/* The Agent's dropped panel adds this over the joined tone so it reads over busy stills. */
+	--agent-drop-tone: oklch(.12 .003 70 / .6);
 }
 
 @layer components {
