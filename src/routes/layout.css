@@ -150,6 +150,11 @@ body {
    to the ground. Panels sit on it without fills of their own, so no section looks cut off. */
 :root {
 	--ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.25 .011 62), var(--color-ground) 72%);
+	/* The joined dropdown (Shots look 2): a menu that drops out of its bar as one shape, drawn as a tone only.
+	   Still to workshop: set --joined-line to var(--color-graphite-700) to try the faint line round it. */
+	--joined-tone: oklch(.16 .0035 70 / .55);
+	--joined-line: transparent;
+	--joined-radius: 9px;
 }
 
 @layer components {
@@ -504,6 +509,59 @@ textarea::-webkit-resizer {
 .shell-tab.agent[aria-pressed='true'] {
 	background: #1d1736;
 	color: #d8cffc;
+}
+/* The rows of a joined dropdown's menu (Design Maestro's command list): grey selected row, key right-aligned. */
+.jm {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 6px;
+}
+.jm-item {
+	display: flex;
+	width: 100%;
+	height: 28px;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	border: 0;
+	border-radius: 5px;
+	background: none;
+	padding: 0 8px;
+	color: var(--color-ink-2);
+	font: 12.5px var(--font-sans);
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.jm-item:hover:not(:disabled),
+.jm-item:focus-visible {
+	background: oklch(.2 .0036 70 / .7);
+	color: var(--color-ink);
+	outline: none;
+}
+.jm-item[aria-checked='true'] {
+	background: var(--color-selected);
+	color: var(--color-ink);
+}
+.jm-item:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.jm-item > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.jm-item > small {
+	margin-left: auto;
+	color: var(--color-ink-3);
+	font: 10.5px var(--font-mono);
+}
+.jm-head {
+	margin: 0;
+	padding: 8px 8px 3px;
+	color: var(--color-ink-3);
 }
 .stage:focus-visible,
 .shell-tab:focus-visible,

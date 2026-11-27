@@ -25,6 +25,8 @@
 	import type { DoorStart } from '$lib/domain/front-door';
 	import AgentChat from '$lib/ui/chat/AgentChat.svelte';
 	import ProjectMenu from '$lib/ui/shell/ProjectMenu.svelte';
+	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
+	import { projectCrumb, type SeriesName } from '$lib/domain/crumb';
 	import Outline from '$lib/ui/shell/Outline.svelte';
 	import { STAGES, restoreTab, stageOfTab, tabForStage, viewsOfStage } from '$lib/domain/stages';
 	import { cutNext, openCutOf, shownVersion, stepOfTab } from '$lib/domain/cut-stage';
@@ -195,6 +197,17 @@
 	const currentStage = $derived(stageOfTab(currentTab));
 	const stageViews = $derived(viewsOfStage(currentStage));
 	let menuOpen = $state(false);
+	/** Shots look 2: a stage with more than one view (Shots: Grid, Canvas) opens them from a menu joined to the bar. */
+	let viewsOpen = $state(false);
+	let stageButtons = $state<Partial<Record<StageId, HTMLButtonElement>>>({});
+	let crumbButton = $state<HTMLButtonElement>();
+	function pressStage(stage: StageId) {
+		if (currentStage === stage && viewsOfStage(stage).length > 1) viewsOpen = !viewsOpen;
+		else { viewsOpen = false; openStage(stage); }
+	}
+	/** The series names, for the crumb ("Blood Rush / TR130"); read once, from this machine's series list. */
+	let seriesNames = $state<SeriesName[]>([]);
+	const crumb = $derived(activeProject ? projectCrumb(activeProject, seriesNames) : null);
 	/** The dock holds the Agent and the selected shot's details. */
 	let dockTab = $state<'agent' | 'details'>('agent');
 	let detailsHost = $state<HTMLElement | null>(null);
@@ -1103,11 +1116,10 @@
 		...(archivedCount ? [{ value: SHOW_ARCHIVED, label: showArchived ? 'Hide archived projects' : `Show archived projects (${archivedCount})`, hint: '' }] : []),
 		...(activeProject ? [{ value: ARCHIVE_OPEN, label: activeProject.archived_at ? `Unarchive “${activeProject.title}”` : `Archive “${activeProject.title}”…`, hint: activeProject.archived_at ? 'back to the list' : 'nothing is deleted' }] : [])
 	]);
-	/** Bumped after a menu action so the picker shows the open project again, not the action it ran. */
-	let pickKey = $state(0);
 	function pickProject(id: string) {
-		if (id === SHOW_ARCHIVED) { showArchived = !showArchived; pickKey += 1; return; }
-		if (id === ARCHIVE_OPEN) { pickKey += 1; if (!archiving) void setArchived(!activeProject?.archived_at); return; }
+		// Showing the archived projects keeps the menu open on the longer list.
+		if (id === SHOW_ARCHIVED) { showArchived = !showArchived; menuOpen = true; return; }
+		if (id === ARCHIVE_OPEN) { if (!archiving) void setArchived(!activeProject?.archived_at); return; }
 		void switchProject(id);
 	}
 	let archiving = $state(false);
@@ -1392,6 +1404,7 @@
 			{ id: 'new-project', label: 'new project', hint: 'seed · s0', run: () => void createProject() },
 			{ id: 'toggle-inspector', label: 'toggle inspector', hint: 'panel', run: () => (inspectorOpen = !inspectorOpen) }
 		];
+		void fetch('/api/series').then((response) => response.json()).then((body) => { seriesNames = body?.data?.series ?? []; }).catch(() => {});
 		void loadProjects().then(() => {
 			// ?project=<id> opens that project (the Series page links imported episodes this way); else the newest.
 			const params = new URLSearchParams(location.search);
@@ -1421,48 +1434,18 @@
 <svelte:window onkeydown={canvasKey} />
 
 <div class="grid h-full min-w-0 overflow-x-hidden" style="grid-template-rows: auto minmax(0,1fr) 24px">
-	<!-- The top bar (34px, wrapping on a narrow screen): the project, the four stages, the views of the open stage, then the Agent and the menu. It never clips, so its menus can hang below it. -->
-	<div class="topbar relative z-40 flex min-h-[34px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-0.5 px-3">
-		<span class="wordmark cp shrink-0" aria-label="Creative Studio Pro">Studio</span>
-		{#if projects.length}
-			<!-- Every project, newest first: the way back to any of them (the trailer, an imported episode…). -->
-			<span class="project-pick w-[170px] shrink-0 max-w-[300px] sm:w-auto sm:min-w-0 sm:shrink" title={activeProject?.title}>
-				{#key pickKey}<Pick label="Open a project" value={activeProject?.project_id} options={projectOptions} wide onchange={pickProject} />{/key}
-			</span>
-		{:else}
-			<b class="project-name min-w-0 max-w-[260px] truncate">No project open</b>
-		{/if}
-		{#if activeProject?.archived_at}
-			<span class="cp shrink-0 text-amber" title="Archived {new Date(activeProject.archived_at).toLocaleDateString()}. Unarchive it from the project menu.">archived</span>
-		{/if}
-		<nav class="mx-auto flex shrink-0 items-center gap-px" aria-label="Stages">
-			{#each STAGES as stage (stage.id)}
-				<button type="button" class="stage" aria-current={currentStage === stage.id ? 'page' : undefined} onclick={() => openStage(stage.id)}>{stage.label}</button>
-			{/each}
-		</nav>
-		{#if stageViews.length > 1}
-			<span class="flex shrink-0 items-center gap-px" role="group" aria-label="View">
-				{#each stageViews as view (view.tab)}
-					<button type="button" class="tg" aria-pressed={currentTab === view.tab} onclick={() => openWorkspace(view.tab)}>{view.label}</button>
-				{/each}
-			</span>
-		{/if}
-		<span class="cp hidden shrink-0 text-ink-3 lg:inline" title={roomState.error ?? (roomState.outbox[0]?.error ? `Not sent: ${roomState.outbox[0].error}` : "Every take's media is stored in Review Room. Its changes are read every ten seconds; yours are sent at once.")} aria-live="polite">Review Room <b class={['font-normal', roomStatus.tone === 'ok' ? 'text-teal' : roomStatus.tone === 'bad' ? 'text-[#ff7a6b]' : 'text-ink-3']} style="display: inline-block; min-width: 9ch;">{roomStatus.text}</b></span>
-		<button type="button" class="shell-tab agent" disabled={!activeProject} aria-pressed={dockOpen} title="The Agent: your assistant for this project. It drafts the brief, shots and prompts, suggests effects, and makes judgment calls inside your rules." onclick={() => { ui.chatMode = 'dock'; ui.chatOpen = !ui.chatOpen; }}>Agent</button>
-		<span class="relative shrink-0">
-			<button type="button" class="tg" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => { menuOpen = !menuOpen; publishOpen = false; }}>Menu</button>
-			<ProjectMenu
-				bind:open={menuOpen}
-				links={secondaryNav}
-				version={activeProject?.version ?? null}
-				hasProject={!!activeProject}
-				{creating}
-				refsOpen={inspectorOpen}
-				onNew={() => void createProject()}
-				onPublish={() => { publishOpen = true; publishResult = null; publishError = null; }}
-				onRefs={() => (inspectorOpen = !inspectorOpen)}
-				onStatus={() => (ui.capabilitiesOpen = true)}
-			/>
+	<!-- The top bar (Shots look 2): the crumb (series / project, its menu), the four stages (one with views opens them
+	     in a menu joined to the bar) and Review Room's state. It never clips, so its menus can hang below it. -->
+	<div class="topbar relative z-40 flex h-[40px] min-w-0 flex-nowrap items-center gap-x-3 pr-3 pl-3.5 max-sm:gap-x-1.5 max-sm:px-1.5">
+		<span class="wordmark cp shrink-0 max-sm:hidden" aria-label="Creative Studio Pro">Studio</span>
+		<span class="relative min-w-0 shrink">
+			<button type="button" class="crumb" bind:this={crumbButton} aria-haspopup="menu" aria-expanded={menuOpen} title={activeProject ? `${activeProject.title}: switch project, new, publish, the app's pages` : 'Open a project'} onclick={() => { menuOpen = !menuOpen; publishOpen = false; }}>
+				{#if crumb}
+					{#if crumb.series}<span class="series">{crumb.series} /</span>{/if}<b>{crumb.name}</b>
+				{:else}
+					<b>{projects.length ? 'Open a project' : 'No project open'}</b>
+				{/if}
+			</button>
 			{#if publishOpen && activeProject}
 				<div class="publish-pop" role="dialog" aria-label="Publish">
 					<p class="publish-cap">Publish to Watch</p>
@@ -1479,7 +1462,42 @@
 				</div>
 			{/if}
 		</span>
-		<button type="button" class="tg hidden shrink-0 sm:inline-flex" onclick={() => (ui.paletteOpen = true)} title="Command palette: jump to any action by typing">⌘K</button>
+		{#if activeProject?.archived_at}
+			<span class="cp shrink-0 text-amber" title="Archived {new Date(activeProject.archived_at).toLocaleDateString()}. Unarchive it from the project menu.">archived</span>
+		{/if}
+		<nav class="stages flex shrink-0 items-center gap-0.5" aria-label="Stages">
+			{#each STAGES as stage (stage.id)}
+				{@const many = stage.views.length > 1}
+				<button type="button" class="stage" bind:this={stageButtons[stage.id]} aria-current={currentStage === stage.id ? 'page' : undefined} aria-haspopup={many && currentStage === stage.id ? 'menu' : undefined} aria-expanded={many && currentStage === stage.id ? viewsOpen : undefined} title={many && currentStage === stage.id ? `${stage.label}: ${stage.views.map((view) => view.label).join(', ')}` : undefined} onclick={() => pressStage(stage.id)}>{stage.label}{#if many && currentStage === stage.id}<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg>{/if}</button>
+			{/each}
+		</nav>
+		<span class="flex-1"></span>
+		<span class="cp hidden shrink-0 text-ink-3 sm:inline" title={roomState.error ?? (roomState.outbox[0]?.error ? `Not sent: ${roomState.outbox[0].error}` : "Every take's media is stored in Review Room. Its changes are read every ten seconds; yours are sent at once.")} aria-live="polite">Review Room <b class={['font-normal', roomStatus.tone === 'ok' ? 'text-teal' : roomStatus.tone === 'bad' ? 'text-[#ff7a6b]' : 'text-ink-3']} style="display: inline-block; min-width: 9ch;">{roomStatus.text}</b></span>
+		<!-- The two menus joined to the bar; direct children of it, so they can draw across it. -->
+		<JoinedDropdown bind:open={viewsOpen} trigger={stageButtons[currentStage]} width={180} label="{STAGES.find((stage) => stage.id === currentStage)?.label} views" baseline>
+			<div class="jm">
+				{#each stageViews as view (view.tab)}
+					<button type="button" class="jm-item" role="menuitemradio" aria-checked={currentTab === view.tab} onclick={() => { viewsOpen = false; openWorkspace(view.tab); }}><span>{view.label}</span></button>
+				{/each}
+			</div>
+		</JoinedDropdown>
+		<JoinedDropdown bind:open={menuOpen} trigger={crumbButton} width={260} label="Project menu">
+			<ProjectMenu
+				bind:open={menuOpen}
+				projects={projectOptions}
+				current={activeProject?.project_id ?? null}
+				links={secondaryNav}
+				version={activeProject?.version ?? null}
+				hasProject={!!activeProject}
+				{creating}
+				refsOpen={inspectorOpen}
+				onPick={pickProject}
+				onNew={() => void createProject()}
+				onPublish={() => { publishOpen = true; publishResult = null; publishError = null; }}
+				onRefs={() => (inspectorOpen = !inspectorOpen)}
+				onStatus={() => (ui.capabilitiesOpen = true)}
+			/>
+		</JoinedDropdown>
 	</div>
 
 	<!-- Work area: lane rail + canvas + inspector -->
@@ -1900,13 +1918,23 @@
 	.layer-row > span { width: 6px; height: 6px; }
 	.layer-row b { font-size: 11px; font-weight: 500; }
 	.layer-row small { font: 9px var(--font-mono); color: #626b70; }
-	.wordmark { color: var(--color-teal); letter-spacing: 0.24em; }
-	.project-name { color: #8f9ca1; font-size: 12px; font-weight: 500; }
+	.wordmark { color: var(--color-ink-2); letter-spacing: 0.24em; }
+	/* The crumb: series in grey, the project in ink; it opens the project menu. */
+	.crumb { display: flex; min-width: 0; max-width: 340px; align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
+	.crumb:hover, .crumb[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); }
+	.crumb:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
+	.crumb b { min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
+	/* On a narrow screen the series gives way first (ellipsis), the project's code last; nothing wraps. */
+	.crumb .series { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--color-ink-2); text-overflow: ellipsis; }
+	.crumb b { flex: 0 0 auto; max-width: 100%; }
+	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
+	.caret { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 160ms ease; }
+	.stage[aria-expanded='true'] .caret { transform: rotate(180deg); }
 	.bar-key { display: inline-flex; align-items: center; gap: 6px; height: 26px; border: 1px solid #262c31; border-radius: 2px; background: transparent; padding: 0 10px; color: #8a969e; font: 600 10px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
 	.bar-key:hover:not(:disabled) { border-color: #44505a; color: #c4d0d6; }
 	.bar-key:disabled { opacity: 0.4; }
 	.bar-key.agent { border-color: rgba(78, 232, 210, 0.4); color: #9eeee3; }
-	.publish-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; display: grid; width: min(340px, calc(100vw - 24px)); gap: 10px; border: 1px solid var(--color-nr-line); border-radius: 3px; background: var(--color-nr-deep); padding: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); }
+	.publish-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 40; display: grid; width: min(340px, calc(100vw - 24px)); gap: 10px; border: 1px solid var(--color-nr-line); border-radius: 3px; background: var(--color-nr-deep); padding: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); }
 	.publish-cap { color: var(--color-nr-accent); font: 600 10px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
 	.publish-note { color: var(--color-nr-muted); font-size: 12px; line-height: 1.55; }
 	.publish-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--color-nr-text); font-size: 12px; }
