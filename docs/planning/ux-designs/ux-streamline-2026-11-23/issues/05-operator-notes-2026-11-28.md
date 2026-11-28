@@ -26,3 +26,9 @@ Said while looking at the merged Shots look 1–7 and Prep look 1–4. **Tickete
 
 6. Cut's left column (cuts, entries) and its stage menu still carry the old look; the operator noted it but "we're not
    to the point of this cut thing". Items 1–3 apply there too.
+
+## Added later the same day
+
+7. **One clean gradient behind everything.** The top glow blends unbroken across the top bar and the side columns, all
+   the way to the top edge; no panel or bar sits on it as its own solid band ("a little pain in the ass, but that's
+   what I want"). Sent to Look fix 1 (#62), whose joined menus must still read without breaking it.
