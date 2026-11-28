@@ -170,6 +170,37 @@ body {
 	--agent-glass: oklch(.92 .003 70 / .06);
 	/* Anything the Agent's dropped panel adds over the joined tone (none: it matches the bar). */
 	--agent-drop-tone: transparent;
+	/* The shade a bar and its joined menus cast on what lies under them (none until a join variant sets it). */
+	--bar-shade: none;
+	--joined-shade: none;
+	/* The inward curve where a menu leaves its bar, in px (unset: the menu's 9px corner). */
+	--joined-flare: 9px;
+}
+
+/* Look fix 1 (GitHub #62 / V1S-540), for the operator to pick on TR130 with ?join=a|b|c (JoinedDropdown keeps the
+   pick for the tab; ?join=off is today's look). Tone only, no outline: the bar and its menus are lifted a touch
+   above the ground under them, so the inward curve at each join shows against it.
+   a, lifted: the bar a touch lighter than the ground, today's 9px curve.
+   b, lifted more, wider curve: a little lighter again, and a 14px curve at each join.
+   c, lifted with a shade: as a, a 12px curve, and a soft shade cast just under the bar and round each menu. */
+:root[data-join='a'] {
+	--bar-tone: oklch(.215 .0045 70 / .96);
+	--joined-tone-mid: oklch(.215 .0045 70 / .7);
+	--joined-tone-end: oklch(.215 .0045 70 / .32);
+}
+:root[data-join='b'] {
+	--bar-tone: oklch(.235 .005 70 / .97);
+	--joined-tone-mid: oklch(.235 .005 70 / .72);
+	--joined-tone-end: oklch(.235 .005 70 / .34);
+	--joined-flare: 14px;
+}
+:root[data-join='c'] {
+	--bar-tone: oklch(.215 .0045 70 / .96);
+	--joined-tone-mid: oklch(.215 .0045 70 / .7);
+	--joined-tone-end: oklch(.215 .0045 70 / .32);
+	--joined-flare: 12px;
+	--bar-shade: 0 7px 12px -5px oklch(0 0 0 / .7);
+	--joined-shade: drop-shadow(0 3px 6px oklch(0 0 0 / .7));
 }
 
 @layer components {
