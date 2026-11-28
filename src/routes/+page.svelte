@@ -175,7 +175,8 @@
 		railCollapsed = collapsed;
 		try { localStorage.setItem('csp.rail-collapsed', collapsed ? '1' : '0'); } catch { /* private mode */ }
 	}
-	let canvasOpen = $state(true);
+	// Starts closed so a reload never flashes the canvas and its rail before the saved view is restored (Look fix 8).
+	let canvasOpen = $state(false);
 	let productionTab = $state<ProductionTab>('story');
 	/** The scene list folded to codes ([, or while a shot is grown on Shots); `outlineFoldedBefore` is what a grown shot gives back. */
 	let outlineFolded = $state(false);
@@ -252,6 +253,22 @@
 	/** The project list has been read and it is empty. */
 	let noProjects = $state(false);
 	const doorShown = $derived(doorOpen || (!activeProject && noProjects));
+	/** A reload before the project has arrived: no side columns, only the quiet word (Look fix 8). */
+	const opening = $derived(!activeProject && !doorShown);
+	/** Where the word starts: in line with the Agent's purple mark in the top bar. */
+	let openingAt = $state<{ left: number } | null>(null);
+	$effect(() => {
+		if (!opening || !agentButton) return;
+		const place = () => {
+			const box = agentButton!.getBoundingClientRect();
+			const phone = window.matchMedia('(max-width: 640px)').matches;
+			// On a phone the Agent is a button at the far right, so the word stays on the screen's centre.
+			openingAt = phone ? null : { left: box.left + 10 };
+		};
+		place();
+		window.addEventListener('resize', place);
+		return () => window.removeEventListener('resize', place);
+	});
 	// On the Cut stage the Next line speaks of the version on screen.
 	const cutNextLine = $derived.by(() => {
 		if (!activeProject || currentStage !== 'cut') return null;
@@ -1426,9 +1443,9 @@
 	onMount(() => {
 		const savedWorkspace = localStorage.getItem('csp.workspace-tab');
 		const restored = restoreTab(savedWorkspace);
-		if (restored) {
-			openWorkspace(restored);
-		}
+		// With no saved view the canvas is still the first one, as before.
+		if (restored) openWorkspace(restored);
+		else canvasOpen = true;
 		// The Agent drops out of the top bar when asked; it starts closed so it never covers the work.
 		ui.chatOpen = false;
 		ui.activeProjectUpdater = (project) => adoptProject(project, layout);
@@ -1544,9 +1561,9 @@
 	<!-- Work area: lane rail + canvas + inspector -->
 	<div
 		class={['work-area relative grid min-h-0 min-w-0 px-1', !railResizing && 'transition-[grid-template-columns] duration-300 ease-out']}
-		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen ? '0px' : '223px'}; --dock-width: ${detailsOpen ? '363px' : '0px'}`}
+		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed && !opening ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen || opening ? '0px' : '223px'}; --dock-width: ${detailsOpen ? '363px' : '0px'}`}
 	>
-		{#if !canvasOpen}
+		{#if !canvasOpen && !opening}
 			<!-- The outline: the project's groups and shots. On the canvas the layers panel takes its place. -->
 			<aside class="wa-outline hidden min-h-0 overflow-hidden rounded-[10px] bg-side md:mr-[3px] md:block">
 				{#if currentStage === 'cut' && !doorShown}
@@ -1559,12 +1576,12 @@
 				{/if}
 			</aside>
 		{/if}
-		<aside class={['rail wa-rail relative hidden bg-side md:flex md:flex-col', canvasOpen && !railCollapsed ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed}>
-			{#if canvasOpen && !railCollapsed}
+		<aside class={['rail wa-rail relative hidden bg-side md:flex md:flex-col', canvasOpen && !railCollapsed && !opening ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed || opening}>
+			{#if canvasOpen && !railCollapsed && !opening}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div class={['rail-resize', railResizing && 'active']} role="separator" aria-orientation="vertical" aria-label="Resize the layers panel" aria-valuemin={RAIL_MIN} aria-valuemax={RAIL_MAX} aria-valuenow={railWidth} tabindex="0" title="Drag to resize" onpointerdown={startRailResize} onkeydown={nudgeRail} ondblclick={() => { railWidth = 260; try { localStorage.setItem('csp.rail-width', '260'); } catch { /* private mode */ } }}></div>
 			{/if}
-			{#if canvasOpen && !railCollapsed}
+			{#if canvasOpen && !railCollapsed && !opening}
 			<div class="min-h-0 grow overflow-y-auto overflow-x-hidden p-3">
 				<div class="meta-label">Canvas layers</div>
 				<div class="mt-3 grid gap-1.5">
@@ -1787,19 +1804,14 @@
 			{:else if activeProject}
 				<ProductionWorkspace project={activeProject} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onUpdated={(project) => adoptProject(project, layout)} onAddFiles={(files, place) => importFiles(files, place?.cardId ? { cardId: place.cardId } : { groupId: place?.groupId, unbenched: true })} onImportRenders={(jobIds) => importRenders(jobIds, undefined, true)} onOpenBoard={(groupId) => { if (groupId) showGroup(groupId); openWorkspace('canvas'); }} bind:tab={productionTab} {detailsHost} onOpenAgent={() => (ui.chatOpen = true)} onGrown={shotGrown} onOpenDetails={() => { /* Below 1024px there is no room for the details column. */ if (window.matchMedia('(min-width: 1024px)').matches) detailsOpen = true; }} />
 			{:else}
-				<div class="canvas-empty flex h-full items-center justify-center p-6">
-					<div class="w-full max-w-[340px] rounded-md border border-dashed border-border-default bg-surface-raised/80 p-5 text-center backdrop-blur-sm">
-						<span class="chip meta-label mx-auto">Seed · S0</span>
-						<h2 class="mt-4 text-[16px] font-semibold leading-snug">Start a project</h2>
-						<p class="mx-auto mt-1.5 max-w-[260px] text-text-muted">
-							Drop an idea, image, or source video. The creative room takes it from there.
-						</p>
-						<div class="mt-4">
-							<button type="button" class="btn btn-accent" onclick={() => void createProject()} disabled={creating}>
-								{creating ? 'Creating…' : '+ New project'}
-							</button>
-						</div>
-					</div>
+				<!-- While the project opens after a reload: the ground alone, a quiet word only if it takes a moment (Look fix 8).
+				     It was a dotted canvas with a dashed "Start a project" card, shown on every reload. -->
+				<div class="opening" aria-live="polite">
+					{#if loadError}
+						<button type="button" class="cp opening-new" onclick={() => void createProject()} disabled={creating}>{creating ? 'Starting…' : 'New project'}</button>
+					{:else}
+						<span class="cp" style={openingAt ? `left: ${openingAt.left}px` : undefined}>Opening the project</span>
+					{/if}
 				</div>
 			{/if}
 		</main>
