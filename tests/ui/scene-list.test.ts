@@ -53,3 +53,20 @@ test('up and down step through the rows, folded or not', () => {
 test('it sits on the one side shade: no fill of its own', () => {
 	expect(rule('.tree {')).not.toContain('background');
 });
+
+/** Look fix 4 (GitHub #65 / V1S-541): clicking the open scene folds its shots away, and again shows them. */
+test('clicking the open scene folds its shots; again shows them; another scene opens that one', async () => {
+	const { sceneClick } = await import('../../src/lib/ui/shell/scene-click');
+	expect(sceneClick('A', 'A', null)).toEqual({ open: null, shut: 'A' });
+	expect(sceneClick('A', 'A', 'A')).toEqual({ open: null, shut: null });
+	expect(sceneClick('B', 'A', 'A')).toEqual({ open: 'B', shut: null });
+	expect(sceneClick('B', 'A', null)).toEqual({ open: 'B', shut: null });
+});
+
+test('a folded-away scene hangs no shots and no Review Room link, folded to codes or not', () => {
+	expect(outline).toContain('{#if open && shut !== group.group_id}');
+	expect(outline).toContain('onclick={() => clickScene(group.group_id)}');
+	expect(outline).toContain('sceneClick(groupId, openGroupId, shut)');
+	// The scene opened from elsewhere shows its shots again.
+	expect(outline).toMatch(/if \(shut !== null && shut !== openGroupId\) shut = null/);
+});
