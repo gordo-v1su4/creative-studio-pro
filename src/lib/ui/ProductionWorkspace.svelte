@@ -42,12 +42,12 @@
 	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
 	import { mediaKind } from '$lib/domain/media';
 	import Viewer from '$lib/ui/shots/Viewer.svelte';
-	import type { ReviewStatus } from '$lib/domain/viewer-keys';
+	import { step, type ReviewStatus } from '$lib/domain/viewer-keys';
 	import { shotCardFacts, shotCode } from '$lib/domain/shot-card';
 	import { takesFor } from '$lib/domain/takes';
 
 	export type ProductionTab = 'story' | 'prep' | 'beats' | 'cuts' | 'sound' | 'export';
-	let { project, onUpdated, onAddFiles, onImportRenders, onOpenBoard, tab = $bindable('story'), detailsHost = null, onOpenDetails, onOpenAgent, openGroupId = MAIN_GROUP }: {
+	let { project, onUpdated, onAddFiles, onImportRenders, onOpenBoard, tab = $bindable('story'), detailsHost = null, onOpenDetails, onOpenAgent, onGrown, openGroupId = MAIN_GROUP }: {
 		project: Project; onUpdated: (project: Project) => void;
 		/** Files dropped or picked on the Shots tab: each becomes a new shot (off the spine, not benched), in `groupId` when given. */
 		onAddFiles?: (files: File[], place?: { cardId?: string; groupId?: string }) => void;
@@ -63,6 +63,8 @@
 		onOpenDetails?: () => void;
 		/** Asked to bring the dock's Agent tab forward (Cut → Sound's effects pass answers there). */
 		onOpenAgent?: () => void;
+		/** A shot grew in place (true) or shrank back (false): the shell folds the scene list for the room. */
+		onGrown?: (grown: boolean) => void;
 	} = $props();
 
 	let higgsfieldOpen = $state(false);
@@ -400,7 +402,7 @@
 		updateCard(card.card_id, { image_prompt: key === 'all' ? text : withImageSection(card.image_prompt, key, text) });
 	}
 
-	/** The viewer is open over the grid (Space, or a double-click on a shot). */
+	/** The viewer is open over the grid (Space on a shot). */
 	let viewerOpen = $state(false);
 	// Selecting a shot fetches its pick's proxy, so the viewer has it by the time Space is pressed.
 	$effect(() => { if (selectedPick?.kind === 'video') void fetch(proxyUrl(selectedPick.url)).catch(() => null); });
@@ -516,13 +518,120 @@
 		onOpenDetails?.();
 	}
 
-	/** Space on the Shots grid opens the viewer on the selected shot. */
+	// Growing a shot in place (Shots look 7, GitHub #53 / V1S-532): double-click or Enter grows the shot to span three
+	// columns, playing its pick full-frame; the other cards move aside over 260ms. Esc, Enter or another double-click
+	// shrinks it; up and down step to the next shot and the grown card moves with them.
+	let grownId = $state('');
+	let playing = $state(true);
+	let muted = $state(false);
+	let gridBox = $state<HTMLElement | null>(null);
+	let gridWidth = $state(0);
+	let gridHeight = $state(0);
+	/** Set for the moment a grow lays out, so the shell's columns snap instead of sliding under the animation. */
+	let sizing = $state(false);
+	const GAP = 6;
+	/** The room the frame under the pointer needs under the lanes (a 160px 16:9 frame and its timecode). */
+	const PREVIEW = 116;
+	/** Measured on the grown card: its height besides the picture, and its height under the lanes. */
+	let around = $state({ rest: 172, below: 86 });
+	let growRows = $state(1);
+	const columns = $derived(Math.max(1, Math.floor((gridWidth - 16 + GAP) / (190 + GAP))));
+	const growSpan = $derived(Math.min(3, columns));
+	/** The grown picture's width: as wide as its columns, or as wide as fits the grid's height with room for the preview. */
+	const playerWidth = $derived.by(() => {
+		const column = (gridWidth - 16 - (columns - 1) * GAP) / columns;
+		const card = growSpan * column + (growSpan - 1) * GAP - 12;
+		const fit = gridHeight - 14 - (scope === 'all' ? 44 : 0) - around.rest - Math.max(0, PREVIEW - around.below);
+		return Math.max(Math.min(card, 160), Math.min(card, (fit * 16) / 9));
+	});
+	/** The shots in the order the grid shows them, which up and down walk. */
+	const gridCards = $derived(scope === 'scene' ? (shown?.cards ?? []) : sections.flatMap((section) => section.cards));
+
+	const cardsOnGrid = () => [...(gridBox?.querySelectorAll<HTMLElement>('.shot[data-shot]') ?? [])];
+	/** Measures the grown card and gives it the rows its height covers, so the cards beside it pack tight. */
+	async function settleGrown() {
+		await tick();
+		const card = gridBox?.querySelector<HTMLElement>('.shot.grown');
+		if (!card) return;
+		const picture = card.querySelector<HTMLElement>('.picture');
+		const lanes = card.querySelector<HTMLElement>('.scrub');
+		const rest = card.offsetHeight - (picture?.offsetHeight ?? 0);
+		// Boxes, scaled back by the card's own: it may be mid-slide (a transform), which offsets would not survive.
+		const box = card.getBoundingClientRect();
+		const below = lanes && box.height ? ((box.bottom - lanes.getBoundingClientRect().bottom) * card.offsetHeight) / box.height : around.below;
+		if (Math.abs(rest - around.rest) > 1 || Math.abs(below - around.below) > 1) { around = { rest, below }; await tick(); }
+		const other = gridBox?.querySelector<HTMLElement>('.shot[data-shot]:not(.grown)');
+		growRows = other && columns > growSpan ? Math.max(1, Math.ceil((card.offsetHeight + GAP) / (other.offsetHeight + GAP))) : 1;
+		await tick();
+	}
+	/** Changes the grid and slides every card from where it was to where it lands. */
+	async function moveCards(change: () => void) {
+		const before = new Map(cardsOnGrid().map((card) => [card.dataset.shot!, card.getBoundingClientRect()]));
+		for (const card of cardsOnGrid()) for (const motion of card.getAnimations()) if (motion.id === 'grow') motion.cancel();
+		sizing = true;
+		change();
+		await settleGrown();
+		for (const card of cardsOnGrid()) {
+			const was = before.get(card.dataset.shot!);
+			if (!was) continue;
+			const now = card.getBoundingClientRect();
+			const dx = was.left - now.left, dy = was.top - now.top, sx = was.width / now.width, sy = was.height / now.height;
+			if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) continue;
+			const motion = card.animate([{ transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .7, .2, 1)' });
+			motion.id = 'grow';
+		}
+		requestAnimationFrame(() => (sizing = false));
+		const grownCard = gridBox?.querySelector<HTMLElement>('.shot.grown');
+		if (grownCard && gridBox) {
+			if (!grownCard.contains(document.activeElement)) grownCard.focus({ preventScroll: true });
+			// Scrolled by its laid-out place (the grid is its offset parent), not its box, which is still mid-slide.
+			const top = grownCard.offsetTop - (scope === 'all' ? 44 : 8);
+			const bottom = grownCard.offsetTop + grownCard.offsetHeight + Math.max(8, PREVIEW - around.below) - gridBox.clientHeight;
+			const to = top < gridBox.scrollTop ? top : bottom > gridBox.scrollTop ? Math.min(top, bottom) : null;
+			if (to !== null) gridBox.scrollTo({ top: Math.max(0, to), behavior: 'smooth' });
+		}
+	}
+	/** Grows a shot in place, or shrinks it when it is the one grown. */
+	function toggleGrown(cardId: string) {
+		const growing = grownId !== cardId;
+		void moveCards(() => {
+			selectedShotId = cardId;
+			if (growing) { playing = true; growRows = 1; }
+			if (growing !== !!grownId) onGrown?.(growing);
+			grownId = growing ? cardId : '';
+		});
+	}
+	/** Up and down: the next or previous shot on the grid grows, and the one grown shrinks. */
+	function stepGrown(by: -1 | 1) {
+		const at = gridCards.findIndex((card) => card.card_id === grownId);
+		const next = gridCards[step(gridCards.length, at, by)];
+		if (!next || next.card_id === grownId) return;
+		void moveCards(() => { selectedShotId = next.card_id; grownId = next.card_id; playing = true; growRows = 1; });
+	}
+	// A grown shot shrinks, without moving anything, when it leaves the grid (another scene, All, another stage).
+	$effect(() => {
+		if (!grownId) return;
+		if (tab !== 'beats' || viewerOpen || !gridCards.some((card) => card.card_id === grownId)) untrack(() => { grownId = ''; onGrown?.(false); });
+	});
+	// The grid's size changes the grown picture's, so its rows are measured again.
+	$effect(() => { void gridWidth; void gridHeight; void scope; if (grownId) untrack(() => void settleGrown()); });
+
+	/** The Shots grid's keys: Space opens the viewer (or plays and pauses a grown shot), G groups, Enter grows, Esc shrinks, M mutes, up and down step. */
 	function gridKey(event: KeyboardEvent) {
-		const group = event.key === 'g' || event.key === 'G';
-		if (tab !== 'beats' || viewerOpen || reviewSequence.playing || (event.key !== ' ' && !group) || event.metaKey || event.ctrlKey || event.altKey) return;
+		if (tab !== 'beats' || viewerOpen || reviewSequence.playing || addOpen || higgsfieldOpen || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
 		const target = event.target as HTMLElement | null;
-		if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|A)$/.test(target.tagName) || (!group && target.tagName === 'BUTTON'))) return;
-		if (group) { event.preventDefault(); void groupGathered(); return; }
+		if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|A)$/.test(target.tagName))) return;
+		const onGrid = !target || target === document.body || !!target.closest('.shots');
+		const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+		if (grownId && onGrid) {
+			if (key === 'Escape') { event.preventDefault(); toggleGrown(grownId); return; }
+			if (key === 'ArrowDown' || key === 'ArrowUp') { event.preventDefault(); stepGrown(key === 'ArrowDown' ? 1 : -1); return; }
+			if (key === 'm') { event.preventDefault(); muted = !muted; return; }
+			if (key === ' ' && target?.tagName !== 'BUTTON') { event.preventDefault(); playing = !playing; return; }
+		}
+		if (key === 'Enter' && onGrid && target?.tagName !== 'BUTTON' && (grownId || selectedShotId)) { event.preventDefault(); toggleGrown(grownId || selectedShotId); return; }
+		if (key === 'g') { event.preventDefault(); void groupGathered(); return; }
+		if (key !== ' ' || (target && target.tagName === 'BUTTON')) return;
 		if (!selectedShotId && !draft.cards.length) return;
 		event.preventDefault();
 		openViewer(selectedShotId || draft.cards[0].card_id);
@@ -607,8 +716,8 @@
 {/snippet}
 
 <section class={['h-full', onCutStage || tab === 'beats' ? 'overflow-hidden' : 'overflow-y-auto bg-[#0b0d11]']} aria-label="Production workspace">
-	<!-- The story plan carries its own bar (levels, Save, Approve) and Shots its work bar (Save is in a shot's details); every other view keeps the workspace strip. -->
-	{#if !(tab === 'story' && project.production.story_plan) && !onCutStage && tab !== 'beats'}
+	<!-- The story plan carries its own bar (levels, Save, Approve), Shots its work bar (Save is in a shot's details) and Prep its own grid (Prep look 2); every other view keeps the workspace strip. -->
+	{#if !(tab === 'story' && project.production.story_plan) && !onCutStage && tab !== 'beats' && tab !== 'prep'}
 	<div class="sticky top-0 z-10 flex min-w-max items-center justify-end gap-3 border-b border-[#26333a] bg-[#10141a]/95 px-4 py-2 backdrop-blur">
 		<span class="meta-label text-[#63838c]">{draft.cards.length} shots · {(totalDuration / 1000).toFixed(0)}s</span>
 		<button type="button" class="btn btn-accent" onclick={() => void save()} disabled={saving || busy}>{saving ? 'Saving…' : 'Save workspace'}</button>
@@ -659,7 +768,7 @@
 		<PrepWorkspace {project} {onUpdated} onContinue={() => tab = 'story'} />
 	{:else if tab === 'beats'}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="shots" ondragover={shotsDragOver} ondragleave={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) { dropHint = null; dropCard = null; } }} ondrop={shotsDrop}>
+		<div class="shots" data-sizing={sizing ? '' : undefined} ondragover={shotsDragOver} ondragleave={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) { dropHint = null; dropCard = null; } }} ondrop={shotsDrop}>
 		<!-- The work bar: one quiet line. Dropping files anywhere on the grid still adds them. -->
 		<div class="workbar">
 			{#if scope === 'scene' && shown}
@@ -697,16 +806,18 @@
 		{#if higgsfieldOpen && onImportRenders}<HiggsfieldImport have={importedJobs} onImport={onImportRenders} onclose={() => (higgsfieldOpen = false)} />{/if}
 		{#snippet shotCard(card: StoryCard)}
 			{@const pick = pickFor(draft, card)}
-			<ShotCard {card} {pick} facts={shotCardFacts(card, draft.assets, pick?.asset_id ?? null, shotCode(project, card))} selected={card.card_id === selectedShotId} dropTarget={card.card_id === dropCard} position={reviewSequence.position(card.card_id)} tag={roomState.waiting(card.card_id) ? { text: 'Not sent', tone: 'bad', title: `This review has not reached Review Room yet (${roomState.waiting(card.card_id)}); it is tried again every few seconds` } : roomState.marked(card.card_id) ? { text: 'Review Room', tone: 'warn', title: 'Changed in Review Room a moment ago' } : null} onselect={(gather) => { selectedShotId = card.card_id; if (gather) toggleInSelection(card); }} onopen={() => openViewer(card.card_id)} />
+			<ShotCard {card} {pick} facts={shotCardFacts(card, draft.assets, pick?.asset_id ?? null, shotCode(project, card))} selected={card.card_id === selectedShotId} grown={card.card_id === grownId} span={card.card_id === grownId ? { columns: growSpan, rows: growRows } : null} {playerWidth} bind:playing bind:muted ongrow={() => toggleGrown(card.card_id)} dropTarget={card.card_id === dropCard} position={reviewSequence.position(card.card_id)} tag={roomState.waiting(card.card_id) ? { text: 'Not sent', tone: 'bad', title: `This review has not reached Review Room yet (${roomState.waiting(card.card_id)}); it is tried again every few seconds` } : roomState.marked(card.card_id) ? { text: 'Review Room', tone: 'warn', title: 'Changed in Review Room a moment ago' } : null} onselect={(gather) => { selectedShotId = card.card_id; if (gather) toggleInSelection(card); }} onopen={() => openViewer(card.card_id)} />
 		{/snippet}
-		<div class="grid-scroll">
+		<!-- Each scene's cards are one grid of their own, so a grown shot's neighbours fill in around it (dense) without crossing a heading. -->
+		<!-- Grown, the grid keeps room past its last row for the frame shown under the lanes, so the card can always scroll clear of the bands. -->
+		<div class="grid-scroll" style:padding-bottom={grownId ? `${12 + Math.max(0, PREVIEW - around.below)}px` : undefined} bind:this={gridBox} bind:clientWidth={gridWidth} bind:clientHeight={gridHeight}>
 			<div class="shot-grid">
 				{#if scope === 'scene'}
-					{#each shown?.cards ?? [] as card (card.card_id)}{@render shotCard(card)}{/each}
+					<div class="run">{#each shown?.cards ?? [] as card (card.card_id)}{@render shotCard(card)}{/each}</div>
 				{:else}
 					{#each sections as section (section.groupId)}
 						<h3 class="sech">{#if section.code}<span class="sc">{section.code}</span>{/if}<span class="ttl">{section.title}</span><span class="ct">{shotsLine(section.cards)}</span></h3>
-						{#each section.cards as card (card.card_id)}{@render shotCard(card)}{/each}
+						<div class="run">{#each section.cards as card (card.card_id)}{@render shotCard(card)}{/each}</div>
 					{/each}
 				{/if}
 			</div>
@@ -793,9 +904,12 @@
 	.add { gap: 6px; }
 	.add[aria-expanded='true'] { color: var(--color-ink); }
 	.add svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-	.grid-scroll { min-height: 0; flex: 1; overflow-y: auto; padding: 2px 8px 12px; }
-	.shot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 6px; align-content: start; }
-	.sech { position: sticky; top: 0; z-index: 4; grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; padding: 14px 6px 4px; white-space: nowrap; font-size: 12.5px; font-weight: 400; background: linear-gradient(oklch(.15 .005 65 / .85) 60%, transparent); backdrop-filter: blur(8px); }
+	.grid-scroll { position: relative; min-height: 0; flex: 1; overflow-y: auto; padding: 2px 8px 12px; }
+	.shot-grid { display: flex; flex-direction: column; gap: 6px; }
+	.run { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); grid-auto-flow: dense; gap: 6px; align-items: start; }
+	/* While a shot grows, the shell's columns (the folding scene list) snap, so the cards' own slide is the only motion. */
+	:global(.work-area:has(.shots[data-sizing])) { transition: none !important; }
+	.sech { position: sticky; top: 0; z-index: 4; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; padding: 14px 6px 4px; white-space: nowrap; font-size: 12.5px; font-weight: 400; background: linear-gradient(oklch(.15 .005 65 / .85) 60%, transparent); backdrop-filter: blur(8px); }
 	.notice { display: flex; flex: none; align-items: center; gap: 6px; margin: 0; padding: 0 10px 6px 14px; color: var(--color-ink-2); font-size: 12px; }
 	.notice .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.nothing { margin: 0; padding: 18px 6px; color: var(--color-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

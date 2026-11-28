@@ -3,7 +3,8 @@
 	 * A shot at rest (DESIGN.md: Shot card; Shots look 6, GitHub #52 / V1S-531, option A): its pick as a 16:9 frame
 	 * that it fills edge to edge, one upright mark per take bottom left and the length bottom right; under it the code
 	 * with the pick's version beside it, the shot line, then status · takes. Hovering plays the pick, muted.
-	 * Selecting it changes its fill (graphite) and nothing else.
+	 * Selecting it changes its fill (graphite) and nothing else. Double-click or Enter grows it in place (Shots look 7,
+	 * GitHub #53 / V1S-532): it spans the columns and rows the grid gives it and plays its pick full-frame.
 	 */
 	import type { StoryCard } from '$lib/domain/schemas';
 	import type { Take } from '$lib/domain/takes';
@@ -11,8 +12,9 @@
 	import { referenceImageUrl } from '$lib/media/reference-images';
 	import { posterUrl, proxyUrl } from '$lib/media/gpu/clipBanks';
 	import { SHOT_DRAG } from '$lib/ui/shots/SelectionStrip.svelte';
+	import ShotPlayer from '$lib/ui/shots/ShotPlayer.svelte';
 
-	let { card, facts, pick, selected = false, dropTarget = false, position = 0, draggable = true, tag = null, takes = [], pickBusy = false, onpick, onselect, onopen }: {
+	let { card, facts, pick, selected = false, dropTarget = false, position = 0, draggable = true, tag = null, takes = [], pickBusy = false, grown = false, span = null, playerWidth = 0, playing: grownPlaying = $bindable(true), muted = $bindable(false), onpick, onselect, onopen, ongrow }: {
 		card: StoryCard;
 		facts: ShotCardFacts;
 		pick: Take | null;
@@ -33,8 +35,17 @@
 		tag?: { text: string; tone?: 'warn' | 'bad'; title?: string } | null;
 		/** Clicked; `gather` is true for a shift-click, which also adds it to the selection or takes it out. */
 		onselect: (gather: boolean) => void;
-		/** Asked to play the shot in the viewer (double-click, Enter or Space). */
+		/** Asked to play the shot in the viewer (Space). */
 		onopen: () => void;
+		/** Grown in place: the take plays full-frame in the card, which spans `span` of the grid. */
+		grown?: boolean;
+		span?: { columns: number; rows: number } | null;
+		/** The grown picture's width in px, so the grown card fits on screen. */
+		playerWidth?: number;
+		playing?: boolean;
+		muted?: boolean;
+		/** Asked to grow or shrink in place (double-click or Enter). Without it, double-click opens the viewer. */
+		ongrow?: () => void;
 	} = $props();
 
 	// Hover plays the pick's kept span, muted and looping, over its still; leaving shows the still again.
@@ -81,22 +92,32 @@
 </script>
 
 <div
-	class={['shot', selected && 'selected', dropTarget && 'over', card.benched && 'benched']}
+	class={['shot', selected && 'selected', dropTarget && 'over', card.benched && 'benched', grown && 'grown']}
 	data-shot={card.card_id}
+	style:grid-column={span ? `span ${span.columns}` : undefined}
+	style:grid-row={span && span.rows > 1 ? `span ${span.rows}` : undefined}
 	data-status={facts.status}
 	role="button"
 	aria-label={`Shot ${facts.code}, ${card.title}, ${facts.statusLabel}`}
 	aria-pressed={selected}
 	tabindex="0"
-	draggable={draggable ? 'true' : 'false'}
+	draggable={draggable && !grown ? 'true' : 'false'}
 	ondragstart={(event) => { if (!draggable) return; event.dataTransfer?.setData(SHOT_DRAG, card.card_id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove'; stop(); }}
 	onclick={(event) => onselect(event.shiftKey)}
-	ondblclick={(event) => { if (!event.shiftKey) onopen(); }}
-	onpointerenter={(event) => { if (event.pointerType !== 'touch') play(); }}
+	ondblclick={(event) => { if (event.shiftKey) return; if (ongrow) ongrow(); else onopen(); }}
+	onpointerenter={(event) => { if (event.pointerType !== 'touch' && !grown) play(); }}
 	onpointerleave={stop}
-	onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onselect(false); onopen(); } }}
+	onkeydown={(event) => {
+		if (event.target !== event.currentTarget) return;
+		// Grown, Space plays and pauses in the card (the grid's keys), so it is left to them.
+		if (event.key === 'Enter' && ongrow) { event.preventDefault(); event.stopPropagation(); onselect(false); ongrow(); }
+		else if ((event.key === ' ' && !grown) || (event.key === 'Enter' && !ongrow)) { event.preventDefault(); event.stopPropagation(); onselect(false); onopen(); }
+	}}
 	use:onScreen
 >
+	{#if grown}
+		<ShotPlayer take={pick} width={playerWidth} bind:playing={grownPlaying} bind:muted planned={facts.length} />
+	{:else}
 	<div class="frame">
 		{#if pick?.kind === 'video'}
 			{#if poster}<img src={poster} alt="" draggable="false" loading="lazy" decoding="async" />{/if}
@@ -129,6 +150,7 @@
 		{#if tag}<span class="tag" data-tone={tag.tone} title={tag.title}>{tag.text}</span>{/if}
 		{#if pick}<span class="length">{facts.length}</span>{/if}
 	</div>
+	{/if}
 	<div class="meta">
 		<p class="l1"><span class="code" title={facts.code}>{facts.short}</span>{#if facts.version}<span class="ver">{facts.version}</span>{/if}</p>
 		<p class="l2" title={card.title}>{card.title}</p>
@@ -137,11 +159,13 @@
 </div>
 
 <style>
-	.shot { display: flex; min-width: 0; flex-direction: column; gap: 6px; border-radius: 8px; padding: 6px; cursor: default; user-select: none; transition: background-color 140ms ease-out; }
+	.shot { display: flex; min-width: 0; align-self: start; flex-direction: column; gap: 6px; border-radius: 8px; padding: 6px; cursor: default; user-select: none; transition: background-color 140ms ease-out; }
 	.shot:hover { background: oklch(.2 .0036 70 / .7); }
 	.shot.selected { background: var(--color-selected); }
 	.shot.over { background: var(--color-teal-deep); }
 	.shot.benched .frame { opacity: 0.45; }
+	/* Grown, the card takes the keys (it is focused as it moves), so it shows no focus ring over its picture. */
+	.shot.grown:focus-visible { outline: none; }
 	.shot:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	/* Every frame keeps its 16:9 shape at any width and its picture fills it: a still a few pixels off 16:9 loses them. */
 	.frame { position: relative; display: flex; width: 100%; aspect-ratio: 16 / 9; align-items: center; justify-content: center; overflow: hidden; border-radius: 5px; background: var(--color-raised); }
