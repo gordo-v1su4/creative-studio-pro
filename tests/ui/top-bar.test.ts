@@ -26,7 +26,8 @@ test('a stage with views and the crumb open joined dropdowns, drawn as a tone wi
 	expect(css).toContain('--joined-line: transparent;');
 	// A dark bar; its menus start in its tone and go to a see-through black (Look fix 1), with 14px inward curves.
 	expect(css).toMatch(/--bar-tone: oklch\(/);
-	expect(page).toMatch(/\.topbar \{\s*background: var\(--bar-tone\);\s*\/\*[^*]*\*\/\s*--joined-tone: oklch\(/);
+	expect(page).toMatch(/\.topbar \{ background: var\(--bar-tone\);/);
+	expect(css).toContain('--joined-tone: oklch(.115 .003 70 / .97);');
 	expect(css).toContain('--joined-flare: 14px;');
 	expect(joined).toContain('stroke: var(--joined-line)');
 	// Opaque where it leaves the bar, more see-through towards the bottom.

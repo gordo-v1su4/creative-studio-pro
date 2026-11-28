@@ -161,11 +161,11 @@ body {
 	/* The joined dropdown (Shots look 2): a menu drops out of its bar as one shape, tone only, no line round it
 	   (operator: "no border line", "no outline"), with a 14px inward curve at each join. It runs from its bar's colour
 	   to a see-through black (operator: "it goes from the color, so it blends in, and then to the black, kind of
-	   see-through"). Here, a menu from a bar inside the work (Add shot, Prep's) starts see-through, so it blends into
-	   its row; the top bar (+page.svelte) sets its own, starting in the bar's tone. */
-	--joined-tone: oklch(.115 .003 70 / .3);
-	--joined-tone-mid: oklch(.08 .002 70 / .62);
-	--joined-tone-end: oklch(0 0 0 / .72);
+	   see-through"). Every menu, from the top bar or a bar inside the work (Add shot, Prep's), starts solid in the
+	   bar's tone, so nothing behind shows through its first rows. */
+	--joined-tone: oklch(.115 .003 70 / .97);
+	--joined-tone-mid: oklch(.08 .002 70 / .86);
+	--joined-tone-end: oklch(0 0 0 / .55);
 	--joined-line: transparent;
 	--joined-radius: 9px;
 	--joined-flare: 14px;
