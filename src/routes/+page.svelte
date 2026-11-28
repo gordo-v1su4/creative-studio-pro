@@ -2003,7 +2003,9 @@
 
 	/* The crumb: series in grey, the project in ink; it opens the project menu. */
 	.crumb { display: flex; min-width: 0; max-width: min(340px, 100%); align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
-	.crumb:hover, .crumb[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); }
+	/* Like the Agent bar (operator, 2026-11-28): a box only on hover; open, the box goes and the menu's shape carries it. */
+	.crumb:hover { background: oklch(.2 .0036 70 / .7); }
+	.crumb[aria-expanded='true'] { background: none; }
 	.crumb:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
 	.crumb b { min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
 	/* On a narrow screen the series gives way first (ellipsis), the project's code last; nothing wraps. */
@@ -2022,6 +2024,11 @@
 	/* On a phone the bar shrinks to its mark (the name is in its title and label). */
 	@media (max-width: 640px) { .agentbar { flex: 0 0 26px; justify-content: center; padding: 0; } .agentbar .who, .agentbar .hint { display: none; } }
 	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
+	/* The current stage is its colour alone, no box; hover adds the box; an open stage menu drops it again, like the
+	   Agent bar, so the button blends into the menu's shape (operator, 2026-11-28). */
+	.stages .stage[aria-current='page'] { background: none; }
+	.stages .stage:hover { background: oklch(.2 .0036 70 / .7); }
+	.stages .stage[aria-expanded='true'] { background: none; }
 	.caret { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 160ms ease; }
 	.stage[aria-expanded='true'] .caret { transform: rotate(180deg); }
 	.bar-key { display: inline-flex; align-items: center; gap: 6px; height: 26px; border: 1px solid #262c31; border-radius: 2px; background: transparent; padding: 0 10px; color: #8a969e; font: 600 10px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }

@@ -233,12 +233,15 @@ body {
    f, flat: no hotspot, a soft lift along the whole top edge fading down.
    m, middle (operator, 2026-11-28, with join d): the light a little right of the content's middle, fading out to the
       dark bar's own tone at every edge, so the corner where the bar, the side column and the content meet does not
-      show. */
+      show. A touch lighter than first tried (operator: "it needs to break up a little bit more").
+   r, reversed (operator's idea, like Review Room): black in the middle where the work is, the warm graphite at the
+      outsides, rising towards the edges and corners. */
 :root[data-glow='n'] { --ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.235 .003 70), var(--color-ground) 72%); }
 :root[data-glow='d'] { --ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.175 .005 62), var(--color-ground) 72%); }
 :root[data-glow='l'] { --ground-glow: radial-gradient(150% 110% at 8% 0%, oklch(.21 .005 62), var(--color-ground) 70%); }
 :root[data-glow='f'] { --ground-glow: linear-gradient(180deg, oklch(.175 .004 70), var(--color-ground) 55%); }
-:root[data-glow='m'] { --ground-glow: radial-gradient(62% 72% at 58% 42%, oklch(.2 .004 70), oklch(.115 .003 70) 100%); }
+:root[data-glow='m'] { --ground-glow: radial-gradient(64% 74% at 58% 42%, oklch(.235 .006 66), oklch(.115 .003 70) 100%); }
+:root[data-glow='r'] { --ground-glow: radial-gradient(75% 70% at 50% 52%, oklch(.1 .002 70) 40%, oklch(.215 .007 62) 100%); }
 
 /* Look fix 1, the Agent bar auditioned with ?agent=k|s (operator, 2026-11-28: "that stuff has to be darker to read
    better"; today's light glass is the lightest thing on the screen, over the glow's brightest part). ?agent=off is
