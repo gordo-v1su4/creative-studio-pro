@@ -7,7 +7,14 @@
 	 * Shots look 5 (GitHub #51 / V1S-528): the open scene shows by brighter text and a teal code, never a fill;
 	 * only the selected shot is filled. Folded (the chevron, or `[`), the column is 58px of codes: each scene's
 	 * three-letter code and the open scene's shot numbers, the names in tooltips.
+	 *
+	 * Prep look 3 (GitHub #58 / V1S-536): on the Prep stage the same list holds references instead. The kinds are the
+	 * rows (`CHR Characters 10`); under the open kind its references by a short code and name, the selected one
+	 * filled, one without a sheet with its code in amber. It folds the same way, and folds itself while a reference
+	 * is open.
 	 */
+	import type { PrepList } from '$lib/ui/prep/prep-list.svelte';
+	import { PREP_KINDS } from '$lib/domain/prep-cards';
 	import type { Project } from '$lib/domain/schemas';
 	import { groupOf, groupsOf, MAIN_GROUP } from '$lib/domain/groups';
 	import { shotStatus } from '$lib/domain/next-line';
@@ -21,7 +28,7 @@
 	import { shortName, shotCode } from '$lib/domain/shot-card';
 	import { levelCounts, levelLabel, levelOpen, levelStates, levelSummary, nextLevel, placedGroups, sceneLabel, STORY_LEVELS, type StoryLevel } from '$lib/domain/story-levels';
 
-	let { project, openGroupId, onOpenGroup, onMoveShots, onAddFiles, level = null, onOpenLevel, fresh = false, selectedShotId, onSelectShot, folded = $bindable(false) }: {
+	let { project, openGroupId, onOpenGroup, onMoveShots, onAddFiles, level = null, onOpenLevel, fresh = false, selectedShotId, onSelectShot, folded = $bindable(false), references = null }: {
 		/** The front door is showing: the five levels a new project will go through, with nothing in them yet. */
 		fresh?: boolean;
 		project: Project | null; openGroupId: string; onOpenGroup: (groupId: string) => void;
@@ -37,7 +44,19 @@
 		onSelectShot?: (cardId: string) => void;
 		/** Folded to codes. Bind it to fold the column from outside (a grown shot folds it, ticket 7). */
 		folded?: boolean;
+		/** Prep's references (shared with its grid): set, the list shows them instead of the story plan and scenes. */
+		references?: PrepList | null;
 	} = $props();
+
+	// The list folds itself while a reference is open, and unfolds when it closes.
+	let wasOpen = false;
+	$effect(() => {
+		const open = !!references?.openKey;
+		if (open === wasOpen) return;
+		wasOpen = open;
+		folded = open;
+		folding = true;
+	});
 
 	let picked = $state<string | null>(null);
 	const selected = $derived(selectedShotId === undefined ? picked : selectedShotId);
@@ -70,6 +89,7 @@
 		const next = rows[(at + (event.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length];
 		next.focus();
 		if (next.dataset.shot) selectShot(next.dataset.shot);
+		if (next.dataset.refKey) references?.pick(next.dataset.refKey);
 	}
 
 	// A group is a drop target (domain/drops): a shot dropped on it moves there, files become new shots in it.
@@ -174,7 +194,26 @@
 
 <svelte:window onkeydown={key} />
 
-<nav class={['tree', folded && 'folded']} data-folding={folding ? '' : undefined} data-story={level ? '' : undefined} aria-label="Outline" bind:this={nav}>
+<nav class={['tree', folded && 'folded']} data-folding={folding ? '' : undefined} data-story={level ? '' : undefined} aria-label={references ? 'References' : 'Outline'} bind:this={nav}>
+	{#if references}
+		<p class="cp head"><span class="lab">References</span>{@render foldButton()}</p>
+		{#each PREP_KINDS as one (one.kind)}
+			{@const rows = references.refs.filter((ref) => ref.kind === one.kind)}
+			{@const open = references.kind === one.kind}
+			<button type="button" data-step class="group" aria-current={open ? 'true' : undefined} onclick={() => references.showKind(one.kind)} title={folded ? `${one.code} · ${one.label} · ${rows.length}` : `Show ${one.label.toLowerCase()}`}>
+				<span class="code">{one.code}</span><span class="name">{one.label}</span><span class="count">{rows.length}</span>
+			</button>
+			{#if open}
+				<ul>
+					{#each rows as ref (ref.key)}
+						<li data-ref={ref.needs ? 'needs' : 'ready'}>
+							<button type="button" class="shot" data-step data-ref-key={ref.key} aria-current={references.selectedKey === ref.key ? 'true' : undefined} title={`${ref.name}${ref.needs ? ' · Needs a sheet' : ''}`} onclick={() => references.pick(ref.key)}><span class="num">{ref.code}</span><span class="name">{ref.name}</span></button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		{/each}
+	{:else}
 	{#if levels}
 		<p class="cp head"><span class="lab">Story plan</span>{@render foldButton()}</p>
 		{#each levels.rows as row, i (row.id)}
@@ -195,6 +234,7 @@
 		{#each placed.scenes as group (group.group_id)}{@render groupRow(group)}{/each}
 		{#if placed.scenes.length && placed.unplaced.length && !folded}<p class="cp head sub" title="Groups that are not scenes. Drag a shot onto a scene to place it; it keeps its code.">Unplaced</p>{/if}
 		{#each placed.unplaced as group (group.group_id)}{@render groupRow(group)}{/each}
+	{/if}
 	{/if}
 </nav>
 
@@ -250,6 +290,10 @@
 	li[data-status='changes'] .num { color: #ff7a6b; }
 	li[data-status='progress'] .num { color: #7fb2ff; }
 	li[data-status='missing'] .num { color: var(--color-ink-3); }
+	/* A reference: its code quiet, amber while it needs a sheet, teal once selected. */
+	li[data-ref] .num { color: var(--color-ink-3); }
+	li[data-ref='needs'] .num { color: var(--color-amber); }
+	li[data-ref] .shot[aria-current='true'] .num { color: var(--color-teal); }
 
 	/* Folded to codes: only the codes and numbers are left, centred; the names are in the tooltips. */
 	.tree.folded .head { justify-content: center; padding: 4px 0 6px; }

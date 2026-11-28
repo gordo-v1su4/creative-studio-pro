@@ -68,3 +68,19 @@ export function waitingFacts(image: IntakeImage): CardFacts {
 	const by = at.by === 'name' ? 'by its name' : at.by === 'agent' ? 'by the Agent' : 'by you';
 	return { ...base, code: cardCode(at.kind, at.name), line: `${at.key ? '' : 'New · '}${FORM[at.form ?? ''] ?? 'Image'} · ${by}` };
 }
+
+/**
+ * Prep look 3 (GitHub #58 / V1S-536): a reference's code in the left list, `KAI` or `MARA`: the first word of its
+ * name with any quoted nickname dropped, up to four letters. The card keeps the full code; this one only has to tell
+ * the rows of one kind apart at a glance, and the name is beside it (or in its tooltip, folded).
+ */
+export function listCode(name: string): string {
+	const plain = name.replace(/"[^"]*"/g, ' ').trim() || name.replace(/"/g, '').trim();
+	return (plain.split(/\s+/)[0] ?? '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 4).toUpperCase();
+}
+
+export interface ListedReference { key: string; kind: PrepKind; code: string; name: string; needs: boolean }
+/** The rows of the left list: one per reference, its short code, and whether it still needs a sheet (amber). */
+export function listedReferences(items: CardInput[]): ListedReference[] {
+	return items.map((item) => ({ key: item.entry.key, kind: item.entry.kind, code: listCode(item.entry.name), name: item.entry.name, needs: !item.state.result && !item.current }));
+}
