@@ -1,6 +1,6 @@
 # Operator notes, 2026-11-28 (looking at TR130 on Cut and Shots)
 
-Said while looking at the merged Shots look 1–7 and Prep look 1–4. Not tickets yet. Each line says where it goes.
+Said while looking at the merged Shots look 1–7 and Prep look 1–4. **Ticketed 2026-11-28** as Look fix 1–5: items 1–5 below are GitHub #62, #63, #64, #65, #66 / Linear V1S-540, 542, 544, 541, 543. Order: 1 → 2 → 3 (3 also after Prep look 5, #60); 4 → 5; the two chains can run side by side. Shots look 9 (#55) waits on all five, Prep look 6 (#61) on 1–3.
 
 ## Fixes to what is built (Shots and Prep look, before the operator's checks #55 / #61)
 
