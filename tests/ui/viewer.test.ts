@@ -12,7 +12,7 @@ test('the viewer plays a take from its proxy in a plain video element, not a fra
 });
 
 test('the playhead is a tall rectangle and nothing in the viewer is round or bordered', () => {
-	expect(styles).toMatch(/\.head \{[^}]*top: 2px; bottom: 4px; width: 3px;/);
+	expect(styles).toMatch(/\.playhead \{[^}]*top: 2px; bottom: 4px; width: 3px;/);
 	expect(styles).not.toContain('border-radius: 50%');
 	expect(styles).not.toContain('border-radius: 999px');
 	expect(styles).not.toMatch(/border(-(top|bottom|left|right))?: [^0;]/);
@@ -33,7 +33,7 @@ test('frames, scrub bar and sound are lanes of one bar under one playhead, each 
 	const lanes = viewer.slice(viewer.indexOf('<div class="scrub"'), viewer.indexOf('<div class="transport">'));
 	expect(lanes.indexOf('class="frames"')).toBeLessThan(lanes.indexOf('class="track"'));
 	expect(lanes.indexOf('class="track"')).toBeLessThan(lanes.indexOf('class="wave"'));
-	expect(lanes.match(/class="head"/g)).toHaveLength(1);
+	expect(lanes.match(/class="playhead"/g)).toHaveLength(1);
 	expect(styles).toMatch(/\.wave \{[^}]*height: 22px; flex: none;/);
 	expect(viewer).toContain("const FRAME_LANE = 30;");
 });

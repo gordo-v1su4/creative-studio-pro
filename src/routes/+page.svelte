@@ -1973,6 +1973,9 @@
 	.layer-row > span { width: 6px; height: 6px; }
 	.layer-row b { font-size: 11px; font-weight: 500; }
 	.layer-row small { font: 9px var(--font-mono); color: #626b70; }
+	/* The bar carries the same tone as the menus joined to it, so an open menu is one shape with it. */
+	/* No blur on the bar itself: a blurred parent would stop its menus' own blur (it becomes their backdrop). */
+	.topbar { background: var(--bar-tone); }
 	.wordmark { color: var(--color-ink-2); letter-spacing: 0.24em; }
 	/* The icon rail (Shots look 4): 30px squares, grey; hover and the open one take the grey fills only, no colour. */
 	.iconrail { flex-direction: column; align-items: center; gap: 4px; padding: 5px 0 8px; border-radius: 10px; background: var(--color-side); }

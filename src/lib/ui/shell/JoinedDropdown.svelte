@@ -1,3 +1,8 @@
+<script lang="ts" module>
+	/** Counts the menus on the page, so each fill's gradient has its own id. */
+	let made = 0;
+</script>
+
 <script lang="ts">
 	/**
 	 * A menu that drops out of its bar as one shape (Shots look 2, GitHub #48 / V1S-526): the bar's tone leaves the
@@ -5,7 +10,8 @@
 	 * only; the line round it is drawn too but stays clear until `--joined-line` (layout.css) is given a colour.
 	 *
 	 * Put it as a direct child of the bar (the bar positioned, nothing positioned in between), so it can measure the
-	 * bar and draw across it. Shared by the top bar's stage menu, the Agent bar and Add shot.
+	 * bar and draw across it. The fill fades from the bar's tone (--joined-tone) to a more see-through one
+	 * (--joined-tone-end) towards the bottom; every joined menu has this look. Shared by the top bar's stage menu, the Agent bar and Add shot.
 	 */
 	import type { Snippet } from 'svelte';
 
@@ -33,6 +39,8 @@
 		children: Snippet;
 	} = $props();
 
+	/** The fill's gradient id, one per menu on the page. */
+	const fade = `joined-fade-${++made}`;
 	const RADIUS = 9;
 	const OPEN_MS = 190;
 	const CLOSE_MS = 140;
@@ -163,7 +171,9 @@
 
 <div class={['joined', open && 'open']} bind:this={root} aria-hidden={!shown ? 'true' : undefined}>
 	<svg class="shape" aria-hidden="true">
-		{#if fill}<path class="fill" d={fill} />{/if}
+		<!-- Opaque where it leaves the bar (the bar's own tone), more see-through towards the bottom. -->
+		<defs><linearGradient id={fade} x1="0" y1="0" x2="0" y2="1"><stop class="top" offset="0" /><stop class="mid" offset="0.3" /><stop class="end" offset="1" /></linearGradient></defs>
+		{#if fill}<path class="fill" d={fill} fill="url(#{fade})" />{/if}
 		{#if fill || baseline}<path class="line" d={stroke} />{/if}
 	</svg>
 	<div
@@ -186,7 +196,9 @@
 	   buttons (z-index -1 in the bar's stacking context) and the menu above everything in it. */
 	.joined { position: absolute; inset: 0; pointer-events: none; }
 	.shape { position: absolute; left: 0; top: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-	.fill { fill: var(--joined-tone); }
+	.top { stop-color: var(--joined-tone); }
+	.mid { stop-color: var(--joined-tone-mid); }
+	.end { stop-color: var(--joined-tone-end); }
 	.line { fill: none; stroke: var(--joined-line); stroke-width: 1; }
 	/* With the line on, a bar shows one line: the open shape's, not the closed baseline crossing its mouth. */
 	:global(*:has(> .joined.open)) > .joined:not(.open) .line { display: none; }

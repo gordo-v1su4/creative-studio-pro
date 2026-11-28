@@ -24,9 +24,15 @@ test('a stage with views and the crumb open joined dropdowns, drawn as a tone wi
 	// The stage's views, the Agent (Shots look 3) and the project menu.
 	expect(bar.match(/<JoinedDropdown /g)?.length).toBe(3);
 	expect(css).toContain('--joined-line: transparent;');
-	expect(css).toMatch(/--joined-tone: oklch\(/);
+	// The bar and its menus share one tone (TradingView: the menu is the bar flowing down).
+	expect(css).toMatch(/--bar-tone: oklch\(/);
+	expect(css).toContain('--joined-tone: var(--bar-tone);');
+	expect(page).toMatch(/\.topbar \{ background: var\(--bar-tone\);/);
 	expect(joined).toContain('stroke: var(--joined-line)');
-	expect(joined).toContain('fill: var(--joined-tone)');
+	// Opaque where it leaves the bar, more see-through towards the bottom.
+	expect(joined).toContain('.top { stop-color: var(--joined-tone); }');
+	expect(joined).toContain('.end { stop-color: var(--joined-tone-end); }');
+	expect(css).toMatch(/--joined-tone-end: oklch\(/);
 	// Grows over ~190ms, folds over ~140ms; Esc and a click elsewhere close it.
 	expect(joined).toMatch(/OPEN_MS = 190/);
 	expect(joined).toMatch(/CLOSE_MS = 140/);

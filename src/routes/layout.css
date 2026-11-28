@@ -155,13 +155,21 @@ body {
 	--ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.25 .011 62), var(--color-ground) 72%);
 	/* The joined dropdown (Shots look 2): a menu that drops out of its bar as one shape, drawn as a tone only.
 	   Still to workshop: set --joined-line to var(--color-graphite-700) to try the faint line round it. */
-	--joined-tone: oklch(.16 .0035 70 / .55);
+	/* The top bar and every menu joined to it share one tone, so an open menu reads as the bar flowing down
+	   (TradingView, operator 2026-11-27: "it stays attached but we have to match the color"). A menu goes from
+	   opaque where it leaves the bar to more see-through towards its bottom, its blur doing the work over busy
+	   stills; no line round it (operator: "no border line", "no outline"). */
+	--bar-tone: oklch(.17 .0035 70 / .94);
+	--joined-tone: var(--bar-tone);
+	/* The fade starts early (a third of the way down) and ends clear (operator: "a little more clear at the end"). */
+	--joined-tone-mid: oklch(.17 .0035 70 / .62);
+	--joined-tone-end: oklch(.17 .0035 70 / .26);
 	--joined-line: transparent;
 	--joined-radius: 9px;
 	/* The Agent's glass bar in the top bar (Shots look 3): a little lighter than the bar, blurred. */
 	--agent-glass: oklch(.92 .003 70 / .06);
-	/* The Agent's dropped panel adds this over the joined tone so it reads over busy stills. */
-	--agent-drop-tone: oklch(.12 .003 70 / .6);
+	/* Anything the Agent's dropped panel adds over the joined tone (none: it matches the bar). */
+	--agent-drop-tone: transparent;
 }
 
 @layer components {
