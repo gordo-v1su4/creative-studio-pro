@@ -50,3 +50,9 @@ Said while looking at the merged Shots look 1–7 and Prep look 1–4. **Tickete
     properly ("there's some funky stuff going on with that one"). For the Prep check (#61), or a ticket of its own.
 15. **Margin at the bar's sides** (seen on port 5174): that server ran Look fix 5's copy, from before Look fix 1. On
     `ux-streamline` the bar runs edge to edge.
+16. **The opening menu first.** "That opening menu needs to change first, please… It's so ugly." Look fix 8 (#74)
+    started ahead of the teal sweep; it confirms with the operator which pop-up is meant.
+17. **Timeline lanes twice as tall** (picture, audio, speed), and the audio lane should say what it is and where its
+    sound goes. Added to Look fix 7 (#73).
+18. **Teal never glows.** "These green, the teal stuff is getting really glowy… It should never glow." Added to Look
+    fix 3 (#64).
