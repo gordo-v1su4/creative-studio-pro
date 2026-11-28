@@ -340,6 +340,22 @@ _Avoid_: Note (those are the reviewers', from Review Room), comment, feedback
 The Agent's edit to a take's prompt for a re-render, written with the skill that wrote the prompt and shown as what was added and what was taken out; the operator approves it before anything is rendered.
 _Avoid_: Diff, patch, rewrite
 
+**Higgsfield project**:
+A show's one project on Higgsfield (Bloodrush for `BLR`), where that show's renders are filed. The operator makes it in the web app and keeps it private, and links it in the show's settings; inside it, this app makes a folder per episode or trailer code, each with `References` and `Shots`, and a folder per scene code inside `Shots`. Review Room stays the place takes are stored and reviewed.
+_Avoid_: Higgsfield folder (for the project), workspace, mirror
+
+**Filing**:
+Putting a render that Higgsfield already keeps into its show's Higgsfield project, so it sits in an organised folder there instead of the main pool of everything ever run. It copies nothing and costs nothing, and this app never reads the folders back. A take is filed when it reaches this app, whether the app or Claude in a chat rendered it.
+_Avoid_: Sync, upload, mirror, back up
+
+**Higgsfield name**:
+The name Higgsfield gives a render's file (`hf_20261014_063259_<job id>.mp4`), carrying its render time and job id. Files are renamed to the shot-code scheme in Review Room, but the Higgsfield name stays in each file's metadata for good, and Review Room shows it. Inside the Higgsfield project, items keep their Higgsfield names and the folders carry the meaning.
+_Avoid_: Original name, raw name, source file name
+
+**Not filed**:
+A take whose filing has failed or not happened yet. The take itself is whole and usable; only filing is tried again, never the render.
+_Avoid_: Failed (that is a render's state), unsynced
+
 ### Finishing
 
 **Draft**:
