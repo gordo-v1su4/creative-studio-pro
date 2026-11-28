@@ -169,9 +169,12 @@ body {
 	--joined-line: transparent;
 	--joined-radius: 9px;
 	--joined-flare: 14px;
-	/* The Agent's bar in the top bar: dark, so it reads and is never the lightest thing on screen (operator: "that
-	   stuff has to be darker to read better"). */
-	--agent-glass: oklch(.12 .003 70 / .75);
+	/* The Agent in the top bar: plain text at rest, like the stages and the crumb; a box only on hover (operator:
+	   "Agent should not have a box around it. It should just be plain text"). */
+	--agent-glass: transparent;
+	/* How far a joined menu's fade runs: the Agent's drop. A shorter menu is the top of that same drop (operator:
+	   every dropdown "styled the same" as the Agent's). */
+	--joined-fade: 560px;
 	/* What the Agent's dropped panel adds over the joined tone: dark at the top, clear towards the composer. */
 	--agent-drop-tone: linear-gradient(oklch(.1 .003 70 / .55), oklch(.1 .003 70 / .08));
 }

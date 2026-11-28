@@ -2014,7 +2014,7 @@
 	/* The Agent's glass bar (Shots look 3): a little lighter than the bar and blurred; open, it gives way to the
 	   joined shape so bar and chat read as one. The mark glows when the Agent has something to say. */
 	.agentbar { display: flex; flex: 0 1 440px; min-width: 0; height: 26px; align-items: center; gap: 8px; overflow: hidden; border: 0; border-radius: 8px; background: var(--agent-glass); padding: 0 10px; color: var(--color-ink-3); font: 12.5px var(--font-sans); white-space: nowrap; cursor: text; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); transition: background 150ms ease; }
-	.agentbar:hover { background: oklch(.92 .003 70 / .09); }
+	.agentbar:hover { background: oklch(.2 .0036 70 / .7); }
 	.agentbar.open { background: transparent; }
 	.agentbar:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: 1px; }
 	.agentbar .who { flex: none; color: #8f86b8; }

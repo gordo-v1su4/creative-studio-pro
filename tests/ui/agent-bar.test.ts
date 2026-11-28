@@ -12,7 +12,9 @@ test('the top bar holds a glass Agent bar that reads "Agent · Ask, or hold V to
 	expect(bar).toContain('class={[\'agentbar\'');
 	expect(bar).toContain('<span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>');
 	expect(page).toMatch(/\.agentbar \{[^}]*background: var\(--agent-glass\);[^}]*backdrop-filter: blur\(/);
-	expect(css).toMatch(/--agent-glass: oklch\(/);
+	// Plain text at rest, like the stages; a box only on hover (Look fix 1).
+	expect(css).toContain('--agent-glass: transparent;');
+	expect(page).toMatch(/\.agentbar:hover \{ background: oklch\(/);
 	// The purple mark glows only when the Agent has something to say.
 	expect(page).toMatch(/\.agent-mark\.news \{[^}]*box-shadow: 0 0 10px var\(--color-agent-purple\)/);
 });
