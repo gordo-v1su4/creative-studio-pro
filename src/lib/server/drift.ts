@@ -2,7 +2,7 @@ import type { Project } from '$lib/domain/schemas';
 import { bareId, type SeriesReference } from '$lib/domain/notion-series';
 import { kindOf, sameName, type PrepFile, type PrepKind } from '$lib/domain/prep';
 import { readReferences, type NotionApi } from './notion';
-import { addPrepEntry, prepContext, prepView, readPrep, type PrepDeps } from './prep';
+import { addPrepEntry, prepContext, prepView, readPrep, writePrep, type PrepDeps } from './prep';
 import { driftItems, historyOf, isMarkedOld, markedOld, seriesIdOf, type DriftPrepEntry, type DriftReport, type DriftSheet, type RenameChoice } from '$lib/domain/drift';
 import { REFERENCE_FOLDERS, referenceCode, referenceFolderKey } from '$lib/domain/series-tree';
 import { ReviewRoomError, type ReviewRoomClient } from './review-room';
@@ -91,6 +91,39 @@ export async function addReference(deps: AddReferenceDeps, project: Project, inp
 	} catch (cause) {
 		return fail(500, `${name} is in Notion now, but the app could not save it: ${reason(cause)}. Re-check the series to bring it in.`);
 	}
+}
+
+/**
+ * Prep look 4 (GitHub #59 / V1S-537): "Remove reference…". A reference with a Notion References page has that page
+ * moved to Notion's Trash first (restorable there for 30 days), then it leaves the series record and this project's
+ * Prep; one Notion refuses is removed nowhere. One with no page (a prop added by name, a name found in the story)
+ * only leaves Prep. Its sheets stay in Review Room and under prep/made; a name the scenes still mention comes back
+ * as found in the story.
+ */
+export async function removeReference(deps: AddReferenceDeps, project: Project, key: string): Promise<{ ok: true; prep: PrepFile } | Failure> {
+	const listed = await prepView(deps, project);
+	if (!listed.ok) return listed;
+	const entry = listed.items.find((item) => item.entry.key === key)?.entry;
+	if (!entry) return fail(404, 'That reference is not on the Prep list');
+	const page = entry.reference_page_id;
+	if (page) {
+		if (!deps.notion) return fail(503, 'Notion is not connected, so nothing was removed. Add the Notion key in Settings and try again.');
+		const { record } = await prepContext(deps, project);
+		try { await deps.notion.trashPage(page); } catch (cause) { return fail(502, `Notion did not remove ${entry.name}: ${reason(cause)}. Nothing was removed.`); }
+		if (record?.references) {
+			try { await deps.series.update(record.series_id, (now) => ({ ...now, references: { ...(now.references ?? record.references!), items: (now.references ?? record.references!).items.filter((item) => item.page_id !== page) } })); }
+			catch (cause) { return fail(500, `${entry.name} is in Notion's Trash now, but the app could not save that: ${reason(cause)}. Re-check the series.`); }
+		}
+	}
+	const prep = await readPrep(deps.projectRoot, project.project_id);
+	const same = (one: { kind: PrepKind; name: string; reference_page_id?: string }) => (page && one.reference_page_id === page) || (one.kind === entry.kind && sameName(one.name, entry.name));
+	const { [key]: _gone, ...entries } = prep.entries;
+	return { ok: true, prep: await writePrep(deps.projectRoot, project.project_id, {
+		...prep,
+		entries,
+		props: entry.kind === 'prop' ? prep.props.filter((name) => !sameName(name, entry.name)) : prep.props,
+		...(prep.custom_entries ? { custom_entries: prep.custom_entries.filter((one) => !same(one)) } : {})
+	}) };
 }
 
 export interface CheckDriftDeps {

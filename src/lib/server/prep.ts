@@ -676,7 +676,8 @@ export async function settlePrep(deps: PrepDeps, project: Project, key: string):
 }
 
 /** A sheet made outside the app with the ONE SHOT skill, attached instead of run. */
-export async function attachOutside(deps: PrepDeps, project: Project, key: string, input: { file_name: string; bytes: Uint8Array }): Promise<{ ok: true; prep: PrepFile } | Failure> {
+/** A sheet made outside, saved as a version of the entry and used at once; `use: false` keeps it beside the others until "Use this" (Prep look 4). */
+export async function attachOutside(deps: PrepDeps, project: Project, key: string, input: { file_name: string; bytes: Uint8Array; use?: boolean }): Promise<{ ok: true; prep: PrepFile } | Failure> {
 	const found = await findEntry(deps, project, key);
 	if (!found.ok) return found;
 	const ext = extname(input.file_name).toLowerCase();
@@ -685,7 +686,8 @@ export async function attachOutside(deps: PrepDeps, project: Project, key: strin
 	await mkdir(folder, { recursive: true });
 	const file = join(folder, `${sheetFileName(found.view.entry.name)}-outside-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}${ext}`);
 	await writeFile(file, input.bytes);
-	await update(deps.projectRoot, project.project_id, key, state => ({ ...state, output_names: { ...state.output_names, [basename(file)]: input.file_name.slice(0, 300) } }));
+	const named = await update(deps.projectRoot, project.project_id, key, state => ({ ...state, output_names: { ...state.output_names, [basename(file)]: input.file_name.slice(0, 300) } }));
+	if (input.use === false) return { ok: true, prep: named };
 	try { return { ok: true, prep: await land(deps, project, found.view, file, true) }; }
 	catch (cause) { return fail(400, cause instanceof Error ? cause.message : 'Could not use that sheet'); }
 }

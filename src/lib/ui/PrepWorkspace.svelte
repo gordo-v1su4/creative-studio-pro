@@ -13,10 +13,12 @@
 	import type { Standing } from '$lib/domain/drift-standing';
 	import { agentWork } from '$lib/ui/story/agent-work.svelte';
 	import PrepCard from './prep/PrepCard.svelte';
+	import OpenReference from './prep/OpenReference.svelte';
+	import { boxesOf, bringIntoView, slideFrom } from './grow-in-place';
 	import { prepList } from './prep/prep-list.svelte';
 	import JoinedDropdown from './shell/JoinedDropdown.svelte';
 	import { PREP_KINDS, cardCode, cardFacts, kindCount, kindInfo, listedReferences, waitingFacts } from '$lib/domain/prep-cards';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { PrepKind } from '$lib/domain/prep';
 	import type { IntakeImage } from '$lib/domain/intake-schema';
 	import { dropLabel, dropMeaning, type DropMeaning, type DropTarget, type Dragged } from '$lib/domain/drops';
@@ -119,8 +121,91 @@
 		if (!to) return;
 		void tick().then(() => document.querySelector(`.prep [data-ref="${CSS.escape(to.key)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 	});
-	/** The reference opened by a double-click (its full page until Prep look 4 opens it in place). */
-	const openItem = $derived(list.openKey ? (items.find((item) => item.entry.key === list.openKey) ?? null) : null);
+	// --- An open reference (Prep look 4, GitHub #59 / V1S-537): double-click or Enter grows its card in place to a
+	// block about four columns wide, the next cards fill the space beside it and the earlier ones stay put, all sliding
+	// there over 260ms (Shots look 7's grow). Esc or another double-click shrinks it. The list (Prep look 3) and the
+	// grid both set `list.openKey`; the block follows it here so every change slides.
+	let blockKey = $state<string | null>(null);
+	const blockItem = $derived(blockKey ? (items.find((item) => item.entry.key === blockKey) ?? null) : null);
+	/** The reference's sheet page (making a sheet and its inputs), opened from the block; the grid comes back after it. */
+	let workKey = $state<string | null>(null);
+	const workItem = $derived(workKey ? (items.find((item) => item.entry.key === workKey) ?? null) : null);
+	let gridBox = $state<HTMLElement | null>(null);
+	let gridWidth = $state(0);
+	let gridHeight = $state(0);
+	const GAP = 6, MIN_CARD = 220, DETAILS = 250;
+	const columns = $derived(Math.max(1, Math.floor((gridWidth - 16 + GAP) / (MIN_CARD + GAP))));
+	const blockSpan = $derived(Math.min(4, columns));
+	/** Fewer than three columns (a phone): the block takes the full width and stacks. */
+	const stacked = $derived(columns < 3);
+	/** Measured on the block: its left column's height besides the picture. */
+	let blockRest = $state(120);
+	let blockRows = $state(3);
+	/** The open picture: its columns' width less the details, or narrower so the whole block fits the grid's height. */
+	const pictureWidth = $derived.by(() => {
+		const column = (gridWidth - 16 - (columns - 1) * GAP) / columns;
+		const room = blockSpan * column + (blockSpan - 1) * GAP - 12 - 16 - DETAILS;
+		const fit = gridHeight - 18 - 12 - (list.scope === 'all' ? 44 : 0) - blockRest;
+		return Math.floor(Math.max(Math.min(room, 200), Math.min(room, (fit * 16) / 9)));
+	});
+	const cardsOnGrid = () => [...(gridBox?.querySelectorAll<HTMLElement>('[data-ref]') ?? [])];
+	/** Measures the block and gives it the rows its height covers, so the cards beside it pack tight. */
+	async function settleBlock() {
+		await tick();
+		// Read now, not when the resize observer reports: the list may have just folded (snapped, see `sizing`).
+		if (gridBox && (gridBox.clientWidth !== gridWidth || gridBox.clientHeight !== gridHeight)) { gridWidth = gridBox.clientWidth; gridHeight = gridBox.clientHeight; await tick(); }
+		const block = gridBox?.querySelector<HTMLElement>('.open');
+		if (!block) return;
+		const left = block.querySelector<HTMLElement>('.left'), frame = block.querySelector<HTMLElement>('.frame');
+		const rest = (left?.offsetHeight ?? 0) - (frame?.offsetHeight ?? 0);
+		if (Math.abs(rest - blockRest) > 1) { blockRest = rest; await tick(); }
+		const other = gridBox?.querySelector<HTMLElement>('[data-ref]:not(.open)');
+		blockRows = other && !stacked ? Math.max(1, Math.ceil((block.offsetHeight + GAP) / (other.offsetHeight + GAP))) : 1;
+		await tick();
+	}
+	/** Set for the moment the block lays out, so the shell's columns (the list folding) snap instead of sliding under it. */
+	let sizing = $state(false);
+	/** Opens, shrinks or moves the block and slides every card from where it was to where it lands. */
+	async function moveBlock(to: string | null) {
+		const keyOf = (card: HTMLElement) => card.dataset.ref;
+		const before = boxesOf(cardsOnGrid(), keyOf);
+		sizing = true;
+		blockKey = to;
+		await settleBlock();
+		slideFrom(before, cardsOnGrid(), keyOf);
+		requestAnimationFrame(() => (sizing = false));
+		const block = gridBox?.querySelector<HTMLElement>('.open');
+		if (block && gridBox) {
+			if (!block.contains(document.activeElement)) block.focus({ preventScroll: true });
+			bringIntoView(gridBox, block, list.scope === 'all' ? 44 : 8);
+		}
+	}
+	$effect(() => { const to = list.openKey; if (to !== untrack(() => blockKey)) untrack(() => void moveBlock(to)); });
+	// The block shrinks, without moving anything, when its reference leaves the grid (another kind, removed).
+	$effect(() => {
+		const key = blockKey;
+		if (!key || loading) return;
+		const there = items.some((item) => item.entry.key === key && (list.scope === 'all' || item.entry.kind === list.kind));
+		if (!there) untrack(() => { blockKey = null; list.openKey = null; });
+	});
+	// The grid's size changes the open picture's, so its rows are measured again.
+	$effect(() => { void gridWidth; void gridHeight; void list.scope; if (blockKey) untrack(() => void settleBlock()); });
+
+	/** A version uploaded from the block: saved beside the others, used only on "Use this". */
+	async function addVersions(key: string, files: File[]) {
+		for (const [index, file] of files.entries()) {
+			const form = new FormData();
+			form.set('action', 'attach'); form.set('key', key); form.set('file', file); form.set('use', '0');
+			if (!(await call(key, `Adding ${index + 1}/${files.length}: ${file.name}…`, form))) break;
+		}
+	}
+	/** "Remove reference…", once confirmed: Notion's References page to Notion's Trash, then the series and Prep. */
+	async function removeEntry(key: string) {
+		if (!(await call(key, 'Removing…', { action: 'remove_entry', key }))) return;
+		if (list.selectedKey === key) list.selectedKey = null;
+		list.openKey = null;
+		void agentWork.recheck(project);
+	}
 	let kindOpen = $state(false);
 	let kindButton = $state<HTMLButtonElement>();
 	let addOpen = $state(false);
@@ -322,9 +407,21 @@
 	const stageLabel: Record<ReturnType<typeof prepStage>, string> = { sources: 'Needs facts', spec: 'Write the prompt', prompt: 'Ready to price', sent: 'Making', made: 'Made' };
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key !== 'Escape') return; if (zoom) zoom = null; else if (list.openKey) list.openKey = null; }} />
+<svelte:window onkeydown={(event) => { if (event.key !== 'Escape') return; if (zoom) zoom = null; else if (workKey) workKey = null; else if (list.openKey) list.openKey = null; }} />
 {#snippet card(item: View)}
-	<PrepCard facts={cardFacts(item)} selected={list.selectedKey === item.entry.key} dropTarget={dropKey === item.entry.key} onselect={() => (list.selectedKey = item.entry.key)} onopen={() => { list.selectedKey = item.entry.key; list.openKey = item.entry.key; }} />
+	{#if blockKey === item.entry.key}
+		{@const key = item.entry.key}
+		<OpenReference entry={item.entry} prep={item.state} versions={item.versions} facts={cardFacts(item)} span={blockSpan} rows={blockRows} {pictureWidth} {stacked} busy={busy[key]}
+			onclose={() => (list.openKey = null)}
+			onuse={(id) => void call(key, 'Using it…', { action: 'use_version', key, version_id: id })}
+			onaside={(id, aside) => void call(key, aside ? 'Setting aside…' : 'Restoring…', { action: 'set_version_removed', key, version_id: id, removed: aside })}
+			onupload={(files) => void addVersions(key, files)}
+			onwork={() => (workKey = key)}
+			onremove={() => void removeEntry(key)}
+			onzoom={(src, alt) => (zoom = { src, alt })} />
+	{:else}
+	<PrepCard facts={cardFacts(item)} selected={list.selectedKey === item.entry.key} dropTarget={dropKey === item.entry.key} onselect={() => (list.selectedKey = item.entry.key)} onopen={() => { list.selectedKey = item.entry.key; list.openKey = list.openKey === item.entry.key ? null : item.entry.key; }} />
+	{/if}
 {/snippet}
 {#if zoom}
 	<button type="button" class="zoom" onclick={() => (zoom = null)} aria-label="Close the big picture">
@@ -332,8 +429,8 @@
 		<span class="zoom-cap">{zoom.alt} · click or Esc to close</span>
 	</button>
 {/if}
-<section class="prep" aria-label="Prep">
-{#if !openItem}
+<section class="prep" data-sizing={sizing ? '' : undefined} aria-label="Prep">
+{#if !workItem}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="work" ondragover={workDragOver} ondragleave={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) { dropHint = null; dropKey = null; } }} ondrop={workDrop}>
 		<!-- The work bar: one quiet line. Dropping pictures anywhere on the page takes them in for sorting. -->
@@ -388,20 +485,23 @@
 			</p>
 		{/if}
 		{#if error}<p class="notice bad" role="alert"><span class="grow">{error}</span><button type="button" class="tg" onclick={() => (error = null)}>Dismiss</button></p>{/if}
-		<div class="grid-scroll">
+		<!-- Each section's cards are a grid of their own, so an open reference's neighbours fill in around it (dense) without crossing a heading. -->
+		<div class="grid-scroll" bind:this={gridBox} bind:clientWidth={gridWidth} bind:clientHeight={gridHeight}>
 			<div class="ref-grid">
 				{#if intake.images.length}
 					<h3 class="sech"><span class="sc">IN</span><span class="ttl">Waiting to be accepted</span><span class="ct">{intake.images.length}</span></h3>
-					{#each intake.images as image (image.id)}
-						<PrepCard facts={waitingFacts(image)} drag={{ type: INTAKE_DRAG, id: image.id }} selected={list.selectedKey === image.id} onselect={() => (list.selectedKey = image.id)} onopen={() => (zoom = { src: image.url, alt: image.name })} />
-					{/each}
+					<div class="run">
+						{#each intake.images as image (image.id)}
+							<PrepCard facts={waitingFacts(image)} drag={{ type: INTAKE_DRAG, id: image.id }} selected={list.selectedKey === image.id} onselect={() => (list.selectedKey = image.id)} onopen={() => (zoom = { src: image.url, alt: image.name })} />
+						{/each}
+					</div>
 				{/if}
 				{#if list.scope === 'kind'}
-					{#each ofKind(list.kind) as item (item.entry.key)}{@render card(item)}{/each}
+					<div class="run">{#each ofKind(list.kind) as item (item.entry.key)}{@render card(item)}{/each}</div>
 				{:else}
 					{#each PREP_KINDS as one (one.kind)}
 						<h3 class="sech"><button type="button" class="sech-go" title={`Show only ${one.label.toLowerCase()}`} onclick={() => { list.kind = one.kind; list.scope = 'kind'; }}><span class="sc">{one.code}</span><span class="ttl">{one.label}</span></button><span class="ct">{kindCount(ofKind(one.kind))}</span></h3>
-						{#each ofKind(one.kind) as item (item.entry.key)}{@render card(item)}{/each}
+						<div class="run">{#each ofKind(one.kind) as item (item.entry.key)}{@render card(item)}{/each}</div>
 					{/each}
 				{/if}
 			</div>
@@ -411,9 +511,9 @@
 		{#if dropHint}<div class="drop-hint cp" aria-hidden="true">{dropHint}</div>{/if}
 	</div>
 {:else}
-	<!-- The open reference: its old full page until Prep look 4 (#59) opens it as a block in the grid. -->
+	<!-- A reference's sheet page, opened from its block ("Sheet page", a change of clothes, a new look from a prompt). -->
 	<div class="page">
-	<p class="back"><button type="button" class="tg" onclick={() => (list.openKey = null)}>← References</button><span class="cp">{cardCode(openItem.entry.kind, openItem.entry.name)}</span></p>
+	<p class="back"><button type="button" class="tg" onclick={() => (workKey = null)}>← References</button><span class="cp">{cardCode(workItem.entry.kind, workItem.entry.name)}</span></p>
 
 	<header class="top">
 		<div>
@@ -438,7 +538,7 @@
 		<div><span class="mono">project spend {spent} cr</span>{#if onContinue}<button type="button" class="key" onclick={onContinue}>Continue to shot plan</button>{/if}</div>
 	</header>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
-	{#each [openItem] as item (item.entry.key)}
+	{#each [workItem] as item (item.entry.key)}
 			{@const key = item.entry.key}
 			{@const stage = prepStage(item.state)}
 			<article class={['entry', stage === 'made' && 'made']} aria-label={item.entry.name}>
@@ -639,6 +739,8 @@
 <style>
 	/* Prep (Prep look 2): the work bar, then the cards, which scroll on their own; the Shots grid's shape. */
 	.prep { position: relative; display: flex; height: 100%; min-height: 0; min-width: 0; flex-direction: column; }
+	/* While a reference opens or closes, the shell's columns (the folding list) snap, so the cards' own slide is the only motion. */
+	:global(.work-area:has(.prep[data-sizing])) { transition: none !important; }
 	.work { position: relative; display: flex; min-height: 0; min-width: 0; flex: 1; flex-direction: column; }
 	.workbar { position: relative; z-index: 20; display: flex; height: 40px; flex: none; align-items: center; gap: 10px; min-width: 0; padding: 0 10px 0 14px; white-space: nowrap; }
 	.workbar .sc, .sech .sc { flex: none; color: var(--color-ink); font: 12px var(--font-mono); }
@@ -664,9 +766,10 @@
 	.notice .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.notice.bad .grow { color: #ff7a6b; }
 	.amber { color: var(--color-amber); }
-	.grid-scroll { min-height: 0; flex: 1; overflow-y: auto; padding: 2px 8px 16px; }
-	.ref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 6px; align-content: start; }
-	.sech { position: sticky; top: 0; z-index: 4; grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; padding: 14px 6px 4px; white-space: nowrap; font-size: 12.5px; font-weight: 400; background: linear-gradient(oklch(.15 .005 65 / .85) 60%, transparent); backdrop-filter: blur(8px); }
+	.grid-scroll { position: relative; min-height: 0; flex: 1; overflow-y: auto; padding: 2px 8px 16px; }
+	.ref-grid { display: flex; flex-direction: column; gap: 6px; }
+	.run { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); grid-auto-flow: dense; gap: 6px; align-items: start; }
+	.sech { position: sticky; top: 0; z-index: 4; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; padding: 14px 6px 4px; white-space: nowrap; font-size: 12.5px; font-weight: 400; background: linear-gradient(oklch(.15 .005 65 / .85) 60%, transparent); backdrop-filter: blur(8px); }
 	.sech-go { display: flex; min-width: 0; align-items: baseline; gap: 10px; border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
 	.sech-go:hover .ttl { color: var(--color-teal); }
 	.nothing { margin: 0; padding: 18px 6px; color: var(--color-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

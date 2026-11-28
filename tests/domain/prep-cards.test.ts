@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cardCode, cardFacts, kindCount, listCode, listedReferences, versionLine, type CardInput } from '../../src/lib/domain/prep-cards';
+import { cardCode, cardFacts, kindCount, listCode, listedReferences, openVersions, versionLine, type CardInput } from '../../src/lib/domain/prep-cards';
 
 const item = (over: Partial<CardInput> & { name?: string } = {}): CardInput => ({
 	entry: { key: 'k', kind: 'character', name: over.name ?? 'Kai "Hoodie" Santana' },
@@ -56,5 +56,18 @@ describe('the reference list (Prep look 3)', () => {
 		const rows = listedReferences([item({ name: 'Mara Voss' }), item({ name: 'Kai', current: { url: '/a.png' } })]);
 		expect(rows.map((row) => [row.code, row.needs])).toEqual([['MARA', true], ['KAI', false]]);
 		expect(rows[0]).toMatchObject({ key: 'k', kind: 'character', name: 'Mara Voss' });
+	});
+});
+
+describe('openVersions (Prep look 4)', () => {
+	const v = (id: string, made_at: string, current = false, removed = false) => ({ id, url: `/u/${id}`, made_at, current, removed });
+	test('oldest first, numbered as the card numbers them, set-aside ones kept', () => {
+		const tiles = openVersions([v('c', '2026-03'), v('a', '2026-01', false, true), v('b', '2026-02', true)], '/u/b');
+		expect(tiles.map((tile) => [tile.id, tile.label, tile.current, tile.removed])).toEqual([['a', 'v001', false, true], ['b', 'v002', true, false], ['c', 'v003', false, false]]);
+		expect(tiles.every((tile) => tile.saved)).toBeTrue();
+	});
+	test('a sheet with no saved versions is one existing tile; no sheet, no tiles', () => {
+		expect(openVersions([], '/series/x')).toEqual([{ id: 'existing', url: '/series/x', label: 'Existing sheet', current: true, removed: false, saved: false }]);
+		expect(openVersions([], null)).toEqual([]);
 	});
 });

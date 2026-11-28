@@ -4,7 +4,7 @@ import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { referenceSpecSchema } from '$lib/domain/prep';
 import { setPrepWorkflow, setSheetInputs, setPrepVersionRemoved } from '$lib/server/prep';
-import { addReference } from '$lib/server/drift';
+import { addReference, removeReference } from '$lib/server/drift';
 import { characterSheetInputsSchema } from '$lib/domain/character-sheet';
 import { IMAGE_MODEL_IDS } from '$lib/domain/image-models';
 import { episodeSpend } from '$lib/domain/stills';
@@ -29,6 +29,7 @@ const bodySchema = z.discriminatedUnion('action', [
 	z.object({ action: z.literal('set_sheet_inputs'), key, inputs: characterSheetInputsSchema }),
 	z.object({ action: z.literal('set_workflow'), key, stage: z.enum(['face_lock', 'outfit', 'sheet', 'environment', 'coverage']).optional(), approved_source_url: z.string().max(1000).nullable().optional(), confirm: z.boolean().optional() }),
 	z.object({ action: z.literal('add_entry'), kind: z.enum(['character', 'location', 'prop']), name: z.string().trim().min(1).max(200), handle: z.string().trim().max(60).optional(), scene_ids: z.array(z.string().min(1).max(64)).max(50).optional(), former_names: z.array(z.string().trim().min(1).max(200)).max(10).optional() }),
+	z.object({ action: z.literal('remove_entry'), key }),
 	z.object({ action: z.literal('use_version'), key, version_id: z.string().min(1).max(300) }),
 	z.object({ action: z.literal('set_version_removed'), key, version_id: z.string().min(1).max(300), removed: z.boolean() }),
 	z.object({ action: z.literal('set_image_model'), key, model: z.enum(IMAGE_MODEL_IDS) }),
@@ -77,7 +78,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			if (action === 'intake') return done(await addIntake(deps, project, input));
 			if (typeof entry !== 'string') return fail(400, 'Send key and the image file');
 			if (action === 'source') return done(await addSource(deps, projectId.data, entry, input));
-			if (action === 'attach') return done(await attachOutside(deps, project, entry, input));
+			if (action === 'attach') return done(await attachOutside(deps, project, entry, { ...input, use: form.get('use') !== '0' }));
 			return fail(400, 'Unknown upload action');
 		}
 		const body = bodySchema.safeParse(await request.json().catch(() => null));
@@ -94,6 +95,8 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			case 'set_sheet_inputs': return done(await setSheetInputs(deps, project, b.key, b.inputs));
 			// Drift 02 (ADR 0012): the Notion References page first, then the Prep entry; a refusal adds nothing.
 			case 'add_entry': return done(await addReference(deps, project, b));
+			// Prep look 4: Notion's References page to Notion's Trash first, then the series record and Prep.
+			case 'remove_entry': return done(await removeReference(deps, project, b.key));
 			case 'use_version': return done(await usePrepVersion(deps, project, b.key, b.version_id));
 			case 'set_version_removed': return done(await setPrepVersionRemoved(deps, project, b.key, b.version_id, b.removed));
 			case 'set_image_model': return done(await setImageModel(deps, project, b.key, b.model));

@@ -166,8 +166,11 @@ test('double-click or Enter grows a shot in place; Esc shrinks it, arrows move i
 	expect(card).toContain('onclick={(event) => onselect(event.shiftKey)}');
 	expect(card).toContain('ondblclick={(event) => { if (event.shiftKey) return; if (ongrow) ongrow(); else onopen(); }}');
 	expect(card).toContain('<ShotPlayer take={pick}');
-	// The other cards slide aside over 260ms instead of jumping.
-	expect(workspace).toContain("{ duration: 260, easing: 'cubic-bezier(.2, .7, .2, 1)' }");
+	// The other cards slide aside over 260ms instead of jumping (the slide is shared with Prep's open reference, Prep look 4).
+	const grow = readFileSync('src/lib/ui/grow-in-place.ts', 'utf8');
+	expect(grow).toContain('export const GROW_MS = 260;');
+	expect(grow).toContain("{ duration: GROW_MS, easing: EASE }");
+	expect(workspace).toContain('slideFrom(before, cardsOnGrid(), keyOf);');
 	expect(workspace).toContain("if (key === 'Escape') { event.preventDefault(); toggleGrown(grownId); return; }");
 	expect(workspace).toContain("stepGrown(key === 'ArrowDown' ? 1 : -1)");
 	expect(workspace).toContain("if (key === 'm') { event.preventDefault(); muted = !muted; return; }");
