@@ -180,7 +180,10 @@ body {
    the bar and the columns are clear and only the open menu carries a tone. Tone only, no outline.
    a, dark drop: the menu a dark tone leaving the bar's bottom edge, a 14px inward curve at each join.
    b, glass drop: the same shape as a light glass, like the Agent bar.
-   c, dark tab: the open button and its menu are one dark piece, curving out from the button into the menu. */
+   c, dark tab: the open button and its menu are one dark piece, curving out from the button into the menu.
+   d, dark bar (operator's idea, 2026-11-28): the bar a dark band with a clean edge, the glow starting under it; a
+      menu leaves the bar opaque and fades clear towards its bottom, 14px curves. The one variant whose glow does not
+      reach the top edge. */
 :root[data-join] {
 	--bar-tone: transparent;
 	--color-side: transparent;
@@ -203,6 +206,33 @@ body {
 	--joined-tone-end: oklch(.16 .0035 70 / .34);
 	--joined-tab: 1;
 }
+:root[data-join='d'] {
+	--bar-tone: oklch(.115 .003 70 / .97);
+	--joined-tone: oklch(.115 .003 70 / .97);
+	--joined-tone-mid: oklch(.115 .003 70 / .72);
+	--joined-tone-end: oklch(.115 .003 70 / .12);
+	--joined-flare: 14px;
+}
+
+/* Look fix 1, the glow auditioned with ?glow=n|d|l|f (operator, 2026-11-28: today's glow "is definitely bringing
+   out the brown" and is brightest in the centre, right where the Agent's bar and drop sit). Each still runs
+   unbroken behind the bar and the side columns to the top edge; ?glow=off is today's.
+   n, neutral: same place and strength, nearly no warmth (graphite rather than brown).
+   d, dim: same place, a much dimmer and less warm centre.
+   l, left: off to the top left, behind the project name and stages, spread wide; the Agent sits on the darker part.
+   f, flat: no hotspot, a soft lift along the whole top edge fading down. */
+:root[data-glow='n'] { --ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.235 .003 70), var(--color-ground) 72%); }
+:root[data-glow='d'] { --ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.175 .005 62), var(--color-ground) 72%); }
+:root[data-glow='l'] { --ground-glow: radial-gradient(150% 110% at 8% 0%, oklch(.21 .005 62), var(--color-ground) 70%); }
+:root[data-glow='f'] { --ground-glow: linear-gradient(180deg, oklch(.175 .004 70), var(--color-ground) 55%); }
+
+/* Look fix 1, the Agent bar auditioned with ?agent=k|s (operator, 2026-11-28: "that stuff has to be darker to read
+   better"; today's light glass is the lightest thing on the screen, over the glow's brightest part). ?agent=off is
+   today's light glass.
+   k, dark: the bar a dark tone under the glow; its drop darker than the menus, fading clear towards the composer.
+   s, sunk: nearly black, bar and drop, the drop fading the same way. */
+:root[data-agent='k'] { --agent-glass: oklch(.12 .003 70 / .75); --agent-drop-tone: linear-gradient(oklch(.1 .003 70 / .55), oklch(.1 .003 70 / .08)); }
+:root[data-agent='s'] { --agent-glass: oklch(.075 .002 70 / .9); --agent-drop-tone: linear-gradient(oklch(.075 .002 70 / .85), oklch(.075 .002 70 / .12)); }
 
 @layer components {
 .ground-glow {

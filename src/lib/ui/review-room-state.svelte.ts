@@ -13,7 +13,7 @@ class RoomState {
 	outbox = $state<Outbox>([]);
 	/** Shots Review Room just changed, by card id, with the time each mark fades. */
 	marks = $state<Record<string, number>>({});
-	/** Ticks once a second while a connected project is open, for the "in step · 4s" line and fading marks. */
+	/** Ticks once a second while a connected project is open, for fading marks. */
 	now = $state(Date.now());
 
 	mark(cardIds: string[], forMs = 8000): void {

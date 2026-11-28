@@ -2,21 +2,27 @@
 	/** Counts the menus on the page, so each fill's gradient has its own id. */
 	let made = 0;
 
-	/** Look fix 1's join variants (#62): ?join=a|b|c picks one for this tab, ?join=off goes back to today's look. */
-	const JOINS = ['a', 'b', 'c'];
-	let joinRead = false;
-	function readJoin() {
-		if (joinRead || typeof window === 'undefined') return;
-		joinRead = true;
-		let pick = new URL(window.location.href).searchParams.get('join');
-		try {
-			if (pick) sessionStorage.setItem('csp-join', pick);
-			else pick = sessionStorage.getItem('csp-join');
-		} catch {
-			/* storage blocked: the URL alone decides */
+	/**
+	 * Look fix 1's auditions (#62): ?join=a|b|c|d picks how a menu joins its bar, ?glow=n|d|l|f the glow behind the
+	 * screen, ?agent=k|s the Agent bar's tone (layout.css). Each holds for the tab until changed; =off goes back to today's look.
+	 */
+	const AUDITIONS = { join: ['a', 'b', 'c', 'd'], glow: ['n', 'd', 'l', 'f'], agent: ['k', 's'] } as const;
+	let auditionsRead = false;
+	function readAuditions() {
+		if (auditionsRead || typeof window === 'undefined') return;
+		auditionsRead = true;
+		const params = new URL(window.location.href).searchParams;
+		for (const [name, picks] of Object.entries(AUDITIONS)) {
+			let pick = params.get(name);
+			try {
+				if (pick) sessionStorage.setItem(`csp-${name}`, pick);
+				else pick = sessionStorage.getItem(`csp-${name}`);
+			} catch {
+				/* storage blocked: the URL alone decides */
+			}
+			if (pick && (picks as readonly string[]).includes(pick)) document.documentElement.dataset[name] = pick;
+			else delete document.documentElement.dataset[name];
 		}
-		if (pick && JOINS.includes(pick)) document.documentElement.dataset.join = pick;
-		else delete document.documentElement.dataset.join;
 	}
 </script>
 
@@ -58,7 +64,7 @@
 
 	/** The fill's gradient id, one per menu on the page. */
 	const fade = `joined-fade-${++made}`;
-	readJoin();
+	readAuditions();
 	const RADIUS = 9;
 	const OPEN_MS = 190;
 	const CLOSE_MS = 140;

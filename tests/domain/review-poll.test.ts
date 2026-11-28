@@ -21,7 +21,7 @@ test('coming back to the window checks at once, whatever the clock says', () => 
 test('the top bar says where the two apps stand', () => {
 	expect(roomLine({ connected: false, lastAt: null, error: null, waiting: 0, now })).toEqual({ text: 'not connected', tone: 'off' });
 	expect(roomLine({ connected: true, lastAt: null, error: null, waiting: 0, now })).toEqual({ text: 'checking', tone: 'ok' });
-	expect(roomLine({ connected: true, lastAt: now - 4_200, error: null, waiting: 0, now })).toEqual({ text: 'in step · 4s', tone: 'ok' });
+	expect(roomLine({ connected: true, lastAt: now - 4_200, error: null, waiting: 0, now })).toEqual({ text: 'in step', tone: 'ok' });
 	expect(roomLine({ connected: true, lastAt: now - 4_200, error: 'offline', waiting: 0, now })).toEqual({ text: 'not reached · retrying', tone: 'bad' });
 	expect(roomLine({ connected: true, lastAt: now - 4_200, error: null, waiting: 2, now })).toEqual({ text: '2 changes not sent · retrying', tone: 'bad' });
 	expect(roomLine({ connected: true, lastAt: now - 4_200, error: null, waiting: 1, now })).toEqual({ text: '1 change not sent · retrying', tone: 'bad' });
