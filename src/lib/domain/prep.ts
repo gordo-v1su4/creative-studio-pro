@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DEFAULT_IMAGE_MODEL, IMAGE_MODEL_IDS, currentImageModel } from './image-models';
 import { characterSheetInputsSchema } from './character-sheet';
+import { foundSchema, intakeImageSchema } from './intake-schema';
 
 /**
  * Prep (V1S-374): the step before shots where the references an episode needs are listed, given source images
@@ -226,7 +227,12 @@ export const prepStateSchema = z.object({
 	result: z.object({ file: z.string(), source_file: z.string().optional(), url: z.string(), made_at: z.string(), outside: z.boolean().default(false), uploaded: z.boolean().default(false), note: z.string().max(500).default(''), scale: scaleCheckSchema.optional() }).nullable().default(null)
 });
 export type PrepState = z.infer<typeof prepStateSchema>;
-export const prepFileSchema = z.object({ schema_version: z.literal(1), props: z.array(z.string().max(200)).max(50).default([]), custom_entries: z.array(z.object({ kind: z.enum(['character', 'location', 'prop']), name: z.string().trim().min(1).max(200), /** Drift 02: the Notion References page it was added as. */ reference_page_id: z.string().min(1).max(64).optional() })).max(200).optional(), entries: z.record(z.string(), prepStateSchema).default({}) });
+export const prepFileSchema = z.object({ schema_version: z.literal(1), props: z.array(z.string().max(200)).max(50).default([]), custom_entries: z.array(z.object({ kind: z.enum(['character', 'location', 'prop']), name: z.string().trim().min(1).max(200), /** Drift 02: the Notion References page it was added as. */ reference_page_id: z.string().min(1).max(64).optional() })).max(200).optional(),
+	/** Intake (slice 6): images dropped all at once, each with where it is proposed to go, until the operator accepts. */
+	intake: z.array(intakeImageSchema).max(200).optional(),
+	/** Props the Agent read out of the story; the board offers the ones that have no reference. */
+	found: z.array(foundSchema).max(100).optional(),
+	entries: z.record(z.string(), prepStateSchema).default({}) });
 export type PrepFile = z.infer<typeof prepFileSchema>;
 export const emptyPrep = (): PrepFile => ({ schema_version: 1, props: [], entries: {} });
 export const emptyState = (): PrepState => prepStateSchema.parse({});
