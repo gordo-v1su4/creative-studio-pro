@@ -32,3 +32,6 @@ Said while looking at the merged Shots look 1–7 and Prep look 1–4. **Tickete
 7. **One clean gradient behind everything.** The top glow blends unbroken across the top bar and the side columns, all
    the way to the top edge; no panel or bar sits on it as its own solid band ("a little pain in the ass, but that's
    what I want"). Sent to Look fix 1 (#62), whose joined menus must still read without breaking it.
+8. **Audition the top glow again.** It pulls the ground towards brown and is brightest in the centre, right where the
+   Agent bar and its drop sit. Try a neutral hue, a dimmer or off-centre glow, or none at the centre. Sent to Look fix 1
+   (#62) as switchable variants beside the joins.
