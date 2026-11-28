@@ -58,7 +58,6 @@
 
 	/** The fill's gradient id, one per menu on the page. */
 	const fade = `joined-fade-${++made}`;
-	const below = `joined-below-${made}`;
 	readJoin();
 	const RADIUS = 9;
 	const OPEN_MS = 190;
@@ -73,8 +72,6 @@
 	let stroke = $state('');
 	let fill = $state('');
 	let box = $state({ left: 0, top: 0, width: 0, height: 0 });
-	/** The bar's bottom and width: the shade a menu casts is kept below it, never on the bar. */
-	let edge = $state({ y: 0, w: 0 });
 	let raf = 0;
 
 	function geometry() {
@@ -86,17 +83,19 @@
 		const w = Math.min(Math.max(width, at.width), W - 2 * RADIUS - 4);
 		const wanted = align === 'end' ? at.right - bar.left - w + 8 : align === 'center' ? at.left - bar.left + (at.width - w) / 2 : at.left - bar.left - 8;
 		// The inward curve at each join: --joined-flare (layout.css), the corner radius when unset.
-		const flare = parseFloat(getComputedStyle(root).getPropertyValue('--joined-flare')) || RADIUS;
+		const style = getComputedStyle(root);
+		const flare = parseFloat(style.getPropertyValue('--joined-flare')) || RADIUS;
+		// --joined-tab: 1 wraps the trigger too, so the open button and its menu are one piece (Look fix 1, c).
+		const tab = style.getPropertyValue('--joined-tab').trim() === '1';
 		const x = Math.max(flare + 2, Math.min(W - w - flare - 2, wanted));
-		return { W, H, w, x, flare };
+		return { W, H, w, x, flare, tab, t: { left: at.left - bar.left, right: at.right - bar.left, top: at.top - bar.top } };
 	}
 
 	/** One frame of the shape at height h: the bar line dips in at both joins, runs round the menu and comes back. */
 	function draw(h: number) {
 		const g = geometry();
 		if (!g) return;
-		const { W, H, w, x, flare } = g;
-		edge = { y: H, w: W };
+		const { W, H, w, x, flare, tab, t } = g;
 		if (h < 1) {
 			stroke = `M0 ${H} H${W}`;
 			fill = '';
@@ -107,9 +106,32 @@
 		const j = Math.min(flare, h);
 		const dip = `L${x - j} ${H} Q${x} ${H} ${x} ${H + j} L${x} ${H + h - rr} Q${x} ${H + h} ${x + rr} ${H + h} L${x + w - rr} ${H + h} Q${x + w} ${H + h} ${x + w} ${H + h - rr} L${x + w} ${H + j} Q${x + w} ${H} ${x + w + j} ${H}`;
 		stroke = `M0 ${H} ${dip} L${W} ${H}`;
-		fill = `M${x - j} ${H} ${dip} Z`;
+		fill = tab ? tabShape(H, h, x, w, t) : `M${x - j} ${H} ${dip} Z`;
 		box = { left: x, top: H, width: w, height: h };
 		shown = true;
+	}
+
+	/** The trigger and its menu as one piece: the trigger's rounded top, then at each side an inward curve from the
+	 * trigger out along the bar's bottom and a rounded corner down into the menu (an S-curve when they are close). */
+	function tabShape(H: number, h: number, x: number, w: number, t: { left: number; right: number; top: number }) {
+		const r = 6;
+		const rr = Math.min(RADIUS, h / 2);
+		const f = Math.max(0, Math.min(8, H - t.top - r));
+		const L = Math.min(x, t.left);
+		const R = Math.max(x + w, t.right);
+		const right = R - t.right >= f + rr
+			? `L${t.right} ${H - f} Q${t.right} ${H} ${t.right + f} ${H} L${R - rr} ${H} Q${R} ${H} ${R} ${H + rr}`
+			: `L${t.right} ${H - f} C${t.right} ${H} ${R} ${H} ${R} ${H + Math.min(f, h / 2)}`;
+		const left = t.left - L >= f + rr
+			? `L${L} ${H + rr} Q${L} ${H} ${L + rr} ${H} L${t.left - f} ${H} Q${t.left} ${H} ${t.left} ${H - f}`
+			: `L${L} ${H + Math.min(f, h / 2)} C${L} ${H} ${t.left} ${H} ${t.left} ${H - f}`;
+		return [
+			`M${t.left} ${t.top + r} Q${t.left} ${t.top} ${t.left + r} ${t.top} L${t.right - r} ${t.top} Q${t.right} ${t.top} ${t.right} ${t.top + r}`,
+			right,
+			`L${R} ${H + h - rr} Q${R} ${H + h} ${R - rr} ${H + h} L${L + rr} ${H + h} Q${L} ${H + h} ${L} ${H + h - rr}`,
+			left,
+			'Z'
+		].join(' ');
 	}
 
 	function animate(to: number, ms: number) {
@@ -196,9 +218,8 @@
 <div class={['joined', open && 'open']} bind:this={root} aria-hidden={!shown ? 'true' : undefined}>
 	<svg class="shape" aria-hidden="true">
 		<!-- Opaque where it leaves the bar (the bar's own tone), more see-through towards the bottom. -->
-		<defs><linearGradient id={fade} x1="0" y1="0" x2="0" y2="1"><stop class="top" offset="0" /><stop class="mid" offset="0.3" /><stop class="end" offset="1" /></linearGradient>
-			<clipPath id={below} clipPathUnits="userSpaceOnUse"><rect x="-40" y={edge.y} width={edge.w + 80} height="4000" /></clipPath></defs>
-		{#if fill}<path class="fill" d={fill} fill="url(#{fade})" clip-path="url(#{below})" />{/if}
+		<defs><linearGradient id={fade} x1="0" y1="0" x2="0" y2="1"><stop class="top" offset="0" /><stop class="mid" offset="0.3" /><stop class="end" offset="1" /></linearGradient></defs>
+		{#if fill}<path class="fill" d={fill} fill="url(#{fade})" />{/if}
 		{#if fill || baseline}<path class="line" d={stroke} />{/if}
 	</svg>
 	<div
@@ -224,8 +245,6 @@
 	.top { stop-color: var(--joined-tone); }
 	.mid { stop-color: var(--joined-tone-mid); }
 	.end { stop-color: var(--joined-tone-end); }
-	/* The shade the menu casts (a join variant's --joined-shade), clipped to below the bar. */
-	.fill { filter: var(--joined-shade); }
 	.line { fill: none; stroke: var(--joined-line); stroke-width: 1; }
 	/* With the line on, a bar shows one line: the open shape's, not the closed baseline crossing its mouth. */
 	:global(*:has(> .joined.open)) > .joined:not(.open) .line { display: none; }
