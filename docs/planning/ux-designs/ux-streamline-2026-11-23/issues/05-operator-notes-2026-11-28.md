@@ -56,3 +56,5 @@ Said while looking at the merged Shots look 1–7 and Prep look 1–4. **Tickete
     sound goes. Added to Look fix 7 (#73).
 18. **Teal never glows.** "These green, the teal stuff is getting really glowy… It should never glow." Added to Look
     fix 3 (#64).
+19. **Cut's player holds still when the window is resized.** The 16:9 picture sits centred at the top; spare room goes
+    to bars at the left and right, never to space above and below, and it shouldn't jump about. Added to Look fix 7 (#73).
