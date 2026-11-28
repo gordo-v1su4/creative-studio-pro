@@ -158,7 +158,9 @@ body {
 	   stills; no line round it (operator: "no border line", "no outline"). */
 	--bar-tone: oklch(.17 .0035 70 / .94);
 	--joined-tone: var(--bar-tone);
-	--joined-tone-end: oklch(.17 .0035 70 / .45);
+	/* The fade starts early (a third of the way down) and ends clear (operator: "a little more clear at the end"). */
+	--joined-tone-mid: oklch(.17 .0035 70 / .62);
+	--joined-tone-end: oklch(.17 .0035 70 / .26);
 	--joined-line: transparent;
 	--joined-radius: 9px;
 	/* The Agent's glass bar in the top bar (Shots look 3): a little lighter than the bar, blurred. */

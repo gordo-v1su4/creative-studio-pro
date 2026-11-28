@@ -216,7 +216,7 @@
 				<span class="cp">No sound</span>
 			{/if}
 		</div>
-		<b class="head" style:left={`${played}%`}></b>
+		<b class="playhead" style:left={`${played}%`}></b>
 		{#if hover !== null && length}
 			<span class="at" style:left={`${Math.min(Math.max(hover / length * laneWidth, strip ? 80 : 30), laneWidth - (strip ? 80 : 30))}px`}>
 				{#if strip}<i class="peek" style={`${stripFrameStyle(strip, stripIndex(hover, length))} aspect-ratio: ${aspect};`}></i>{/if}
@@ -305,7 +305,7 @@
 	.wave svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: #34343b; }
 	.wave svg.played { fill: var(--color-teal); opacity: 0.85; }
 	.wave .cp { color: var(--color-ink-3); }
-	.head { position: absolute; top: 2px; bottom: 4px; width: 3px; margin-left: -1px; background: #d9f7ef; pointer-events: none; }
+	.playhead { position: absolute; top: 2px; bottom: 4px; width: 3px; margin-left: -1px; background: #d9f7ef; pointer-events: none; }
 	.at { position: absolute; bottom: calc(100% + 2px); z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 3px; transform: translateX(-50%); pointer-events: none; }
 	.at .peek { display: block; width: 160px; border-radius: 4px; background-color: #000; background-repeat: no-repeat; }
 	.at .code { border-radius: 3px; background: #1f1f24; padding: 1px 5px; color: var(--color-amber); }

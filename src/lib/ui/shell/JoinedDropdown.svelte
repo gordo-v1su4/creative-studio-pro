@@ -172,7 +172,7 @@
 <div class={['joined', open && 'open']} bind:this={root} aria-hidden={!shown ? 'true' : undefined}>
 	<svg class="shape" aria-hidden="true">
 		<!-- Opaque where it leaves the bar (the bar's own tone), more see-through towards the bottom. -->
-		<defs><linearGradient id={fade} x1="0" y1="0" x2="0" y2="1"><stop class="top" offset="0" /><stop class="end" offset="1" /></linearGradient></defs>
+		<defs><linearGradient id={fade} x1="0" y1="0" x2="0" y2="1"><stop class="top" offset="0" /><stop class="mid" offset="0.3" /><stop class="end" offset="1" /></linearGradient></defs>
 		{#if fill}<path class="fill" d={fill} fill="url(#{fade})" />{/if}
 		{#if fill || baseline}<path class="line" d={stroke} />{/if}
 	</svg>
@@ -197,6 +197,7 @@
 	.joined { position: absolute; inset: 0; pointer-events: none; }
 	.shape { position: absolute; left: 0; top: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 	.top { stop-color: var(--joined-tone); }
+	.mid { stop-color: var(--joined-tone-mid); }
 	.end { stop-color: var(--joined-tone-end); }
 	.line { fill: none; stroke: var(--joined-line); stroke-width: 1; }
 	/* With the line on, a bar shows one line: the open shape's, not the closed baseline crossing its mouth. */
