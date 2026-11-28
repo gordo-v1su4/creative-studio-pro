@@ -1986,7 +1986,13 @@
 	.layer-row small { font: 9px var(--font-mono); color: #626b70; }
 	/* The bar carries the same tone as the menus joined to it, so an open menu is one shape with it. */
 	/* No blur on the bar itself: a blurred parent would stop its menus' own blur (it becomes their backdrop). */
-	.topbar { background: var(--bar-tone); }
+	.topbar {
+		background: var(--bar-tone);
+		/* A menu from the top bar starts in the bar's own tone, then goes to a see-through black (Look fix 1). */
+		--joined-tone: oklch(.115 .003 70 / .97);
+		--joined-tone-mid: oklch(.08 .002 70 / .86);
+		--joined-tone-end: oklch(0 0 0 / .55);
+	}
 	.wordmark { color: var(--color-ink-2); letter-spacing: 0.24em; }
 	/* The icon rail (Shots look 4): 30px squares, grey; hover and the open one take the grey fills only, no colour. */
 	.iconrail { flex-direction: column; align-items: center; gap: 4px; padding: 5px 0 8px; border-radius: 10px; background: var(--color-side); }

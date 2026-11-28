@@ -102,8 +102,9 @@
 	--color-control: oklch(.237 .0038 70);
 	--color-selected: oklch(.24 .004 70);
 	--color-selected-row: oklch(.19 .0035 70);
-	/* The one side tone (scene list, icon rail, takes band, viewer), over the glow; never a shade per panel. */
-	--color-side: oklch(0 0 0 / .16);
+	/* The one side tone (scene list, icon rail, takes band, viewer): clear, so the glow runs unbroken behind every
+	   column (Look fix 1, operator 2026-11-28: "a clean gradient across all of the headers, the sidebars"). */
+	--color-side: transparent;
 	--color-ink: var(--color-graphite-200);
 	--color-ink-2: var(--color-graphite-400);
 	--color-ink-3: oklch(.59 .0057 70);
@@ -149,115 +150,31 @@ body {
 
 /* Custom component classes live in the components layer so Tailwind
    utilities (which sit in the later utilities layer) can override them. */
-/* One glow for the whole project screen, from the top centre (Shots look, 2026-11-27): warm graphite fading
-   to the ground. Panels sit on it without fills of their own, so no section looks cut off. */
+/* Look fix 1 (GitHub #62 / V1S-540), picked by the operator on TR130, 2026-11-28 (DECISIONS.md).
+   One glow for the whole project screen, reversed like Review Room: black where the work is and all along the
+   bottom, warm graphite rising only towards the two top corners (operator: not "the whole thing bordered", "get rid
+   of the bottom 2 so it goes down to black"). Panels and side columns sit on it with no fills of their own. */
 :root {
-	--ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.25 .011 62), var(--color-ground) 72%);
-	/* The joined dropdown (Shots look 2): a menu that drops out of its bar as one shape, drawn as a tone only.
-	   Still to workshop: set --joined-line to var(--color-graphite-700) to try the faint line round it. */
-	/* The top bar and every menu joined to it share one tone, so an open menu reads as the bar flowing down
-	   (TradingView, operator 2026-11-27: "it stays attached but we have to match the color"). A menu goes from
-	   opaque where it leaves the bar to more see-through towards its bottom, its blur doing the work over busy
-	   stills; no line round it (operator: "no border line", "no outline"). */
-	--bar-tone: oklch(.17 .0035 70 / .94);
-	--joined-tone: var(--bar-tone);
-	/* The fade starts early (a third of the way down) and ends clear (operator: "a little more clear at the end"). */
-	--joined-tone-mid: oklch(.17 .0035 70 / .62);
-	--joined-tone-end: oklch(.17 .0035 70 / .26);
-	--joined-line: transparent;
-	--joined-radius: 9px;
-	/* The Agent's glass bar in the top bar (Shots look 3): a little lighter than the bar, blurred. */
-	--agent-glass: oklch(.92 .003 70 / .06);
-	/* Anything the Agent's dropped panel adds over the joined tone (none: it matches the bar). */
-	--agent-drop-tone: transparent;
-	/* The inward curve where a menu leaves its bar, in px (unset: the menu's 9px corner). */
-	--joined-flare: 9px;
-}
-
-/* Look fix 1 (GitHub #62 / V1S-540), for the operator to pick on TR130 with ?join=a|b|c (JoinedDropdown keeps the
-   pick for the tab; ?join=off is today's look). In every variant the glow runs unbroken to the top edge, behind the
-   bar and the side columns (operator, 2026-11-28: "a clean gradient across all of the headers, the sidebars"), so
-   the bar and the columns are clear and only the open menu carries a tone. Tone only, no outline.
-   a, dark drop: the menu a dark tone leaving the bar's bottom edge, a 14px inward curve at each join.
-   b, glass drop: the same shape as a light glass, like the Agent bar.
-   c, dark tab: the open button and its menu are one dark piece, curving out from the button into the menu.
-   d, dark bar (operator's idea, 2026-11-28): the bar a dark band with a clean edge, the glow starting under it; a
-      menu leaves the bar opaque and fades clear towards its bottom, 14px curves. The one variant whose glow does not
-      reach the top edge.
-   e, dark bar, menus darken (operator, 2026-11-28: "reverse the gradient. So it goes from the color, so it blends
-      in, and then to the black, kind of see-through"): as d, but a menu leaves the bar in the bar's own tone and goes
-      to a see-through black at its bottom; a menu from a bar inside the work (Add shot, Prep's) starts see-through
-      instead, so it blends into its row, then goes to black. */
-:root[data-join] {
-	--bar-tone: transparent;
-	--color-side: transparent;
-}
-:root[data-join='a'] {
-	--joined-tone: oklch(.16 .0035 70 / .92);
-	--joined-tone-mid: oklch(.16 .0035 70 / .66);
-	--joined-tone-end: oklch(.16 .0035 70 / .34);
-	--joined-flare: 14px;
-}
-:root[data-join='b'] {
-	--joined-tone: oklch(.92 .003 70 / .085);
-	--joined-tone-mid: oklch(.92 .003 70 / .055);
-	--joined-tone-end: oklch(.92 .003 70 / .03);
-	--joined-flare: 14px;
-}
-:root[data-join='c'] {
-	--joined-tone: oklch(.18 .0036 70 / .9);
-	--joined-tone-mid: oklch(.16 .0035 70 / .66);
-	--joined-tone-end: oklch(.16 .0035 70 / .34);
-	--joined-tab: 1;
-}
-:root[data-join='d'] {
+	--ground-glow: radial-gradient(120% 125% at 55% 100%, oklch(.1 .002 70) 50%, oklch(.215 .007 62) 100%);
+	/* The top bar: a dark band with a clean edge, the glow starting under it (operator: "it has to be dark up there"). */
 	--bar-tone: oklch(.115 .003 70 / .97);
-	--joined-tone: oklch(.115 .003 70 / .97);
-	--joined-tone-mid: oklch(.115 .003 70 / .72);
-	--joined-tone-end: oklch(.115 .003 70 / .12);
-	--joined-flare: 14px;
-}
-:root[data-join='e'] {
-	--bar-tone: oklch(.115 .003 70 / .97);
-	/* A menu from a bar inside the work (Add shot, Prep's): starts see-through, so it blends into its row, then black. */
+	/* The joined dropdown (Shots look 2): a menu drops out of its bar as one shape, tone only, no line round it
+	   (operator: "no border line", "no outline"), with a 14px inward curve at each join. It runs from its bar's colour
+	   to a see-through black (operator: "it goes from the color, so it blends in, and then to the black, kind of
+	   see-through"). Here, a menu from a bar inside the work (Add shot, Prep's) starts see-through, so it blends into
+	   its row; the top bar (+page.svelte) sets its own, starting in the bar's tone. */
 	--joined-tone: oklch(.115 .003 70 / .3);
 	--joined-tone-mid: oklch(.08 .002 70 / .62);
 	--joined-tone-end: oklch(0 0 0 / .72);
+	--joined-line: transparent;
+	--joined-radius: 9px;
 	--joined-flare: 14px;
+	/* The Agent's bar in the top bar: dark, so it reads and is never the lightest thing on screen (operator: "that
+	   stuff has to be darker to read better"). */
+	--agent-glass: oklch(.12 .003 70 / .75);
+	/* What the Agent's dropped panel adds over the joined tone: dark at the top, clear towards the composer. */
+	--agent-drop-tone: linear-gradient(oklch(.1 .003 70 / .55), oklch(.1 .003 70 / .08));
 }
-/* A menu from the top bar starts in the bar's own tone. */
-:root[data-join='e'] .topbar {
-	--joined-tone: oklch(.115 .003 70 / .97);
-	--joined-tone-mid: oklch(.08 .002 70 / .86);
-	--joined-tone-end: oklch(0 0 0 / .55);
-}
-
-/* Look fix 1, the glow auditioned with ?glow=n|d|l|f (operator, 2026-11-28: today's glow "is definitely bringing
-   out the brown" and is brightest in the centre, right where the Agent's bar and drop sit). Each still runs
-   unbroken behind the bar and the side columns to the top edge; ?glow=off is today's.
-   n, neutral: same place and strength, nearly no warmth (graphite rather than brown).
-   d, dim: same place, a much dimmer and less warm centre.
-   l, left: off to the top left, behind the project name and stages, spread wide; the Agent sits on the darker part.
-   f, flat: no hotspot, a soft lift along the whole top edge fading down.
-   m, middle (operator, 2026-11-28, with join d): the light a little right of the content's middle, fading out to the
-      dark bar's own tone at every edge, so the corner where the bar, the side column and the content meet does not
-      show. A touch lighter than first tried (operator: "it needs to break up a little bit more").
-   r, reversed (operator's idea, like Review Room): black in the middle where the work is, the warm graphite at the
-      outsides, rising towards the edges and corners. */
-:root[data-glow='n'] { --ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.235 .003 70), var(--color-ground) 72%); }
-:root[data-glow='d'] { --ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.175 .005 62), var(--color-ground) 72%); }
-:root[data-glow='l'] { --ground-glow: radial-gradient(150% 110% at 8% 0%, oklch(.21 .005 62), var(--color-ground) 70%); }
-:root[data-glow='f'] { --ground-glow: linear-gradient(180deg, oklch(.175 .004 70), var(--color-ground) 55%); }
-:root[data-glow='m'] { --ground-glow: radial-gradient(64% 74% at 58% 42%, oklch(.235 .006 66), oklch(.115 .003 70) 100%); }
-:root[data-glow='r'] { --ground-glow: radial-gradient(75% 70% at 50% 52%, oklch(.1 .002 70) 40%, oklch(.215 .007 62) 100%); }
-
-/* Look fix 1, the Agent bar auditioned with ?agent=k|s (operator, 2026-11-28: "that stuff has to be darker to read
-   better"; today's light glass is the lightest thing on the screen, over the glow's brightest part). ?agent=off is
-   today's light glass.
-   k, dark: the bar a dark tone under the glow; its drop darker than the menus, fading clear towards the composer.
-   s, sunk: nearly black, bar and drop, the drop fading the same way. */
-:root[data-agent='k'] { --agent-glass: oklch(.12 .003 70 / .75); --agent-drop-tone: linear-gradient(oklch(.1 .003 70 / .55), oklch(.1 .003 70 / .08)); }
-:root[data-agent='s'] { --agent-glass: oklch(.075 .002 70 / .9); --agent-drop-tone: linear-gradient(oklch(.075 .002 70 / .85), oklch(.075 .002 70 / .12)); }
 
 @layer components {
 .ground-glow {

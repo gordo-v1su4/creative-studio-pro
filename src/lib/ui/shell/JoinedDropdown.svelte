@@ -1,29 +1,6 @@
 <script lang="ts" module>
 	/** Counts the menus on the page, so each fill's gradient has its own id. */
 	let made = 0;
-
-	/**
-	 * Look fix 1's auditions (#62): ?join=a|b|c|d|e picks how a menu joins its bar, ?glow=n|d|l|f|m|r the glow behind the
-	 * screen, ?agent=k|s the Agent bar's tone (layout.css). Each holds for the tab until changed; =off goes back to today's look.
-	 */
-	const AUDITIONS = { join: ['a', 'b', 'c', 'd', 'e'], glow: ['n', 'd', 'l', 'f', 'm', 'r'], agent: ['k', 's'] } as const;
-	let auditionsRead = false;
-	function readAuditions() {
-		if (auditionsRead || typeof window === 'undefined') return;
-		auditionsRead = true;
-		const params = new URL(window.location.href).searchParams;
-		for (const [name, picks] of Object.entries(AUDITIONS)) {
-			let pick = params.get(name);
-			try {
-				if (pick) sessionStorage.setItem(`csp-${name}`, pick);
-				else pick = sessionStorage.getItem(`csp-${name}`);
-			} catch {
-				/* storage blocked: the URL alone decides */
-			}
-			if (pick && (picks as readonly string[]).includes(pick)) document.documentElement.dataset[name] = pick;
-			else delete document.documentElement.dataset[name];
-		}
-	}
 </script>
 
 <script lang="ts">
@@ -64,7 +41,6 @@
 
 	/** The fill's gradient id, one per menu on the page. */
 	const fade = `joined-fade-${++made}`;
-	readAuditions();
 	const RADIUS = 9;
 	const OPEN_MS = 190;
 	const CLOSE_MS = 140;
@@ -89,19 +65,16 @@
 		const w = Math.min(Math.max(width, at.width), W - 2 * RADIUS - 4);
 		const wanted = align === 'end' ? at.right - bar.left - w + 8 : align === 'center' ? at.left - bar.left + (at.width - w) / 2 : at.left - bar.left - 8;
 		// The inward curve at each join: --joined-flare (layout.css), the corner radius when unset.
-		const style = getComputedStyle(root);
-		const flare = parseFloat(style.getPropertyValue('--joined-flare')) || RADIUS;
-		// --joined-tab: 1 wraps the trigger too, so the open button and its menu are one piece (Look fix 1, c).
-		const tab = style.getPropertyValue('--joined-tab').trim() === '1';
+		const flare = parseFloat(getComputedStyle(root).getPropertyValue('--joined-flare')) || RADIUS;
 		const x = Math.max(flare + 2, Math.min(W - w - flare - 2, wanted));
-		return { W, H, w, x, flare, tab, t: { left: at.left - bar.left, right: at.right - bar.left, top: at.top - bar.top } };
+		return { W, H, w, x, flare };
 	}
 
 	/** One frame of the shape at height h: the bar line dips in at both joins, runs round the menu and comes back. */
 	function draw(h: number) {
 		const g = geometry();
 		if (!g) return;
-		const { W, H, w, x, flare, tab, t } = g;
+		const { W, H, w, x, flare } = g;
 		if (h < 1) {
 			stroke = `M0 ${H} H${W}`;
 			fill = '';
@@ -112,32 +85,9 @@
 		const j = Math.min(flare, h);
 		const dip = `L${x - j} ${H} Q${x} ${H} ${x} ${H + j} L${x} ${H + h - rr} Q${x} ${H + h} ${x + rr} ${H + h} L${x + w - rr} ${H + h} Q${x + w} ${H + h} ${x + w} ${H + h - rr} L${x + w} ${H + j} Q${x + w} ${H} ${x + w + j} ${H}`;
 		stroke = `M0 ${H} ${dip} L${W} ${H}`;
-		fill = tab ? tabShape(H, h, x, w, t) : `M${x - j} ${H} ${dip} Z`;
+		fill = `M${x - j} ${H} ${dip} Z`;
 		box = { left: x, top: H, width: w, height: h };
 		shown = true;
-	}
-
-	/** The trigger and its menu as one piece: the trigger's rounded top, then at each side an inward curve from the
-	 * trigger out along the bar's bottom and a rounded corner down into the menu (an S-curve when they are close). */
-	function tabShape(H: number, h: number, x: number, w: number, t: { left: number; right: number; top: number }) {
-		const r = 6;
-		const rr = Math.min(RADIUS, h / 2);
-		const f = Math.max(0, Math.min(8, H - t.top - r));
-		const L = Math.min(x, t.left);
-		const R = Math.max(x + w, t.right);
-		const right = R - t.right >= f + rr
-			? `L${t.right} ${H - f} Q${t.right} ${H} ${t.right + f} ${H} L${R - rr} ${H} Q${R} ${H} ${R} ${H + rr}`
-			: `L${t.right} ${H - f} C${t.right} ${H} ${R} ${H} ${R} ${H + Math.min(f, h / 2)}`;
-		const left = t.left - L >= f + rr
-			? `L${L} ${H + rr} Q${L} ${H} ${L + rr} ${H} L${t.left - f} ${H} Q${t.left} ${H} ${t.left} ${H - f}`
-			: `L${L} ${H + Math.min(f, h / 2)} C${L} ${H} ${t.left} ${H} ${t.left} ${H - f}`;
-		return [
-			`M${t.left} ${t.top + r} Q${t.left} ${t.top} ${t.left + r} ${t.top} L${t.right - r} ${t.top} Q${t.right} ${t.top} ${t.right} ${t.top + r}`,
-			right,
-			`L${R} ${H + h - rr} Q${R} ${H + h} ${R - rr} ${H + h} L${L + rr} ${H + h} Q${L} ${H + h} ${L} ${H + h - rr}`,
-			left,
-			'Z'
-		].join(' ');
 	}
 
 	function animate(to: number, ms: number) {
