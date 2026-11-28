@@ -532,7 +532,7 @@ textarea::-webkit-resizer {
 	background: #1d1736;
 	color: #d8cffc;
 }
-/* The rows of a joined dropdown's menu (Design Maestro's command list): grey selected row, key right-aligned. */
+/* The rows of a joined dropdown's menu (Design Maestro's command list): one grey row under the pointer or the keys, key right-aligned. */
 .jm {
 	display: flex;
 	flex-direction: column;
@@ -557,14 +557,34 @@ textarea::-webkit-resizer {
 	cursor: pointer;
 }
 .jm-item:hover:not(:disabled),
-.jm-item:focus-visible {
+.jm-item:focus-visible,
+.jm-keys .jm-item:focus {
 	background: oklch(.2 .0036 70 / .7);
 	color: var(--color-ink);
 	outline: none;
 }
+/* One filled row (Look fix 2, #63): while the keys move the fill, the row left under a still pointer lets it go. */
+.jm-keys .jm-item:hover:not(:focus) {
+	background: none;
+}
+.jm-keys .jm-item:hover:not(:focus):not([aria-checked='true']) {
+	color: var(--color-ink-2);
+}
+/* The current row is never filled: the accent's ink and a short accent tick at its left edge say which it is. */
 .jm-item[aria-checked='true'] {
-	background: var(--color-selected);
-	color: var(--color-ink);
+	position: relative;
+	color: var(--color-teal-ink);
+}
+.jm-item[aria-checked='true']::before {
+	content: '';
+	position: absolute;
+	left: 2px;
+	top: 50%;
+	width: 2px;
+	height: 12px;
+	margin-top: -6px;
+	border-radius: 1px;
+	background: var(--color-teal);
 }
 .jm-item:disabled {
 	opacity: 0.4;

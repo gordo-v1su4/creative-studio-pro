@@ -259,3 +259,11 @@ Picked by the operator on TR130 from switches tried live (`?join=`, `?glow=`, `?
 - **Stages and the project crumb behave like the Agent's bar:** the current stage is its colour alone, with no box; hovering adds the box; while its menu is open the box goes, and the button blends into the menu.
 - **Review Room's line has no seconds counter:** it says "in step" (operator: "get rid of that number that's counting"; it also shifted the bar as the digits changed).
 - Raised alongside, not done here: Cut's player (16:9 picture, more room top to bottom, a thicker timeline, a thinner progress bar) and the pieces that are still square (the first pop-up a page opens with, the old left-menu parts).
+
+## 2026-11-28: One filled row in a menu (Look fix 2, #63 / V1S-542)
+
+From the operator on TR130: the current row (Cut's Picture) kept a lighter grey while the hovered one took the hover grey, so two rows looked selected.
+
+- **Only the row under the pointer, or the one the keys are on, is filled.** The current row is never filled: its text takes the accent's ink (`--color-teal-ink`, as the current stage's does) and a 2×12px accent tick sits at its left edge, so it stays clear with the pointer off the menu.
+- **The pointer and the keys share one fill** (`JoinedDropdown.svelte`): once the keys are in a menu, moving the pointer moves the focus to the row under it; pressing up or down lets the row under a still pointer go (`.jm-keys`).
+- Every `.jm-item` menu gets it from `layout.css`: the stages' views, the project menu, Add shot, and Prep's Kind (which now marks its current kind), Add reference and Found.
