@@ -183,7 +183,10 @@ body {
    c, dark tab: the open button and its menu are one dark piece, curving out from the button into the menu.
    d, dark bar (operator's idea, 2026-11-28): the bar a dark band with a clean edge, the glow starting under it; a
       menu leaves the bar opaque and fades clear towards its bottom, 14px curves. The one variant whose glow does not
-      reach the top edge. */
+      reach the top edge.
+   e, dark bar, menus lift (operator, 2026-11-28: "the shots one has to do it the same as" the Agent's drop): as d,
+      but a menu goes from the bar's dark to a lighter graphite at its bottom, the way the Agent's drop rises to its
+      composer, so its shape reads even where the ground is as dark as the bar. */
 :root[data-join] {
 	--bar-tone: transparent;
 	--color-side: transparent;
@@ -213,6 +216,13 @@ body {
 	--joined-tone-end: oklch(.115 .003 70 / .12);
 	--joined-flare: 14px;
 }
+:root[data-join='e'] {
+	--bar-tone: oklch(.115 .003 70 / .97);
+	--joined-tone: oklch(.115 .003 70 / .97);
+	--joined-tone-mid: oklch(.16 .004 70 / .9);
+	--joined-tone-end: oklch(.25 .006 70 / .82);
+	--joined-flare: 14px;
+}
 
 /* Look fix 1, the glow auditioned with ?glow=n|d|l|f (operator, 2026-11-28: today's glow "is definitely bringing
    out the brown" and is brightest in the centre, right where the Agent's bar and drop sit). Each still runs
@@ -220,11 +230,15 @@ body {
    n, neutral: same place and strength, nearly no warmth (graphite rather than brown).
    d, dim: same place, a much dimmer and less warm centre.
    l, left: off to the top left, behind the project name and stages, spread wide; the Agent sits on the darker part.
-   f, flat: no hotspot, a soft lift along the whole top edge fading down. */
+   f, flat: no hotspot, a soft lift along the whole top edge fading down.
+   m, middle (operator, 2026-11-28, with join d): the light a little right of the content's middle, fading out to the
+      dark bar's own tone at every edge, so the corner where the bar, the side column and the content meet does not
+      show. */
 :root[data-glow='n'] { --ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.235 .003 70), var(--color-ground) 72%); }
 :root[data-glow='d'] { --ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.175 .005 62), var(--color-ground) 72%); }
 :root[data-glow='l'] { --ground-glow: radial-gradient(150% 110% at 8% 0%, oklch(.21 .005 62), var(--color-ground) 70%); }
 :root[data-glow='f'] { --ground-glow: linear-gradient(180deg, oklch(.175 .004 70), var(--color-ground) 55%); }
+:root[data-glow='m'] { --ground-glow: radial-gradient(62% 72% at 58% 42%, oklch(.2 .004 70), oklch(.115 .003 70) 100%); }
 
 /* Look fix 1, the Agent bar auditioned with ?agent=k|s (operator, 2026-11-28: "that stuff has to be darker to read
    better"; today's light glass is the lightest thing on the screen, over the glow's brightest part). ?agent=off is

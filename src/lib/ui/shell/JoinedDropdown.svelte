@@ -3,10 +3,10 @@
 	let made = 0;
 
 	/**
-	 * Look fix 1's auditions (#62): ?join=a|b|c|d picks how a menu joins its bar, ?glow=n|d|l|f the glow behind the
+	 * Look fix 1's auditions (#62): ?join=a|b|c|d|e picks how a menu joins its bar, ?glow=n|d|l|f|m the glow behind the
 	 * screen, ?agent=k|s the Agent bar's tone (layout.css). Each holds for the tab until changed; =off goes back to today's look.
 	 */
-	const AUDITIONS = { join: ['a', 'b', 'c', 'd'], glow: ['n', 'd', 'l', 'f'], agent: ['k', 's'] } as const;
+	const AUDITIONS = { join: ['a', 'b', 'c', 'd', 'e'], glow: ['n', 'd', 'l', 'f', 'm'], agent: ['k', 's'] } as const;
 	let auditionsRead = false;
 	function readAuditions() {
 		if (auditionsRead || typeof window === 'undefined') return;
