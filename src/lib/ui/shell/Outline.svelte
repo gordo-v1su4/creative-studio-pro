@@ -26,6 +26,7 @@
 	import { page } from '$app/state';
 	import { sceneRoomLink } from '$lib/domain/review-room-links';
 	import { shortName, shotCode } from '$lib/domain/shot-card';
+	import { sceneClick } from './scene-click';
 	import { levelCounts, levelLabel, levelOpen, levelStates, levelSummary, nextLevel, placedGroups, sceneLabel, STORY_LEVELS, type StoryLevel } from '$lib/domain/story-levels';
 
 	let { project, openGroupId, onOpenGroup, onMoveShots, onAddFiles, level = null, onOpenLevel, fresh = false, selectedShotId, onSelectShot, folded = $bindable(false), references = null }: {
@@ -57,6 +58,16 @@
 		folded = open;
 		folding = true;
 	});
+
+	// Look fix 4 (GitHub #65 / V1S-541): the open scene, while its shots are folded away. The grid keeps showing it.
+	let shut = $state<string | null>(null);
+	// A scene opened from elsewhere (the grid, a drop) shows its shots again.
+	$effect(() => { if (shut !== null && shut !== openGroupId) shut = null; });
+	function clickScene(groupId: string) {
+		const next = sceneClick(groupId, openGroupId, shut);
+		shut = next.shut;
+		if (next.open) onOpenGroup(next.open);
+	}
 
 	let picked = $state<string | null>(null);
 	const selected = $derived(selectedShotId === undefined ? picked : selectedShotId);
@@ -168,12 +179,12 @@
 {#snippet groupRow(group: { group_id: string; name: string; count: number; code?: string; title?: string })}
 	{@const open = group.group_id === openGroupId}
 	{@const label = project ? sceneLabel(project, group) : group.name}
-	<button type="button" data-step class={['group', over?.groupId === group.group_id && 'over']} aria-current={open ? 'true' : undefined} onclick={() => onOpenGroup(group.group_id)}
+	<button type="button" data-step class={['group', over?.groupId === group.group_id && 'over']} aria-current={open ? 'true' : undefined} onclick={() => clickScene(group.group_id)}
 		title={folded ? `${group.code ? `${group.code} · ` : ''}${group.title ?? group.name} · ${group.count} ${group.count === 1 ? 'shot' : 'shots'}` : `Open ${label} on the canvas. Drop a shot here to move it, or files to add them as shots.`}
 		ondragover={(event) => dragOver(event, group)} ondragleave={() => { if (over?.groupId === group.group_id) over = null; }} ondrop={(event) => drop(event, group)}>
 		<span class="code">{group.code ?? (folded ? group.name.slice(0, 3).toUpperCase() : '')}</span><span class="name">{group.title ?? group.name}</span><span class="count">{group.count}</span>
 	</button>
-	{#if open}
+	{#if open && shut !== group.group_id}
 		{@const roomHref = project ? sceneRoomLink(page.data.reviewRoomUrl, project, group.group_id) : null}
 		{#if roomHref && !folded}<a class="cp room" href={roomHref} target="_blank" rel="noopener" title="Open this scene's folder in Review Room">Open in Review Room</a>{/if}
 		<ul>
