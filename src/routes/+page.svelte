@@ -28,6 +28,7 @@
 	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
 	import { projectCrumb, type SeriesName } from '$lib/domain/crumb';
 	import Outline from '$lib/ui/shell/Outline.svelte';
+	import { prepList } from '$lib/ui/prep/prep-list.svelte';
 	import { STAGES, restoreTab, stageOfTab, tabForStage, viewsOfStage } from '$lib/domain/stages';
 	import { cutNext, openCutOf, shownVersion, stepOfTab } from '$lib/domain/cut-stage';
 	import CutOutline from '$lib/ui/cut/CutOutline.svelte';
@@ -1543,6 +1544,9 @@
 			<aside class="wa-outline hidden min-h-0 overflow-hidden rounded-[10px] bg-side md:mr-[3px] md:block">
 				{#if currentStage === 'cut' && !doorShown}
 					<CutOutline project={activeProject} tab={currentTab} onOpenAssembly={(viewId) => { showGroup(viewId); openWorkspace('canvas'); }} />
+				{:else if currentStage === 'prep' && !doorShown && activeProject && prepList.projectId === activeProject.project_id}
+					<!-- Prep look 3: the same list, holding the references the Prep grid shows. -->
+					<Outline project={activeProject} openGroupId="" onOpenGroup={() => {}} references={prepList} />
 				{:else}
 				<Outline project={doorShown ? null : activeProject} fresh={doorShown} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onOpenGroup={(groupId) => showGroup(groupId)} onMoveShots={(groupId, cardIds) => moveSelectedTo(groupId, cardIds)} onAddFiles={(groupId, files) => importFiles(files, { groupId, unbenched: true })} level={currentTab === 'story' ? ui.storyLevel : null} onOpenLevel={(level) => { ui.storyLevel = level; openWorkspace('story'); }} />
 				{/if}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cardCode, cardFacts, kindCount, versionLine, type CardInput } from '../../src/lib/domain/prep-cards';
+import { cardCode, cardFacts, kindCount, listCode, listedReferences, versionLine, type CardInput } from '../../src/lib/domain/prep-cards';
 
 const item = (over: Partial<CardInput> & { name?: string } = {}): CardInput => ({
 	entry: { key: 'k', kind: 'character', name: over.name ?? 'Kai "Hoodie" Santana' },
@@ -40,5 +40,21 @@ describe('a Prep card (Prep look 2)', () => {
 		expect(kindCount([item(), item({ current: { url: '/a' } }), item()])).toBe('3 · 2 need a sheet');
 		expect(kindCount([item(), item({ current: { url: '/a' } })])).toBe('2 · 1 needs a sheet');
 		expect(kindCount([item({ current: { url: '/a' } })])).toBe('1');
+	});
+});
+
+describe('the reference list (Prep look 3)', () => {
+	test('lists a reference by a short code: its first word, up to four letters, nickname dropped', () => {
+		expect(listCode('Kai "Hoodie" Santana')).toBe('KAI');
+		expect(listCode('Mara Voss')).toBe('MARA');
+		expect(listCode('Video Haven')).toBe('VIDE');
+		expect(listCode('  red vial ')).toBe('RED');
+		expect(listCode('"Ghost"')).toBe('GHOS');
+	});
+
+	test('marks a reference with no picture yet', () => {
+		const rows = listedReferences([item({ name: 'Mara Voss' }), item({ name: 'Kai', current: { url: '/a.png' } })]);
+		expect(rows.map((row) => [row.code, row.needs])).toEqual([['MARA', true], ['KAI', false]]);
+		expect(rows[0]).toMatchObject({ key: 'k', kind: 'character', name: 'Mara Voss' });
 	});
 });

@@ -13,8 +13,10 @@
 	import type { Standing } from '$lib/domain/drift-standing';
 	import { agentWork } from '$lib/ui/story/agent-work.svelte';
 	import PrepCard from './prep/PrepCard.svelte';
+	import { prepList } from './prep/prep-list.svelte';
 	import JoinedDropdown from './shell/JoinedDropdown.svelte';
-	import { PREP_KINDS, cardCode, cardFacts, kindCount, kindInfo, waitingFacts } from '$lib/domain/prep-cards';
+	import { PREP_KINDS, cardCode, cardFacts, kindCount, kindInfo, listedReferences, waitingFacts } from '$lib/domain/prep-cards';
+	import { tick } from 'svelte';
 	import type { PrepKind } from '$lib/domain/prep';
 	import type { IntakeImage } from '$lib/domain/intake-schema';
 	import { dropLabel, dropMeaning, type DropMeaning, type DropTarget, type Dragged } from '$lib/domain/drops';
@@ -27,15 +29,14 @@
 	 * locations, then props added by name. Every sheet goes through the approval card; a finished one lands in
 	 * the series' References drawer.
 	 */
-	let { project, onUpdated, onContinue, kind = $bindable('character'), selectedKey = $bindable(null) }: {
+	let { project, onUpdated, onContinue }: {
 		project: Project;
 		onUpdated: (project: Project) => void;
 		onContinue?: () => void;
-		/** The kind the Kind view shows (Prep look 3's reference list sets it too). */
-		kind?: PrepKind;
-		/** The selected card: a reference's key, or a waiting image's id. */
-		selectedKey?: string | null;
 	} = $props();
+	// Which kind shows, the selected card, the open reference: shared with the left column's list (Prep look 3).
+	const list = prepList;
+	$effect(() => { if (list.projectId !== project.project_id) list.reset(project.project_id); });
 
 	type View = { entry: PrepEntry; state: PrepState; template: string; current: { url: string } | null; versions: Array<{ id: string; name?: string; url: string; made_at: string; outside: boolean; current: boolean; removed?: boolean }> };
 	let items = $state<View[]>([]);
@@ -110,12 +111,16 @@
 	const NO_INTAKE: Intake = { images: [], counts: { total: 0, sorted: 0, unplaced: 0 } };
 	/** Images dropped on the page and not accepted yet, each with where it is proposed to go. */
 	let intake = $state<Intake>(NO_INTAKE);
-	/** Kind shows one kind's references; All shows every kind under its own sticky heading. */
-	let scope = $state<'kind' | 'all'>('kind');
 	const ofKind = (which: PrepKind) => items.filter((item) => item.entry.kind === which);
+	// The left column's list (Prep look 3) shows these references, and a row picked there scrolls its card into view.
+	$effect(() => { if (list.projectId === project.project_id) list.refs = listedReferences(items); });
+	$effect(() => {
+		const to = list.scrollTo;
+		if (!to) return;
+		void tick().then(() => document.querySelector(`.prep [data-ref="${CSS.escape(to.key)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+	});
 	/** The reference opened by a double-click (its full page until Prep look 4 opens it in place). */
-	let openKey = $state<string | null>(null);
-	const openItem = $derived(openKey ? (items.find((item) => item.entry.key === openKey) ?? null) : null);
+	const openItem = $derived(list.openKey ? (items.find((item) => item.entry.key === list.openKey) ?? null) : null);
 	let kindOpen = $state(false);
 	let kindButton = $state<HTMLButtonElement>();
 	let addOpen = $state(false);
@@ -130,8 +135,8 @@
 		const body = await call('add-reference', 'Adding…', { action: 'add_entry', kind: which, name });
 		if (!body) return;
 		addOpen = false; adding = null; addName = '';
-		kind = which; scope = 'kind';
-		selectedKey = items.find((item) => item.entry.kind === which && item.entry.name === name)?.entry.key ?? selectedKey;
+		list.kind = which; list.scope = 'kind';
+		list.selectedKey = items.find((item) => item.entry.kind === which && item.entry.name === name)?.entry.key ?? list.selectedKey;
 		void agentWork.recheck(project);
 	}
 
@@ -317,9 +322,9 @@
 	const stageLabel: Record<ReturnType<typeof prepStage>, string> = { sources: 'Needs facts', spec: 'Write the prompt', prompt: 'Ready to price', sent: 'Making', made: 'Made' };
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key !== 'Escape') return; if (zoom) zoom = null; else if (openKey) openKey = null; }} />
+<svelte:window onkeydown={(event) => { if (event.key !== 'Escape') return; if (zoom) zoom = null; else if (list.openKey) list.openKey = null; }} />
 {#snippet card(item: View)}
-	<PrepCard facts={cardFacts(item)} selected={selectedKey === item.entry.key} dropTarget={dropKey === item.entry.key} onselect={() => (selectedKey = item.entry.key)} onopen={() => { selectedKey = item.entry.key; openKey = item.entry.key; }} />
+	<PrepCard facts={cardFacts(item)} selected={list.selectedKey === item.entry.key} dropTarget={dropKey === item.entry.key} onselect={() => (list.selectedKey = item.entry.key)} onopen={() => { list.selectedKey = item.entry.key; list.openKey = item.entry.key; }} />
 {/snippet}
 {#if zoom}
 	<button type="button" class="zoom" onclick={() => (zoom = null)} aria-label="Close the big picture">
@@ -333,25 +338,25 @@
 	<div class="work" ondragover={workDragOver} ondragleave={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) { dropHint = null; dropKey = null; } }} ondrop={workDrop}>
 		<!-- The work bar: one quiet line. Dropping pictures anywhere on the page takes them in for sorting. -->
 		<div class="workbar">
-			{#if scope === 'kind'}
+			{#if list.scope === 'kind'}
 				<button type="button" class="kindpick" bind:this={kindButton} aria-haspopup="menu" aria-expanded={kindOpen} onclick={() => (kindOpen = !kindOpen)} title="Show another kind">
-					<span class="sc">{kindInfo(kind).code}</span><span class="ttl">{kindInfo(kind).label}</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg>
+					<span class="sc">{kindInfo(list.kind).code}</span><span class="ttl">{kindInfo(list.kind).label}</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg>
 				</button>
 				<JoinedDropdown bind:open={kindOpen} trigger={kindButton} width={200} label="Kind">
 					<div class="jm">
 						{#each PREP_KINDS as one (one.kind)}
-							<button type="button" class="jm-item" role="menuitem" onclick={() => { kind = one.kind; kindOpen = false; }}><span class="kc">{one.code}</span><span>{one.label}</span><span class="kn">{ofKind(one.kind).length}</span></button>
+							<button type="button" class="jm-item" role="menuitem" onclick={() => { list.kind = one.kind; kindOpen = false; }}><span class="kc">{one.code}</span><span>{one.label}</span><span class="kn">{ofKind(one.kind).length}</span></button>
 						{/each}
 					</div>
 				</JoinedDropdown>
-				<span class="ct">{kindCount(ofKind(kind))}</span>
+				<span class="ct">{kindCount(ofKind(list.kind))}</span>
 			{:else}
 				<span class="sc">All references</span><span class="ct">{kindCount(items)}</span>
 			{/if}
 			<span class="grow"></span>
 			<div class="seg" role="group" aria-label="Show">
-				<button type="button" class="tg" aria-pressed={scope === 'kind'} onclick={() => (scope = 'kind')}>Kind</button>
-				<button type="button" class="tg" aria-pressed={scope === 'all'} onclick={() => (scope = 'all')}>All</button>
+				<button type="button" class="tg" aria-pressed={list.scope === 'kind'} onclick={() => (list.scope = 'kind')}>Kind</button>
+				<button type="button" class="tg" aria-pressed={list.scope === 'all'} onclick={() => (list.scope = 'all')}>All</button>
 			</div>
 			<button type="button" class="tg add" bind:this={addButton} aria-haspopup="menu" aria-expanded={addOpen} onclick={() => { addOpen = !addOpen; adding = null; }}><span aria-hidden="true">+</span><span class="lbl">Add reference</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg></button>
 			<JoinedDropdown bind:open={addOpen} trigger={addButton} width={260} align="end" label="Add reference">
@@ -388,27 +393,27 @@
 				{#if intake.images.length}
 					<h3 class="sech"><span class="sc">IN</span><span class="ttl">Waiting to be accepted</span><span class="ct">{intake.images.length}</span></h3>
 					{#each intake.images as image (image.id)}
-						<PrepCard facts={waitingFacts(image)} drag={{ type: INTAKE_DRAG, id: image.id }} selected={selectedKey === image.id} onselect={() => (selectedKey = image.id)} onopen={() => (zoom = { src: image.url, alt: image.name })} />
+						<PrepCard facts={waitingFacts(image)} drag={{ type: INTAKE_DRAG, id: image.id }} selected={list.selectedKey === image.id} onselect={() => (list.selectedKey = image.id)} onopen={() => (zoom = { src: image.url, alt: image.name })} />
 					{/each}
 				{/if}
-				{#if scope === 'kind'}
-					{#each ofKind(kind) as item (item.entry.key)}{@render card(item)}{/each}
+				{#if list.scope === 'kind'}
+					{#each ofKind(list.kind) as item (item.entry.key)}{@render card(item)}{/each}
 				{:else}
 					{#each PREP_KINDS as one (one.kind)}
-						<h3 class="sech"><button type="button" class="sech-go" title={`Show only ${one.label.toLowerCase()}`} onclick={() => { kind = one.kind; scope = 'kind'; }}><span class="sc">{one.code}</span><span class="ttl">{one.label}</span></button><span class="ct">{kindCount(ofKind(one.kind))}</span></h3>
+						<h3 class="sech"><button type="button" class="sech-go" title={`Show only ${one.label.toLowerCase()}`} onclick={() => { list.kind = one.kind; list.scope = 'kind'; }}><span class="sc">{one.code}</span><span class="ttl">{one.label}</span></button><span class="ct">{kindCount(ofKind(one.kind))}</span></h3>
 						{#each ofKind(one.kind) as item (item.entry.key)}{@render card(item)}{/each}
 					{/each}
 				{/if}
 			</div>
 			{#if loading}<p class="cp nothing">Loading references…</p>
-			{:else if scope === 'kind' && !ofKind(kind).length}<p class="cp nothing">No {kindInfo(kind).label.toLowerCase()} yet · Add reference, or drop sheets here</p>{/if}
+			{:else if list.scope === 'kind' && !ofKind(list.kind).length}<p class="cp nothing">No {kindInfo(list.kind).label.toLowerCase()} yet · Add reference, or drop sheets here</p>{/if}
 		</div>
 		{#if dropHint}<div class="drop-hint cp" aria-hidden="true">{dropHint}</div>{/if}
 	</div>
 {:else}
 	<!-- The open reference: its old full page until Prep look 4 (#59) opens it as a block in the grid. -->
 	<div class="page">
-	<p class="back"><button type="button" class="tg" onclick={() => (openKey = null)}>← References</button><span class="cp">{cardCode(openItem.entry.kind, openItem.entry.name)}</span></p>
+	<p class="back"><button type="button" class="tg" onclick={() => (list.openKey = null)}>← References</button><span class="cp">{cardCode(openItem.entry.kind, openItem.entry.name)}</span></p>
 
 	<header class="top">
 		<div>
