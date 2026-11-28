@@ -469,7 +469,7 @@
 				<JoinedDropdown bind:open={kindOpen} trigger={kindButton} width={200} label="Kind">
 					<div class="jm">
 						{#each PREP_KINDS as one (one.kind)}
-							<button type="button" class="jm-item" role="menuitem" onclick={() => { list.kind = one.kind; kindOpen = false; }}><span class="kc">{one.code}</span><span>{one.label}</span><span class="kn">{ofKind(one.kind).length}</span></button>
+							<button type="button" class="jm-item" role="menuitemradio" aria-checked={one.kind === list.kind} onclick={() => { list.kind = one.kind; kindOpen = false; }}><span class="kc">{one.code}</span><span>{one.label}</span><span class="kn">{ofKind(one.kind).length}</span></button>
 						{/each}
 					</div>
 				</JoinedDropdown>

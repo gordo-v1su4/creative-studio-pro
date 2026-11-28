@@ -57,6 +57,8 @@
 	/** How far the fade runs, in px (--joined-fade): the same for every menu, so a short one is the top of the Agent's drop. */
 	let fadeLength = $state(560);
 	let raf = 0;
+	/** The keys moved the fill last: the row under a still pointer shows no hover fill (layout.css, .jm-keys). */
+	let keys = $state(false);
 
 	function geometry() {
 		if (!root || !trigger) return null;
@@ -169,7 +171,17 @@
 		event.preventDefault();
 		const at = items.indexOf(document.activeElement as HTMLElement);
 		const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
+		keys = true;
 		items[next].focus();
+	}
+
+	/** One filled row (Look fix 2, #63): the keyboard's focus moves to the row under the pointer, so the two never fill different rows. */
+	function onPointerMove(event: PointerEvent) {
+		keys = false;
+		if (role !== 'menu' || event.pointerType === 'touch') return;
+		const item = (event.target as Element | null)?.closest<HTMLElement>('[role^="menuitem"]:not(:disabled)');
+		const active = document.activeElement as HTMLElement | null;
+		if (item && item !== active && active?.matches('[role^="menuitem"]') && menu?.contains(active)) item.focus({ preventScroll: true });
 	}
 </script>
 
@@ -183,8 +195,9 @@
 		{#if fill || baseline}<path class="line" d={stroke} />{/if}
 	</svg>
 	<div
-		class="drop"
+		class={['drop', keys && 'jm-keys']}
 		bind:this={menu}
+		onpointermove={onPointerMove}
 		{role}
 		aria-label={label}
 		hidden={!shown}
