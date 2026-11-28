@@ -54,6 +54,8 @@
 	let stroke = $state('');
 	let fill = $state('');
 	let box = $state({ left: 0, top: 0, width: 0, height: 0 });
+	/** How far the fade runs, in px (--joined-fade): the same for every menu, so a short one is the top of the Agent's drop. */
+	let fadeLength = $state(560);
 	let raf = 0;
 
 	function geometry() {
@@ -64,15 +66,19 @@
 		const H = bar.height - 0.5;
 		const w = Math.min(Math.max(width, at.width), W - 2 * RADIUS - 4);
 		const wanted = align === 'end' ? at.right - bar.left - w + 8 : align === 'center' ? at.left - bar.left + (at.width - w) / 2 : at.left - bar.left - 8;
-		const x = Math.max(RADIUS + 2, Math.min(W - w - RADIUS - 2, wanted));
-		return { W, H, w, x };
+		// The inward curve at each join: --joined-flare (layout.css), the corner radius when unset.
+		const style = getComputedStyle(root);
+		const flare = parseFloat(style.getPropertyValue('--joined-flare')) || RADIUS;
+		fadeLength = parseFloat(style.getPropertyValue('--joined-fade')) || 560;
+		const x = Math.max(flare + 2, Math.min(W - w - flare - 2, wanted));
+		return { W, H, w, x, flare };
 	}
 
 	/** One frame of the shape at height h: the bar line dips in at both joins, runs round the menu and comes back. */
 	function draw(h: number) {
 		const g = geometry();
 		if (!g) return;
-		const { W, H, w, x } = g;
+		const { W, H, w, x, flare } = g;
 		if (h < 1) {
 			stroke = `M0 ${H} H${W}`;
 			fill = '';
@@ -80,7 +86,7 @@
 			return;
 		}
 		const rr = Math.min(RADIUS, h / 2);
-		const j = Math.min(RADIUS, h);
+		const j = Math.min(flare, h);
 		const dip = `L${x - j} ${H} Q${x} ${H} ${x} ${H + j} L${x} ${H + h - rr} Q${x} ${H + h} ${x + rr} ${H + h} L${x + w - rr} ${H + h} Q${x + w} ${H + h} ${x + w} ${H + h - rr} L${x + w} ${H + j} Q${x + w} ${H} ${x + w + j} ${H}`;
 		stroke = `M0 ${H} ${dip} L${W} ${H}`;
 		fill = `M${x - j} ${H} ${dip} Z`;
@@ -172,7 +178,7 @@
 <div class={['joined', open && 'open']} bind:this={root} aria-hidden={!shown ? 'true' : undefined}>
 	<svg class="shape" aria-hidden="true">
 		<!-- Opaque where it leaves the bar (the bar's own tone), more see-through towards the bottom. -->
-		<defs><linearGradient id={fade} x1="0" y1="0" x2="0" y2="1"><stop class="top" offset="0" /><stop class="mid" offset="0.3" /><stop class="end" offset="1" /></linearGradient></defs>
+		<defs><linearGradient id={fade} gradientUnits="userSpaceOnUse" x1="0" y1={box.top} x2="0" y2={box.top + fadeLength}><stop class="top" offset="0" /><stop class="mid" offset="0.3" /><stop class="end" offset="1" /></linearGradient></defs>
 		{#if fill}<path class="fill" d={fill} fill="url(#{fade})" />{/if}
 		{#if fill || baseline}<path class="line" d={stroke} />{/if}
 	</svg>
@@ -203,6 +209,9 @@
 	/* With the line on, a bar shows one line: the open shape's, not the closed baseline crossing its mouth. */
 	:global(*:has(> .joined.open)) > .joined:not(.open) .line { display: none; }
 	.drop { position: absolute; z-index: 2; overflow: hidden; border-radius: 0 0 var(--joined-radius) var(--joined-radius); pointer-events: auto; backdrop-filter: blur(22px) saturate(1.25); -webkit-backdrop-filter: blur(22px) saturate(1.25); }
+	/* A menu carries the Agent's drop tone too (dark at the top, clearing over the same length), so every joined menu
+	   looks like the top of the Agent's drop; the Agent's own panel paints it itself, with its purple. */
+	.drop[role='menu'] { background: var(--agent-drop-tone) 0 0 / 100% var(--joined-fade) no-repeat; }
 	/* Never taller than the window below the bar; a long menu scrolls inside. */
 	.content { max-height: calc(100dvh - 56px); overflow-y: auto; overscroll-behavior: contain; }
 	.drop[hidden] { display: block; visibility: hidden; pointer-events: none; }

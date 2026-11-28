@@ -16,7 +16,8 @@ export function roomLine(input: { connected: boolean; lastAt: number | null; err
 	if (input.waiting > 0) return { text: `${input.waiting} ${input.waiting === 1 ? 'change' : 'changes'} not sent · retrying`, tone: 'bad' };
 	if (input.error) return { text: 'not reached · retrying', tone: 'bad' };
 	if (input.lastAt === null) return { text: 'checking', tone: 'ok' };
-	return { text: `in step · ${Math.max(0, Math.floor((input.now - input.lastAt) / 1000))}s`, tone: 'ok' };
+	// No seconds counter (operator, 2026-11-28: "get rid of that number that's counting"; it also shifted the bar).
+	return { text: 'in step', tone: 'ok' };
 }
 
 export type ReviewStatus = 'awaiting_review' | 'in_progress' | 'needs_changes' | 'approved';

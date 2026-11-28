@@ -2003,7 +2003,9 @@
 
 	/* The crumb: series in grey, the project in ink; it opens the project menu. */
 	.crumb { display: flex; min-width: 0; max-width: min(340px, 100%); align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
-	.crumb:hover, .crumb[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); }
+	/* Like the Agent bar (operator, 2026-11-28): a box only on hover; open, the box goes and the menu's shape carries it. */
+	.crumb:hover { background: oklch(.2 .0036 70 / .7); }
+	.crumb[aria-expanded='true'] { background: none; }
 	.crumb:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
 	.crumb b { min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
 	/* On a narrow screen the series gives way first (ellipsis), the project's code last; nothing wraps. */
@@ -2012,7 +2014,7 @@
 	/* The Agent's glass bar (Shots look 3): a little lighter than the bar and blurred; open, it gives way to the
 	   joined shape so bar and chat read as one. The mark glows when the Agent has something to say. */
 	.agentbar { display: flex; flex: 0 1 440px; min-width: 0; height: 26px; align-items: center; gap: 8px; overflow: hidden; border: 0; border-radius: 8px; background: var(--agent-glass); padding: 0 10px; color: var(--color-ink-3); font: 12.5px var(--font-sans); white-space: nowrap; cursor: text; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); transition: background 150ms ease; }
-	.agentbar:hover { background: oklch(.92 .003 70 / .09); }
+	.agentbar:hover { background: oklch(.2 .0036 70 / .7); }
 	.agentbar.open { background: transparent; }
 	.agentbar:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: 1px; }
 	.agentbar .who { flex: none; color: #8f86b8; }
@@ -2022,6 +2024,11 @@
 	/* On a phone the bar shrinks to its mark (the name is in its title and label). */
 	@media (max-width: 640px) { .agentbar { flex: 0 0 26px; justify-content: center; padding: 0; } .agentbar .who, .agentbar .hint { display: none; } }
 	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
+	/* The current stage is its colour alone, no box; hover adds the box; an open stage menu drops it again, like the
+	   Agent bar, so the button blends into the menu's shape (operator, 2026-11-28). */
+	.stages .stage[aria-current='page'] { background: none; }
+	.stages .stage:hover { background: oklch(.2 .0036 70 / .7); }
+	.stages .stage[aria-expanded='true'] { background: none; }
 	.caret { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 160ms ease; }
 	.stage[aria-expanded='true'] .caret { transform: rotate(180deg); }
 	.bar-key { display: inline-flex; align-items: center; gap: 6px; height: 26px; border: 1px solid #262c31; border-radius: 2px; background: transparent; padding: 0 10px; color: #8a969e; font: 600 10px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }

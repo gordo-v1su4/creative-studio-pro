@@ -24,10 +24,11 @@ test('a stage with views and the crumb open joined dropdowns, drawn as a tone wi
 	// The stage's views, the Agent (Shots look 3) and the project menu.
 	expect(bar.match(/<JoinedDropdown /g)?.length).toBe(3);
 	expect(css).toContain('--joined-line: transparent;');
-	// The bar and its menus share one tone (TradingView: the menu is the bar flowing down).
+	// A dark bar; its menus start in its tone and go to a see-through black (Look fix 1), with 14px inward curves.
 	expect(css).toMatch(/--bar-tone: oklch\(/);
-	expect(css).toContain('--joined-tone: var(--bar-tone);');
 	expect(page).toMatch(/\.topbar \{ background: var\(--bar-tone\);/);
+	expect(css).toContain('--joined-tone: oklch(.115 .003 70 / .97);');
+	expect(css).toContain('--joined-flare: 14px;');
 	expect(joined).toContain('stroke: var(--joined-line)');
 	// Opaque where it leaves the bar, more see-through towards the bottom.
 	expect(joined).toContain('.top { stop-color: var(--joined-tone); }');

@@ -102,8 +102,9 @@
 	--color-control: oklch(.237 .0038 70);
 	--color-selected: oklch(.24 .004 70);
 	--color-selected-row: oklch(.19 .0035 70);
-	/* The one side tone (scene list, icon rail, takes band, viewer), over the glow; never a shade per panel. */
-	--color-side: oklch(0 0 0 / .16);
+	/* The one side tone (scene list, icon rail, takes band, viewer): clear, so the glow runs unbroken behind every
+	   column (Look fix 1, operator 2026-11-28: "a clean gradient across all of the headers, the sidebars"). */
+	--color-side: transparent;
 	--color-ink: var(--color-graphite-200);
 	--color-ink-2: var(--color-graphite-400);
 	--color-ink-3: oklch(.59 .0057 70);
@@ -149,27 +150,33 @@ body {
 
 /* Custom component classes live in the components layer so Tailwind
    utilities (which sit in the later utilities layer) can override them. */
-/* One glow for the whole project screen, from the top centre (Shots look, 2026-11-27): warm graphite fading
-   to the ground. Panels sit on it without fills of their own, so no section looks cut off. */
+/* Look fix 1 (GitHub #62 / V1S-540), picked by the operator on TR130, 2026-11-28 (DECISIONS.md).
+   One glow for the whole project screen, reversed like Review Room: black where the work is and all along the
+   bottom, warm graphite rising only towards the two top corners (operator: not "the whole thing bordered", "get rid
+   of the bottom 2 so it goes down to black"). Panels and side columns sit on it with no fills of their own. */
 :root {
-	--ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.25 .011 62), var(--color-ground) 72%);
-	/* The joined dropdown (Shots look 2): a menu that drops out of its bar as one shape, drawn as a tone only.
-	   Still to workshop: set --joined-line to var(--color-graphite-700) to try the faint line round it. */
-	/* The top bar and every menu joined to it share one tone, so an open menu reads as the bar flowing down
-	   (TradingView, operator 2026-11-27: "it stays attached but we have to match the color"). A menu goes from
-	   opaque where it leaves the bar to more see-through towards its bottom, its blur doing the work over busy
-	   stills; no line round it (operator: "no border line", "no outline"). */
-	--bar-tone: oklch(.17 .0035 70 / .94);
-	--joined-tone: var(--bar-tone);
-	/* The fade starts early (a third of the way down) and ends clear (operator: "a little more clear at the end"). */
-	--joined-tone-mid: oklch(.17 .0035 70 / .62);
-	--joined-tone-end: oklch(.17 .0035 70 / .26);
+	--ground-glow: radial-gradient(120% 125% at 55% 100%, oklch(.1 .002 70) 50%, oklch(.215 .007 62) 100%);
+	/* The top bar: a dark band with a clean edge, the glow starting under it (operator: "it has to be dark up there"). */
+	--bar-tone: oklch(.115 .003 70 / .97);
+	/* The joined dropdown (Shots look 2): a menu drops out of its bar as one shape, tone only, no line round it
+	   (operator: "no border line", "no outline"), with a 14px inward curve at each join. It runs from its bar's colour
+	   to a see-through black (operator: "it goes from the color, so it blends in, and then to the black, kind of
+	   see-through"). Every menu, from the top bar or a bar inside the work (Add shot, Prep's), starts solid in the
+	   bar's tone, so nothing behind shows through its first rows. */
+	--joined-tone: oklch(.115 .003 70 / .97);
+	--joined-tone-mid: oklch(.08 .002 70 / .86);
+	--joined-tone-end: oklch(0 0 0 / .55);
 	--joined-line: transparent;
 	--joined-radius: 9px;
-	/* The Agent's glass bar in the top bar (Shots look 3): a little lighter than the bar, blurred. */
-	--agent-glass: oklch(.92 .003 70 / .06);
-	/* Anything the Agent's dropped panel adds over the joined tone (none: it matches the bar). */
-	--agent-drop-tone: transparent;
+	--joined-flare: 14px;
+	/* The Agent in the top bar: plain text at rest, like the stages and the crumb; a box only on hover (operator:
+	   "Agent should not have a box around it. It should just be plain text"). */
+	--agent-glass: transparent;
+	/* How far a joined menu's fade runs: the Agent's drop. A shorter menu is the top of that same drop (operator:
+	   every dropdown "styled the same" as the Agent's). */
+	--joined-fade: 560px;
+	/* What the Agent's dropped panel adds over the joined tone: dark at the top, clear towards the composer. */
+	--agent-drop-tone: linear-gradient(oklch(.1 .003 70 / .55), oklch(.1 .003 70 / .08));
 }
 
 @layer components {

@@ -30,10 +30,10 @@ test('the selection fill is graphite, one token', () => {
 	expect(theme).toContain('--color-selected: oklch(.24 .004 70);');
 });
 
-test('one glow from the top centre and one side tone', () => {
+test('one glow, black along the bottom and warm only towards the top corners; side columns clear (Look fix 1)', () => {
 	expect(theme).toContain('--color-ground: oklch(.105 .003 70);');
-	expect(theme).toContain('--color-side: oklch(0 0 0 / .16);');
-	expect(css).toContain('--ground-glow: radial-gradient(120% 85% at 50% 0%, oklch(.25 .011 62), var(--color-ground) 72%);');
+	expect(theme).toContain('--color-side: transparent;');
+	expect(css).toContain('--ground-glow: radial-gradient(120% 125% at 55% 100%, oklch(.1 .002 70) 50%, oklch(.215 .007 62) 100%);');
 });
 
 test('the project screen sits on the glow; its panels carry no fills of their own but the one side tone', () => {
