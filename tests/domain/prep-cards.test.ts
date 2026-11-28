@@ -1,0 +1,44 @@
+import { describe, expect, test } from 'bun:test';
+import { cardCode, cardFacts, kindCount, versionLine, type CardInput } from '../../src/lib/domain/prep-cards';
+
+const item = (over: Partial<CardInput> & { name?: string } = {}): CardInput => ({
+	entry: { key: 'k', kind: 'character', name: over.name ?? 'Kai "Hoodie" Santana' },
+	state: { result: null },
+	current: null,
+	versions: [],
+	...over
+});
+
+describe('a Prep card (Prep look 2)', () => {
+	test('shows the Review Room code without the show and REF', () => {
+		expect(cardCode('character', 'Kai "Hoodie" Santana')).toBe('CHR_KAI_HOODIE_SANTANA');
+		expect(cardCode('location', 'Video Haven')).toBe('LOC_VIDEO_HAVEN');
+		expect(cardCode('prop', 'Red vial')).toBe('PRP_RED_VIAL');
+	});
+
+	test('numbers versions oldest first, set-aside ones included', () => {
+		const versions = [
+			{ made_at: '2026-11-04', current: false },
+			{ made_at: '2026-11-03', current: true },
+			{ made_at: '2026-11-02', current: false },
+			{ made_at: '2026-11-01', current: false }
+		];
+		expect(versionLine(versions)).toBe('v003 in use · 4 versions');
+		expect(versionLine([{ made_at: '2026-11-01', current: true }])).toBe('v001 in use · 1 version');
+		expect(versionLine([{ made_at: '2026-11-01', current: false }])).toBe('1 version');
+		expect(versionLine([])).toBe('Existing sheet');
+	});
+
+	test('with no picture it needs a sheet; a sheet on its way is making', () => {
+		expect(cardFacts(item())).toMatchObject({ url: null, status: 'needs', line: 'Needs a sheet' });
+		expect(cardFacts(item({ state: { result: null, job: { job_id: 'j' } } }))).toMatchObject({ status: 'making' });
+		expect(cardFacts(item({ current: { url: '/sheet.png' } }))).toMatchObject({ url: '/sheet.png', status: 'ready', line: 'Existing sheet' });
+		expect(cardFacts(item({ state: { result: { url: '/made.png' } }, current: { url: '/old.png' } })).url).toBe('/made.png');
+	});
+
+	test('the work bar counts the ones that need a sheet', () => {
+		expect(kindCount([item(), item({ current: { url: '/a' } }), item()])).toBe('3 · 2 need a sheet');
+		expect(kindCount([item(), item({ current: { url: '/a' } })])).toBe('2 · 1 needs a sheet');
+		expect(kindCount([item({ current: { url: '/a' } })])).toBe('1');
+	});
+});

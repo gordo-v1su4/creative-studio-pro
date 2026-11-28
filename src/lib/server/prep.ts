@@ -67,7 +67,7 @@ function mapPaths(prep: PrepFile, to: (file: string) => string): PrepFile {
 		sources: state.sources.map((source) => ({ ...source, file: to(source.file) })),
 		result: state.result && { ...state.result, file: to(state.result.file), ...(state.result.source_file ? { source_file: to(state.result.source_file) } : {}) }
 	}]));
-	return { ...prep, entries };
+	return { ...prep, entries, ...(prep.intake ? { intake: prep.intake.map((image) => ({ ...image, file: to(image.file) })) } : {}) };
 }
 
 export async function readPrep(root: string, projectId: string): Promise<PrepFile> {
@@ -76,7 +76,7 @@ export async function readPrep(root: string, projectId: string): Promise<PrepFil
 		return mapPaths(prep, (file) => localPath(root, projectId, file));
 	} catch { return emptyPrep(); }
 }
-async function writePrep(root: string, projectId: string, prep: PrepFile): Promise<PrepFile> {
+export async function writePrep(root: string, projectId: string, prep: PrepFile): Promise<PrepFile> {
 	const valid = prepFileSchema.parse(prep);
 	await writeFile(prepPath(root, projectId), JSON.stringify(mapPaths(valid, (file) => storedPath(root, projectId, file)), null, '\t'), 'utf8');
 	return valid;
@@ -134,7 +134,7 @@ function mergeEntries(entries: PrepEntry[], more: PrepEntry[]): PrepEntry[] {
 	return [...entries, ...more.filter(entry => !entries.some(have => same(have, entry)))].map((entry, i) => ({ entry, i })).sort((a, b) => order[a.entry.kind] - order[b.entry.kind] || a.i - b.i).map(({ entry }) => entry);
 }
 
-export async function prepView(deps: PrepContextDeps, project: Project): Promise<{ ok: true; items: PrepView[]; props: string[]; reference_project: { project_id: string; title: string } | null } | Failure> {
+export async function prepView(deps: PrepContextDeps, project: Project): Promise<{ ok: true; items: PrepView[]; props: string[]; scenes: PrepScene[]; prep: PrepFile; reference_project: { project_id: string; title: string } | null } | Failure> {
 	const { source, record, inherited, scenes } = await prepContext(deps, project);
 	const prep = await readPrep(deps.projectRoot, project.project_id);
 	const entries = source ? mergeEntries(ownEntries(scenes, record, prep), await referenceProjectEntries(deps, source, inherited)) : ownEntries(scenes, record, prep);
@@ -166,7 +166,7 @@ export async function prepView(deps: PrepContextDeps, project: Project): Promise
 		const inheritedResult = inherited?.entries[entry.key]?.result;
 		return { entry, state: visible, versions, template: templateFor(entry.kind, state.sources.length > 0), current: inheritedResult ? { url: `${inheritedResult.url.split('?')[0]}?v=${encodeURIComponent(inheritedResult.made_at)}` } : file && record ? { url: `/api/series/${record.series_id}/references?page_id=${entry.reference_page_id}` } : null };
 	});
-	return { ok: true, items, props: prep.props, reference_project: source ? { project_id: source.project_id, title: source.title } : null };
+	return { ok: true, items, props: prep.props, scenes, prep, reference_project: source ? { project_id: source.project_id, title: source.title } : null };
 }
 
 export async function findEntry(deps: PrepContextDeps, project: Project, key: string): Promise<{ ok: true; view: PrepView; record: SeriesRecord | null } | Failure> {

@@ -1,0 +1,70 @@
+/**
+ * Prep's card grid (Prep look 2, GitHub #57 / V1S-535): what a reference card and the work bar say. A card shows its
+ * Review Room code without the show's `XXX_REF_` prefix (`CHR_KAI_HOODIE_SANTANA`), its name, then which version is
+ * in use, or "Needs a sheet" when there is no picture yet.
+ */
+import type { PrepKind } from './prep';
+import type { IntakeImage } from './intake-schema';
+import { referenceCode, referenceFolderKey } from './series-tree';
+
+export const PREP_KINDS: Array<{ kind: PrepKind; code: string; label: string; singular: string }> = [
+	{ kind: 'character', code: 'CHR', label: 'Characters', singular: 'Character' },
+	{ kind: 'location', code: 'LOC', label: 'Locations', singular: 'Location' },
+	{ kind: 'prop', code: 'PRP', label: 'Props', singular: 'Prop' }
+];
+export const kindInfo = (kind: PrepKind) => PREP_KINDS.find((one) => one.kind === kind)!;
+
+/** `CHR_KAI_HOODIE_SANTANA`: the reference's Review Room code (`BLR_REF_CHR_…`) less the show and `REF`. */
+export function cardCode(kind: PrepKind, name: string): string {
+	return referenceCode(undefined, referenceFolderKey(kind) ?? '', name).replace(/^[A-Z]{3}_REF_/, '');
+}
+
+export interface CardVersion { made_at: string; current: boolean }
+export interface CardInput {
+	entry: { key: string; kind: PrepKind; name: string };
+	state: { result: { url: string } | null; job?: unknown };
+	current: { url: string } | null;
+	versions: CardVersion[];
+}
+export type CardStatus = 'ready' | 'needs' | 'making' | 'proposed';
+export interface CardFacts { key: string; code: string; name: string; url: string | null; status: CardStatus; line: string }
+
+/**
+ * `v003 in use · 4 versions`: versions are numbered oldest first, as Review Room numbers them, and set-aside ones
+ * still count. A sheet with no saved versions here (the series' own, or one read from a reference project) is
+ * "Existing sheet".
+ */
+export function versionLine(versions: CardVersion[]): string {
+	if (!versions.length) return 'Existing sheet';
+	const oldest = versions.toSorted((a, b) => a.made_at.localeCompare(b.made_at));
+	const at = oldest.findIndex((version) => version.current);
+	const count = `${versions.length} ${versions.length === 1 ? 'version' : 'versions'}`;
+	return at < 0 ? count : `v${String(at + 1).padStart(3, '0')} in use · ${count}`;
+}
+
+export function cardFacts(item: CardInput): CardFacts {
+	const url = item.state.result?.url ?? item.current?.url ?? null;
+	const base = { key: item.entry.key, code: cardCode(item.entry.kind, item.entry.name), name: item.entry.name, url };
+	if (item.state.job) return { ...base, status: 'making', line: 'Making the sheet' };
+	if (!url) return { ...base, status: 'needs', line: 'Needs a sheet' };
+	return { ...base, status: 'ready', line: versionLine(item.versions) };
+}
+
+/** `10 · 3 need a sheet` for a kind's references (or `38` when none needs one). */
+export function kindCount(items: CardInput[]): string {
+	const need = items.filter((item) => !item.state.result && !item.current).length;
+	return need ? `${items.length} · ${need} ${need === 1 ? 'needs' : 'need'} a sheet` : String(items.length);
+}
+
+const FORM: Record<string, string> = { headshot: 'Headshot', sheet: 'Sheet', still: 'Still' };
+/**
+ * A dropped image waiting to be accepted, as a card: the code of the reference it is proposed for (`New ·` when
+ * accepting would add that reference), its file name, and how it was placed; "Not sorted" when nothing placed it.
+ */
+export function waitingFacts(image: IntakeImage): CardFacts {
+	const at = image.placement;
+	const base = { key: image.id, name: image.name, url: image.url, status: 'proposed' as const };
+	if (at.kind === 'unplaced') return { ...base, code: 'Not sorted', line: at.why ? `Not sorted · ${at.why}` : 'Not sorted' };
+	const by = at.by === 'name' ? 'by its name' : at.by === 'agent' ? 'by the Agent' : 'by you';
+	return { ...base, code: cardCode(at.kind, at.name), line: `${at.key ? '' : 'New · '}${FORM[at.form ?? ''] ?? 'Image'} · ${by}` };
+}
