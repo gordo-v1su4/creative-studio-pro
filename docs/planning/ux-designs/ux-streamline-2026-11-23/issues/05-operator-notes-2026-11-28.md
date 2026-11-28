@@ -38,6 +38,7 @@ Said while looking at the merged Shots look 1–7 and Prep look 1–4. **Tickete
 9. **Every dropdown looks like the Agent's.** The Agent drop is right; Cut's stage menu, Shots' stage menu and Add shot
    are wrong. With the look settled, all of them (and the project menu) take the Agent drop's shape, tone and join.
    Sent to Look fix 1 (#62).
-10. **Follow-ups from Look fix 1's thread, not ticketed yet:** the Shots canvas needs its own look pass; Cut's player
+10. **Follow-ups from Look fix 1's thread, ticketed 2026-11-28 as Look fix 6–8 (#72 canvas, #73 Cut's player, #74 square pieces / V1S-550–552), each after #62 and #64:** the Shots canvas needs its own look pass; Cut's player
     wants a 16:9 picture, more room top to bottom, a thicker timeline and a thinner progress bar; the square,
     old-style pieces left on pages (the first pop-up a page opens, and others) come into the look.
+11. **Agent in the bar is plain text.** No box at rest, a box on hover, a click drops it down. Sent to Look fix 1 (#62).
