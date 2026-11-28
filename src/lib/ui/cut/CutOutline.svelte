@@ -105,33 +105,39 @@
 </nav>
 
 <style>
-	.tree { display: flex; height: 100%; min-height: 0; flex-direction: column; overflow-y: auto; padding: 6px; }
-	.head { display: flex; min-width: 0; flex: none; gap: 8px; margin: 0; overflow: hidden; padding: 4px 8px 6px; color: var(--color-ink-3); }
-	.said { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #ff7a6b; letter-spacing: 0.02em; text-transform: none; }
-	.act { flex: none; margin: 0; padding: 14px 8px 3px; color: var(--color-teal); }
-	.none { flex: none; margin: 0; padding: 4px 8px; color: var(--color-ink-3); font-size: 12px; white-space: nowrap; }
-	.hint { flex: none; margin: 0; padding: 0 8px; color: var(--color-ink-3); }
-	.cut, .ver, .entry { display: flex; width: 100%; flex: none; align-items: center; gap: 8px; overflow: hidden; border: 0; border-radius: 5px; background: none; text-align: left; white-space: nowrap; cursor: pointer; }
-	.cut { height: 24px; padding: 0 8px; color: var(--color-ink-2); font: 12.5px var(--font-sans); }
+	/* Look fix 8: the scene list's look (shell/Outline.svelte). Grey headings, rows by tone; the open cut and the version
+	   on screen are marked by their text, and only the entry on screen is filled. */
+	.tree { display: flex; height: 100%; min-height: 0; flex-direction: column; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; padding: 6px; }
+	.tree > * { flex: none; }
+	.head { display: flex; min-width: 0; align-items: center; gap: 8px; margin: 0; overflow: hidden; padding: 4px 8px 6px; color: var(--color-ink-3); }
+	.said { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; color: #ff7a6b; letter-spacing: 0.02em; text-transform: none; }
+	.act { margin: 0; padding: 10px 8px 6px; color: var(--color-ink-3); }
+	.none { margin: 0; padding: 4px 8px; color: var(--color-ink-3); font-size: 12px; white-space: nowrap; }
+	.hint { margin: 0; padding: 0 8px; color: var(--color-ink-3); }
+	.cut, .ver, .entry { display: flex; width: 100%; align-items: center; gap: 8px; overflow: hidden; border: 0; border-radius: 5px; background: none; color: var(--color-ink-2); text-align: left; white-space: nowrap; cursor: pointer; }
+	/* A cut: name and length. Open, it is brighter; it is never filled. */
+	.cut { height: 24px; padding: 0 8px; font: 12.5px var(--font-sans); }
 	.cut:hover, .ver:hover:not(:disabled), .entry:hover { color: var(--color-ink); }
-	.cut[aria-current='true'] { background: var(--color-selected); color: var(--color-teal-ink); }
-	.ver { height: 22px; padding: 0 8px 0 20px; color: var(--color-ink-2); font-size: 12px; }
-	.ver[aria-current='true'] { background: var(--color-selected-row); color: var(--color-teal-ink); }
-	.ver[aria-current='true'] .state { color: var(--color-teal); }
-	.ver:disabled { opacity: 0.4; cursor: default; }
+	.cut[aria-current='true'] { color: var(--color-ink); }
+	/* A version: number, state, size. The one on screen takes the accent's ink, not a fill. */
+	.ver { height: 22px; padding: 0 8px 0 16px; font: 12px var(--font-sans); }
+	.ver .num { width: 22px; flex: none; color: var(--color-ink-3); }
 	.ver .state { color: var(--color-ink-3); }
-	.entry { height: 22px; padding: 0 8px 0 20px; color: var(--color-ink-2); font-size: 12px; }
-	.entry[aria-current='true'] { background: var(--color-selected-row); color: var(--color-teal-ink); }
+	.ver[aria-current='true'] { color: var(--color-ink); }
+	.ver[aria-current='true'] .num { color: var(--color-teal); }
+	.ver:disabled { opacity: 0.4; cursor: default; }
+	/* An entry: number and shot, like a shot in the scene list. The one on screen is the only filled row. */
+	.entry { height: 22px; padding: 0 8px 0 16px; font: 12px var(--font-sans); }
+	.entry .num { width: 22px; flex: none; }
+	.entry[aria-current='true'] { background: var(--color-selected); color: var(--color-ink); }
 	.cut:focus-visible, .ver:focus-visible, .entry:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	.name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
 	.num, .count { flex: none; font: 10.5px var(--font-mono); letter-spacing: 0.01em; }
 	.count { margin-left: auto; color: var(--color-ink-3); }
-	.ver .num { color: inherit; }
-	.entry .num { min-width: 15px; }
 	.entry[data-status='approved'] .num { color: var(--color-teal); }
 	.entry[data-status='awaiting'] .num { color: var(--color-amber); }
 	.entry[data-status='changes'] .num { color: #ff7a6b; }
 	.entry[data-status='progress'] .num { color: #7fb2ff; }
 	.entry[data-status='missing'] .num { color: var(--color-ink-3); }
-	.name-edit { width: 100%; height: 24px; flex: none; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-raised); padding: 0 8px; color: var(--color-ink); font: 12.5px var(--font-sans); outline: none; }
+	.name-edit { width: 100%; height: 24px; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-raised); padding: 0 8px; color: var(--color-ink); font: 12.5px var(--font-sans); outline: none; }
 </style>

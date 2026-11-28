@@ -275,3 +275,9 @@ The operator's "ugly opening pop-up" was the dotted canvas with a dashed "Start 
 - **While a project opens there is only the ground** and, if it takes a moment, "Opening the project" in small grey capitals, halfway down and starting in line with the Agent's purple mark in the top bar (operator: "in line, justified with that"); on a phone it sits on the screen's centre.
 - **No side columns while it opens:** the old left column ("No project open") and the canvas rail stay away until the project is there.
 - **The canvas starts closed** and opens only when it is the saved view, or when there is none.
+
+## 2026-11-28: The last old left menus (Look fix 8, second part)
+
+- **Cut's list of cuts** takes the scene list's look: grey headings (no teal), the open cut and the version on screen marked by their text (the version's number in the accent), and only the entry on screen filled, so it has one filled row like every menu.
+- **The canvas rail** (layers, groups, assemblies, cuts, bin, its side handle) drops its bluish greys, outlined boxes, teal gradient and the handle's glow: grey type, 24px rows with round corners, the group on show the one filled row, a tonal "+ new".
+- Raised, not done here: Cut's PIC / AUD / SPD track labels turned to read vertically to save room (operator). That is the timeline, Look fix 7's.
