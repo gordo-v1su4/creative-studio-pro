@@ -716,8 +716,8 @@
 {/snippet}
 
 <section class={['h-full', onCutStage || tab === 'beats' ? 'overflow-hidden' : 'overflow-y-auto bg-[#0b0d11]']} aria-label="Production workspace">
-	<!-- The story plan carries its own bar (levels, Save, Approve) and Shots its work bar (Save is in a shot's details); every other view keeps the workspace strip. -->
-	{#if !(tab === 'story' && project.production.story_plan) && !onCutStage && tab !== 'beats'}
+	<!-- The story plan carries its own bar (levels, Save, Approve), Shots its work bar (Save is in a shot's details) and Prep its own grid (Prep look 2); every other view keeps the workspace strip. -->
+	{#if !(tab === 'story' && project.production.story_plan) && !onCutStage && tab !== 'beats' && tab !== 'prep'}
 	<div class="sticky top-0 z-10 flex min-w-max items-center justify-end gap-3 border-b border-[#26333a] bg-[#10141a]/95 px-4 py-2 backdrop-blur">
 		<span class="meta-label text-[#63838c]">{draft.cards.length} shots · {(totalDuration / 1000).toFixed(0)}s</span>
 		<button type="button" class="btn btn-accent" onclick={() => void save()} disabled={saving || busy}>{saving ? 'Saving…' : 'Save workspace'}</button>

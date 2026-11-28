@@ -41,7 +41,7 @@ test('the work bar is code, title, count · length, Scene / All and Add shot, an
 
 test('nothing from the old Shots toolbar is on Shots; score, tags and first cut moved to Cut, Save to the details', () => {
 	for (const gone of ['Add files…', 'Add folder…', 'Add score…', 'First cut to score', 'Tag shots', 'Save workspace', 'agent-mini']) expect(shotsTab).not.toContain(gone);
-	expect(workspace).toContain("!onCutStage && tab !== 'beats'}");
+	expect(workspace).toContain("!onCutStage && tab !== 'beats' && tab !== 'prep'}");
 	expect(workspace).toContain('{#snippet scoreLine()}');
 	expect(workspace).toContain('score={scoreLine}');
 	expect(cutStage).toContain("{#if score && step === 'picture'}{@render score()}{/if}");
