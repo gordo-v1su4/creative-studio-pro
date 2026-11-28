@@ -20,7 +20,8 @@
 	import { PREP_KINDS, cardCode, cardFacts, kindCount, kindInfo, listedReferences, waitingFacts } from '$lib/domain/prep-cards';
 	import { tick, untrack } from 'svelte';
 	import type { PrepKind } from '$lib/domain/prep';
-	import type { IntakeImage } from '$lib/domain/intake-schema';
+	import type { Found, IntakeImage } from '$lib/domain/intake-schema';
+	import { sameName } from '$lib/domain/prep';
 	import { dropLabel, dropMeaning, type DropMeaning, type DropTarget, type Dragged } from '$lib/domain/drops';
 	import { droppedFiles } from './dropped-files';
 	import { mediaKind } from '$lib/domain/media';
@@ -109,8 +110,8 @@
 	const base = $derived(`/api/projects/${project.project_id}/prep`);
 
 	// --- The grid (Prep look 2, GitHub #57 / V1S-535): a work bar, then the cards, which scroll on their own.
-	type Intake = { images: IntakeImage[]; counts: { total: number; sorted: number; unplaced: number } };
-	const NO_INTAKE: Intake = { images: [], counts: { total: 0, sorted: 0, unplaced: 0 } };
+	type Intake = { images: IntakeImage[]; counts: { total: number; sorted: number; unplaced: number }; found: Found[] };
+	const NO_INTAKE: Intake = { images: [], counts: { total: 0, sorted: 0, unplaced: 0 }, found: [] };
 	/** Images dropped on the page and not accepted yet, each with where it is proposed to go. */
 	let intake = $state<Intake>(NO_INTAKE);
 	const ofKind = (which: PrepKind) => items.filter((item) => item.entry.kind === which);
@@ -222,6 +223,32 @@
 		addOpen = false; adding = null; addName = '';
 		list.kind = which; list.scope = 'kind';
 		list.selectedKey = items.find((item) => item.entry.kind === which && item.entry.name === name)?.entry.key ?? list.selectedKey;
+		void agentWork.recheck(project);
+	}
+
+	// --- Found in the story (Prep look 5, GitHub #60 / V1S-538): what the story names that has no reference yet, on
+	// one line under the work bar. Clicking one (or "Add all") opens a one-line confirm, since adding writes Notion's
+	// References first (Drift 02); the new reference gets its code at once and a "Needs a sheet" card.
+	let foundOpen = $state(false);
+	let foundTrigger = $state<HTMLElement>();
+	/** What the open confirm adds: one found item, or all of them. */
+	let foundPick = $state<Found | 'all' | null>(null);
+	function pickFound(pick: Found | 'all', trigger: HTMLElement) {
+		const same = foundOpen && foundPick !== null && (pick === 'all' ? foundPick === 'all' : foundPick !== 'all' && foundPick.kind === pick.kind && foundPick.name === pick.name);
+		foundPick = pick; foundTrigger = trigger; foundOpen = !same;
+	}
+	async function addFound() {
+		const pick = foundPick;
+		if (!pick) return;
+		const adding = pick === 'all' ? intake.found : [pick];
+		const body = await call('found', adding.length === 1 ? 'Adding…' : `Adding ${adding.length}…`, { action: 'add_found', items: adding.map(({ kind, name }) => ({ kind, name })) });
+		foundOpen = false;
+		// "Add all" stops at the first refusal; the ones added before it show after a reload, with the refusal kept.
+		if (!body) { const message = error; if (adding.length > 1) { await load(); error = message; } return; }
+		if (pick !== 'all') {
+			list.kind = pick.kind; list.scope = 'kind';
+			list.selectedKey = items.find((item) => item.entry.kind === pick.kind && sameName(item.entry.name, pick.name))?.entry.key ?? list.selectedKey;
+		}
 		void agentWork.recheck(project);
 	}
 
@@ -476,6 +503,31 @@
 				</div>
 			</JoinedDropdown>
 		</div>
+		{#if intake.found.length}
+			<!-- Found in the story: one line at any width; the items scroll sideways inside it, the label never wraps. -->
+			<div class="found" aria-label="Found in the story">
+				<span class="found-lab cp">Found<span class="long">{' in the story'}</span> · {intake.found.length}</span>
+				<div class="found-items">
+					{#each intake.found as one (`${one.kind}:${one.name}`)}
+						<button type="button" class="found-item" aria-haspopup="menu" aria-expanded={foundOpen && foundPick !== 'all' && foundPick?.kind === one.kind && foundPick?.name === one.name} title={one.scene ? `${one.name} · first named in ${one.scene}` : one.name} disabled={!!busy.found} onclick={(event) => pickFound(one, event.currentTarget)}><span class="kc">{kindInfo(one.kind).code}</span>{one.name}</button>
+					{/each}
+				</div>
+				{#if busy.found}<span class="cp found-busy">{busy.found}</span>{/if}
+				<button type="button" class="tg found-all" aria-haspopup="menu" aria-expanded={foundOpen && foundPick === 'all'} disabled={!!busy.found} onclick={(event) => pickFound('all', event.currentTarget)}>Add all</button>
+				<JoinedDropdown bind:open={foundOpen} trigger={foundTrigger} width={260} align={foundPick === 'all' ? 'end' : 'start'} label="Add from the story">
+					<div class="jm">
+						{#if foundPick === 'all'}
+							<p class="jm-head cp">All {intake.found.length} found in the story</p>
+							<button type="button" class="jm-item" role="menuitem" disabled={!!busy.found} onclick={() => void addFound()}><span>Add {intake.found.length} to Notion and Prep</span></button>
+						{:else if foundPick}
+							<p class="jm-head cp">{kindInfo(foundPick.kind).code} · {foundPick.name}</p>
+							<button type="button" class="jm-item" role="menuitem" disabled={!!busy.found} onclick={() => void addFound()}><span>Add to Notion and Prep</span></button>
+						{/if}
+						<p class="jm-note">Goes to Notion's References first, then gets its code at once and a "Needs a sheet" card.</p>
+					</div>
+				</JoinedDropdown>
+			</div>
+		{/if}
 		{#if intake.images.length}
 			<p class="notice">
 				<span class="grow">{intake.counts.total} dropped · {intake.counts.sorted} sorted{#if intake.counts.unplaced}{' · '}<span class="amber">{intake.counts.unplaced} not sorted</span>{/if}</span>
@@ -762,6 +814,18 @@
 	.workbar .tg[aria-pressed='true'] { color: var(--color-ink); }
 	.add { gap: 6px; }
 	.add[aria-expanded='true'] { color: var(--color-ink); }
+	/* Found in the story (Prep look 5): label, items that scroll inside the row (faded at the right edge), Add all. */
+	.found { position: relative; z-index: 19; display: flex; height: 28px; flex: none; align-items: center; gap: 6px; min-width: 0; padding: 0 10px 4px 14px; white-space: nowrap; }
+	.found-lab { flex: none; color: var(--color-ink-3); }
+	.found-items { display: flex; min-width: 0; flex: 1; gap: 2px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
+	.found-items::-webkit-scrollbar { display: none; }
+	.found-item { display: inline-flex; flex: none; align-items: center; height: 22px; border: 0; border-radius: 5px; background: none; padding: 0 8px; color: var(--color-ink-2); font: 12px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background-color 110ms ease-out, color 110ms ease-out; }
+	.found-item:hover:not(:disabled), .found-item[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); color: var(--color-ink); }
+	.found-item:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
+	.found-item:disabled { opacity: 0.5; cursor: default; }
+	.found-item .kc { margin-right: 6px; color: var(--color-amber); font: 10px var(--font-mono); }
+	.found-busy { flex: none; color: var(--color-ink-3); }
+	.found-all[aria-expanded='true'] { color: var(--color-ink); }
 	.notice { display: flex; flex: none; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 0 10px 6px 14px; color: var(--color-ink-2); font-size: 12px; white-space: nowrap; }
 	.notice .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.notice.bad .grow { color: #ff7a6b; }
@@ -775,7 +839,7 @@
 	.nothing { margin: 0; padding: 18px 6px; color: var(--color-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	/* What letting go will do, said in one line; the card under the pointer is tinted by its card. */
 	.drop-hint { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 6; width: fit-content; border-radius: 6px; background: var(--color-selected); padding: 5px 10px; color: var(--color-teal-ink); pointer-events: none; }
-	@media (max-width: 760px) { .workbar .ct, .add .lbl { display: none; } }
+	@media (max-width: 760px) { .workbar .ct, .add .lbl, .found-lab .long { display: none; } .found { padding-left: 10px; } }
 	/* The open reference's old page (until Prep look 4). */
 	.page { min-height: 0; flex: 1; overflow-y: auto; margin: 0 auto; width: 100%; max-width: 1280px; padding: 12px 20px 20px; display: grid; align-content: start; gap: 12px; }
 	.back { display: flex; align-items: center; gap: 10px; margin: 0; }
