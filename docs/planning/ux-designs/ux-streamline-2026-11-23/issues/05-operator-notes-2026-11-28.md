@@ -42,3 +42,11 @@ Said while looking at the merged Shots look 1–7 and Prep look 1–4. **Tickete
     wants a 16:9 picture, more room top to bottom, a thicker timeline and a thinner progress bar; the square,
     old-style pieces left on pages (the first pop-up a page opens, and others) come into the look.
 11. **Agent in the bar is plain text.** No box at rest, a box on hover, a click drops it down. Sent to Look fix 1 (#62).
+12. **Cut's player, more:** the buttons are the old style and the transport buttons should be bigger; the bottom
+    section fatter, raised for more room top to bottom. Added to Look fix 7 (#73).
+13. **Story** still "very blue and like our old look"; its styling and how it clicks through need a pass. Blue goes in
+    Look fix 3 (#64); the rest is Story's own visual pass, next in the screen order.
+14. **Prep** still blue (Look fix 3, #64); its cards are "hardcore gray" and want some gradient, and it should blend
+    properly ("there's some funky stuff going on with that one"). For the Prep check (#61), or a ticket of its own.
+15. **Margin at the bar's sides** (seen on port 5174): that server ran Look fix 5's copy, from before Look fix 1. On
+    `ux-streamline` the bar runs edge to edge.
