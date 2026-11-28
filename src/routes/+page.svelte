@@ -176,6 +176,13 @@
 	}
 	let canvasOpen = $state(true);
 	let productionTab = $state<ProductionTab>('story');
+	/** The scene list folded to codes ([, or while a shot is grown on Shots); `outlineFoldedBefore` is what a grown shot gives back. */
+	let outlineFolded = $state(false);
+	let outlineFoldedBefore = false;
+	function shotGrown(grown: boolean) {
+		if (grown) { outlineFoldedBefore = outlineFolded; outlineFolded = true; }
+		else outlineFolded = outlineFoldedBefore;
+	}
 
 	// Seed editing (update_seed command; user-authored fields only).
 	let editTitle = $state('');
@@ -1544,7 +1551,7 @@
 				{#if currentStage === 'cut' && !doorShown}
 					<CutOutline project={activeProject} tab={currentTab} onOpenAssembly={(viewId) => { showGroup(viewId); openWorkspace('canvas'); }} />
 				{:else}
-				<Outline project={doorShown ? null : activeProject} fresh={doorShown} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onOpenGroup={(groupId) => showGroup(groupId)} onMoveShots={(groupId, cardIds) => moveSelectedTo(groupId, cardIds)} onAddFiles={(groupId, files) => importFiles(files, { groupId, unbenched: true })} level={currentTab === 'story' ? ui.storyLevel : null} onOpenLevel={(level) => { ui.storyLevel = level; openWorkspace('story'); }} />
+				<Outline project={doorShown ? null : activeProject} fresh={doorShown} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onOpenGroup={(groupId) => showGroup(groupId)} onMoveShots={(groupId, cardIds) => moveSelectedTo(groupId, cardIds)} onAddFiles={(groupId, files) => importFiles(files, { groupId, unbenched: true })} level={currentTab === 'story' ? ui.storyLevel : null} onOpenLevel={(level) => { ui.storyLevel = level; openWorkspace('story'); }} bind:folded={outlineFolded} />
 				{/if}
 			</aside>
 		{/if}
@@ -1774,7 +1781,7 @@
 					{#if animateCardId && activeProject}<AnimatePanel project={activeProject} cardId={animateCardId} onUpdated={(project) => adoptProject(withPendingPicks(project), layout)} onclose={() => (animateCardId = null)} onsent={notify} />{/if}
 				</div>
 			{:else if activeProject}
-				<ProductionWorkspace project={activeProject} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onUpdated={(project) => adoptProject(project, layout)} onAddFiles={(files, place) => importFiles(files, place?.cardId ? { cardId: place.cardId } : { groupId: place?.groupId, unbenched: true })} onImportRenders={(jobIds) => importRenders(jobIds, undefined, true)} onOpenBoard={(groupId) => { if (groupId) showGroup(groupId); openWorkspace('canvas'); }} bind:tab={productionTab} {detailsHost} onOpenAgent={() => (ui.chatOpen = true)} onOpenDetails={() => { /* Below 1024px there is no room for the details column. */ if (window.matchMedia('(min-width: 1024px)').matches) detailsOpen = true; }} />
+				<ProductionWorkspace project={activeProject} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onUpdated={(project) => adoptProject(project, layout)} onAddFiles={(files, place) => importFiles(files, place?.cardId ? { cardId: place.cardId } : { groupId: place?.groupId, unbenched: true })} onImportRenders={(jobIds) => importRenders(jobIds, undefined, true)} onOpenBoard={(groupId) => { if (groupId) showGroup(groupId); openWorkspace('canvas'); }} bind:tab={productionTab} {detailsHost} onOpenAgent={() => (ui.chatOpen = true)} onGrown={shotGrown} onOpenDetails={() => { /* Below 1024px there is no room for the details column. */ if (window.matchMedia('(min-width: 1024px)').matches) detailsOpen = true; }} />
 			{:else}
 				<div class="canvas-empty flex h-full items-center justify-center p-6">
 					<div class="w-full max-w-[340px] rounded-md border border-dashed border-border-default bg-surface-raised/80 p-5 text-center backdrop-blur-sm">

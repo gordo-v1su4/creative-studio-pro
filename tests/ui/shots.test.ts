@@ -107,7 +107,7 @@ test('the grid, the outline and the selection strip all ask the one resolver wha
 
 test('G makes a group with no dialog, in the grid and on the canvas', () => {
 	expect(workspace).toContain('const name = nextGroupName(project.production);');
-	expect(workspace).toContain("if (group) { event.preventDefault(); void groupGathered(); return; }");
+	expect(workspace).toContain("if (key === 'g') { event.preventDefault(); void groupGathered(); return; }");
 	// The window's keydown runs canvasKey first (hold V for the Agent, Shots look 3, and the rail's keys, Shots look 4, share it).
 	expect(page).toContain('<svelte:window onkeydown={(event) => { canvasKey(event); onAgentKeydown(event); onRailKeydown(event); }}');
 	const boxed = page.slice(page.indexOf('function groupBoxed()'), page.indexOf('function canvasKey'));
@@ -158,4 +158,25 @@ test('a pick that does not reach Review Room is reported, kept and sent again', 
 	expect(state).toContain("JSON.stringify({ action: 'current', take_id: change.take_id })");
 	expect(workspace).toContain('roomState.keepPick(result);');
 	expect(page).toContain('roomState.keepPick(result);');
+});
+
+test('double-click or Enter grows a shot in place; Esc shrinks it, arrows move it, M mutes (Shots look 7)', () => {
+	const shotPlayer = readFileSync('src/lib/ui/shots/ShotPlayer.svelte', 'utf8');
+	// A single click only selects; a double-click grows (or shrinks) the card.
+	expect(card).toContain('onclick={(event) => onselect(event.shiftKey)}');
+	expect(card).toContain('ondblclick={(event) => { if (event.shiftKey) return; if (ongrow) ongrow(); else onopen(); }}');
+	expect(card).toContain('<ShotPlayer take={pick}');
+	// The other cards slide aside over 260ms instead of jumping.
+	expect(workspace).toContain("{ duration: 260, easing: 'cubic-bezier(.2, .7, .2, 1)' }");
+	expect(workspace).toContain("if (key === 'Escape') { event.preventDefault(); toggleGrown(grownId); return; }");
+	expect(workspace).toContain("stepGrown(key === 'ArrowDown' ? 1 : -1)");
+	expect(workspace).toContain("if (key === 'm') { event.preventDefault(); muted = !muted; return; }");
+	// A scene's cards are one dense grid, so neighbours fill in around the grown card without crossing a heading.
+	expect(workspace).toMatch(/\.run \{[^}]*grid-auto-flow: dense;/);
+	// The picture keeps 16:9 and fits the grid's height, leaving room under the lanes for the scrub preview.
+	expect(shotPlayer).toContain('aspect-ratio: 16 / 9');
+	expect(shotPlayer).toContain('<ScrubLanes {take} {time} {length} {aspect} peek="below" onseek={seek} />');
+	expect(workspace).toContain('Math.max(0, PREVIEW - around.below)');
+	// A visible mute control sits with the play controls.
+	expect(shotPlayer).toContain("onclick={() => (muted = !muted)}");
 });
