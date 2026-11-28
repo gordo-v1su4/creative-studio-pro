@@ -84,3 +84,14 @@ export interface ListedReference { key: string; kind: PrepKind; code: string; na
 export function listedReferences(items: CardInput[]): ListedReference[] {
 	return items.map((item) => ({ key: item.entry.key, kind: item.entry.kind, code: listCode(item.entry.name), name: item.entry.name, needs: !item.state.result && !item.current }));
 }
+
+export interface OpenTile { id: string; url: string; label: string; current: boolean; removed: boolean; saved: boolean }
+/**
+ * Prep look 4 (GitHub #59 / V1S-537): the version strip of an open reference, oldest first and numbered as
+ * `versionLine` numbers them (set-aside ones keep their number). A sheet with no saved versions here shows as one
+ * "Existing sheet" tile, in use, with nothing to use or set aside.
+ */
+export function openVersions(versions: Array<CardVersion & { id: string; url: string; removed?: boolean }>, url: string | null): OpenTile[] {
+	if (!versions.length) return url ? [{ id: 'existing', url, label: 'Existing sheet', current: true, removed: false, saved: false }] : [];
+	return versions.toSorted((a, b) => a.made_at.localeCompare(b.made_at)).map((version, at) => ({ id: version.id, url: version.url, label: `v${String(at + 1).padStart(3, '0')}`, current: version.current, removed: !!version.removed, saved: true }));
+}

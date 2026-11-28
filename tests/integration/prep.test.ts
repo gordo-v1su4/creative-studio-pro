@@ -56,6 +56,25 @@ async function setup() {
 	return { deps, projectId: created.data.project_id, asks, submitted, estimated, setStatus: (next: GenerationStatus) => { status = next; } };
 }
 
+test('Prep look 4: a version added from the open reference waits beside the others until "Use this"', async () => {
+	const { deps } = await setup();
+	const created = await deps.gateway.createProject({ command: 'create_project', title: 'Local trailer', brief: '', creative_focus: 'full room', created_by: 'test' });
+	if (!created.ok) throw new Error(created.error.message);
+	const project = created.data;
+	await addPrepEntry(deps, project.project_id, 'location', 'Campus gym');
+	const first = await attachOutside(deps, project, 'location:Campus gym', { file_name: 'Gym - master.webp', bytes: new Uint8Array([1, 2, 3]) });
+	if (!first.ok) throw new Error(first.message);
+	const inUse = first.prep.entries['location:Campus gym'].result!.file;
+	const kept = await attachOutside(deps, project, 'location:Campus gym', { file_name: 'Gym - night.jpg', bytes: new Uint8Array([4, 5, 6]), use: false });
+	if (!kept.ok) throw new Error(kept.message);
+	expect(kept.prep.entries['location:Campus gym'].result!.file).toBe(inUse);
+	const view = await prepView(deps, project);
+	if (!view.ok) throw new Error(view.message);
+	const gym = view.items.find(item => item.entry.key === 'location:Campus gym')!;
+	expect(gym.versions).toHaveLength(2);
+	expect(gym.versions.find(version => version.name === 'Gym - night.jpg')!.current).toBeFalse();
+});
+
 test('local location attachments retain every named image without the series stamping gate', async () => {
 	const { deps } = await setup();
 	const created = await deps.gateway.createProject({ command: 'create_project', title: 'Local trailer', brief: '', creative_focus: 'full room', created_by: 'test' });

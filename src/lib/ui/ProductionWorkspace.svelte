@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { boxesOf, bringIntoView, slideFrom } from './grow-in-place';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { loadClipMetadata, proxyUrl } from '$lib/media/gpu/clipBanks';
 	import ClipHoverPlayer from '$lib/ui/ClipHoverPlayer.svelte';
@@ -566,29 +567,17 @@
 	}
 	/** Changes the grid and slides every card from where it was to where it lands. */
 	async function moveCards(change: () => void) {
-		const before = new Map(cardsOnGrid().map((card) => [card.dataset.shot!, card.getBoundingClientRect()]));
-		for (const card of cardsOnGrid()) for (const motion of card.getAnimations()) if (motion.id === 'grow') motion.cancel();
+		const keyOf = (card: HTMLElement) => card.dataset.shot;
+		const before = boxesOf(cardsOnGrid(), keyOf);
 		sizing = true;
 		change();
 		await settleGrown();
-		for (const card of cardsOnGrid()) {
-			const was = before.get(card.dataset.shot!);
-			if (!was) continue;
-			const now = card.getBoundingClientRect();
-			const dx = was.left - now.left, dy = was.top - now.top, sx = was.width / now.width, sy = was.height / now.height;
-			if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) continue;
-			const motion = card.animate([{ transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .7, .2, 1)' });
-			motion.id = 'grow';
-		}
+		slideFrom(before, cardsOnGrid(), keyOf);
 		requestAnimationFrame(() => (sizing = false));
 		const grownCard = gridBox?.querySelector<HTMLElement>('.shot.grown');
 		if (grownCard && gridBox) {
 			if (!grownCard.contains(document.activeElement)) grownCard.focus({ preventScroll: true });
-			// Scrolled by its laid-out place (the grid is its offset parent), not its box, which is still mid-slide.
-			const top = grownCard.offsetTop - (scope === 'all' ? 44 : 8);
-			const bottom = grownCard.offsetTop + grownCard.offsetHeight + Math.max(8, PREVIEW - around.below) - gridBox.clientHeight;
-			const to = top < gridBox.scrollTop ? top : bottom > gridBox.scrollTop ? Math.min(top, bottom) : null;
-			if (to !== null) gridBox.scrollTo({ top: Math.max(0, to), behavior: 'smooth' });
+			bringIntoView(gridBox, grownCard, scope === 'all' ? 44 : 8, Math.max(8, PREVIEW - around.below));
 		}
 	}
 	/** Grows a shot in place, or shrinks it when it is the one grown. */
