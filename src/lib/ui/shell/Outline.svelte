@@ -27,6 +27,7 @@
 	import { sceneRoomLink } from '$lib/domain/review-room-links';
 	import { shortName, shotCode } from '$lib/domain/shot-card';
 	import { sceneClick } from './scene-click';
+	import { magnifyOn, magnifyScale } from './magnify';
 	import { levelCounts, levelLabel, levelOpen, levelStates, levelSummary, nextLevel, placedGroups, sceneLabel, STORY_LEVELS, type StoryLevel } from '$lib/domain/story-levels';
 
 	let { project, openGroupId, onOpenGroup, onMoveShots, onAddFiles, level = null, onOpenLevel, fresh = false, selectedShotId, onSelectShot, folded = $bindable(false), references = null }: {
@@ -80,6 +81,26 @@
 	let folding = $state(false);
 	function toggleFold() { folded = !folded; folding = true; }
 	$effect(() => { if (!folding) return; const timer = setTimeout(() => (folding = false), 260); return () => clearTimeout(timer); });
+
+	// Look fix 5 (GitHub #66 / V1S-543), a try-out behind `?magnify=1`: folded, the code under the pointer grows, its
+	// two neighbours less. Only a scale on the code itself, so no row and no grid column moves. Off under reduced motion.
+	const magnify = $derived(magnifyOn(page.url));
+	let lensed: HTMLElement[] = [];
+	function unlens() { for (const row of lensed) row.style.removeProperty('--lens'); lensed = []; }
+	function lens(event: PointerEvent) {
+		if (!magnify || !folded || event.pointerType === 'touch' || matchMedia('(prefers-reduced-motion: reduce)').matches) return unlens();
+		const row = (event.target as Element | null)?.closest<HTMLElement>('[data-step]');
+		if (!row || !nav) return unlens();
+		// Neighbours are in the same list: a scene never lifts the story plan's last level across the heading.
+		const level = row.classList.contains('level');
+		const rows = [...nav.querySelectorAll<HTMLElement>('[data-step]')].filter((one) => one.classList.contains('level') === level);
+		const at = rows.indexOf(row);
+		const next = rows.slice(Math.max(0, at - 1), at + 2);
+		for (const old of lensed) if (!next.includes(old)) old.style.removeProperty('--lens');
+		for (const one of next) one.style.setProperty('--lens', String(magnifyScale(rows.indexOf(one) - at)));
+		lensed = next;
+	}
+	$effect(() => { if (!folded || !magnify) unlens(); });
 
 	const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 	function key(event: KeyboardEvent) {
@@ -205,7 +226,7 @@
 
 <svelte:window onkeydown={key} />
 
-<nav class={['tree', folded && 'folded']} data-folding={folding ? '' : undefined} data-story={level ? '' : undefined} aria-label={references ? 'References' : 'Outline'} bind:this={nav}>
+<nav class={['tree', folded && 'folded']} data-folding={folding ? '' : undefined} data-story={level ? '' : undefined} data-magnify={magnify ? '' : undefined} aria-label={references ? 'References' : 'Outline'} bind:this={nav} onpointermove={lens} onpointerleave={unlens}>
 	{#if references}
 		<p class="cp head"><span class="lab">References</span>{@render foldButton()}</p>
 		{#each PREP_KINDS as one (one.kind)}
@@ -316,6 +337,11 @@
 	.tree.folded .shot { height: 20px; }
 	.tree.folded .shot .num { font-size: 10px; }
 	.tree.folded .none { padding: 4px 0; text-align: center; }
+
+	/* Look fix 5, behind ?magnify=1: the hovered code and its neighbours scale (set as --lens on the row); the rows keep
+	   their size, so nothing beside them moves. It eases back when the pointer leaves. */
+	.tree.folded[data-magnify] :is(.group .code, .level .num, .shot .num) { transform: scale(var(--lens, 1)); transform-origin: center; transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+	@media (prefers-reduced-motion: reduce) { .tree.folded[data-magnify] :is(.group .code, .level .num, .shot .num) { transform: none; transition: none; } }
 
 	/* The page's grid column follows the fold: 58px of codes. It already animates its columns; the fold runs at ~200ms. */
 	:global(.work-area:has(.wa-outline .tree.folded)) { --outline-width: 58px !important; }
