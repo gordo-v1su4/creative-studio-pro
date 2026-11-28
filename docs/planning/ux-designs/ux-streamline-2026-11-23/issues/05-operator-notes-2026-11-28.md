@@ -35,3 +35,9 @@ Said while looking at the merged Shots look 1–7 and Prep look 1–4. **Tickete
 8. **Audition the top glow again.** It pulls the ground towards brown and is brightest in the centre, right where the
    Agent bar and its drop sit. Try a neutral hue, a dimmer or off-centre glow, or none at the centre. Sent to Look fix 1
    (#62) as switchable variants beside the joins.
+9. **Every dropdown looks like the Agent's.** The Agent drop is right; Cut's stage menu, Shots' stage menu and Add shot
+   are wrong. With the look settled, all of them (and the project menu) take the Agent drop's shape, tone and join.
+   Sent to Look fix 1 (#62).
+10. **Follow-ups from Look fix 1's thread, not ticketed yet:** the Shots canvas needs its own look pass; Cut's player
+    wants a 16:9 picture, more room top to bottom, a thicker timeline and a thinner progress bar; the square,
+    old-style pieces left on pages (the first pop-up a page opens, and others) come into the look.
