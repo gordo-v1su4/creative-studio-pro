@@ -184,9 +184,10 @@ body {
    d, dark bar (operator's idea, 2026-11-28): the bar a dark band with a clean edge, the glow starting under it; a
       menu leaves the bar opaque and fades clear towards its bottom, 14px curves. The one variant whose glow does not
       reach the top edge.
-   e, dark bar, menus lift (operator, 2026-11-28: "the shots one has to do it the same as" the Agent's drop): as d,
-      but a menu goes from the bar's dark to a lighter graphite at its bottom, the way the Agent's drop rises to its
-      composer, so its shape reads even where the ground is as dark as the bar. */
+   e, dark bar, menus darken (operator, 2026-11-28: "reverse the gradient. So it goes from the color, so it blends
+      in, and then to the black, kind of see-through"): as d, but a menu leaves the bar in the bar's own tone and goes
+      to a see-through black at its bottom; a menu from a bar inside the work (Add shot, Prep's) starts see-through
+      instead, so it blends into its row, then goes to black. */
 :root[data-join] {
 	--bar-tone: transparent;
 	--color-side: transparent;
@@ -218,10 +219,17 @@ body {
 }
 :root[data-join='e'] {
 	--bar-tone: oklch(.115 .003 70 / .97);
-	--joined-tone: oklch(.115 .003 70 / .97);
-	--joined-tone-mid: oklch(.16 .004 70 / .9);
-	--joined-tone-end: oklch(.25 .006 70 / .82);
+	/* A menu from a bar inside the work (Add shot, Prep's): starts see-through, so it blends into its row, then black. */
+	--joined-tone: oklch(.115 .003 70 / .3);
+	--joined-tone-mid: oklch(.08 .002 70 / .62);
+	--joined-tone-end: oklch(0 0 0 / .72);
 	--joined-flare: 14px;
+}
+/* A menu from the top bar starts in the bar's own tone. */
+:root[data-join='e'] .topbar {
+	--joined-tone: oklch(.115 .003 70 / .97);
+	--joined-tone-mid: oklch(.08 .002 70 / .86);
+	--joined-tone-end: oklch(0 0 0 / .55);
 }
 
 /* Look fix 1, the glow auditioned with ?glow=n|d|l|f (operator, 2026-11-28: today's glow "is definitely bringing
