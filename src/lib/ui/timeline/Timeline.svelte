@@ -340,8 +340,10 @@
 	.zoom { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 	.code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
 	.frame { display: flex; min-width: 0; gap: 8px; }
-	.lbs { display: flex; width: 24px; flex: none; flex-direction: column; gap: 3px; color: var(--color-ink-3); }
-	.lbs span { display: flex; align-items: center; }
+	/* The track names read up the side, so the column takes 12px, not 24 (operator, Look fix 8). */
+	.lbs { display: flex; width: 12px; flex: none; flex-direction: column; gap: 3px; color: var(--color-ink-3); }
+	.frame:has(.lbs) { gap: 4px; }
+	.lbs span { display: flex; align-items: center; justify-content: center; overflow: hidden; letter-spacing: 0.06em; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
 	.l-pic { height: 40px; }
 	.l-trk { height: 8px; }
 	.l-wav { height: 22px; }
