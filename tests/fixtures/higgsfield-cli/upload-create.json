@@ -1,0 +1,6 @@
+{
+	"_source": "binary strings + src/lib/server/higgsfield.ts; not yet seen live",
+	"_command": "upload create <file>",
+	"_notes": "Writes to Higgsfield storage. The app reads a uuid id only. The binary's upload responses carry an id and a status whose values are unknown, so status is left out until a live reply replaces this file.",
+	"reply": { "id": "00000000-0000-4000-8000-000000000401" }
+}

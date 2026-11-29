@@ -1,0 +1,51 @@
+{
+	"_source": "live, 2026-11-29",
+	"_command": "generate list --video --size <n>",
+	"_open": [
+		"[].params"
+	],
+	"reply": [
+		{
+			"created_at": "2026-11-28T22:02:16.925577Z",
+			"display_name": "Seedance 2.5",
+			"id": "00000000-0000-4000-8000-000000000006",
+			"job_type": "seedance_2_5",
+			"min_result_url": null,
+			"params": {
+				"aspect_ratio": "16:9",
+				"bitrate_mode": "high",
+				"draft": false,
+				"draft_job_id": null,
+				"duration": 30,
+				"extension_mode": null,
+				"generate_audio": true,
+				"genre": "auto",
+				"height": 480,
+				"medias": [
+					{
+						"data": {
+							"id": "00000000-0000-4000-8000-000000000007",
+							"type": "image_job",
+							"url": "https://example.invalid/scrubbed.png"
+						},
+						"role": "start_image"
+					}
+				],
+				"model": "default",
+				"multi_prompt": [],
+				"multi_shot_mode": "custom",
+				"multi_shots": false,
+				"prompt": "A scrubbed prompt.",
+				"prompt_language": "en",
+				"reference_elements": [],
+				"resolution": "480p",
+				"seed": 922686096,
+				"speedramp": "auto",
+				"width": 854
+			},
+			"result_url": "https://example.invalid/scrubbed.mp4",
+			"status": "completed",
+			"thumbnail_url": "https://example.invalid/scrubbed.webp"
+		}
+	]
+}

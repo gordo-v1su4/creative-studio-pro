@@ -1,0 +1,18 @@
+{
+	"_source": "binary strings + 9b1fc3d; not yet seen live",
+	"_command": "project folders create <project-id> --name <name> [--parent <folder-id>]",
+	"_notes": "CLI 1.2.2 decodes this reply as api.ProjectFolderActionResults: struct { AllSucceeded bool all_succeeded; ProjectRootId uuid project_root_id; Results []api.ProjectFolderActionResult results }. The result's fields come from the binary's tags (operation, status, folder_id,omitempty, error,omitempty) and are what 9b1fc3d reads. The operation and status values are guesses until a live reply replaces this file.",
+	"_optional": ["results[].folder_id", "results[].error"],
+	"reply": {
+		"all_succeeded": true,
+		"project_root_id": "00000000-0000-4000-8000-000000000005",
+		"results": [
+			{
+				"operation": "create",
+				"status": "succeeded",
+				"folder_id": "00000000-0000-4000-8000-000000000101",
+				"error": null
+			}
+		]
+	}
+}

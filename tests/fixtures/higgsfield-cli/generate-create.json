@@ -1,0 +1,6 @@
+{
+	"_source": "binary strings + src/lib/server/higgsfield.ts; not yet seen live",
+	"_command": "generate create <job-type> --prompt @<file> ...",
+	"_notes": "Spends credits: never run to capture. jobIdOf reads an object with id, a list, or { jobs: [...] }; a list of job ids is the shape noted in the code for image jobs (2026-10-25).",
+	"reply": ["00000000-0000-4000-8000-000000000301"]
+}

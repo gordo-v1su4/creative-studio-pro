@@ -1,0 +1,23 @@
+{
+	"_source": "live, 2026-11-29",
+	"_command": "project folders list <project-id> --limit 50 [--parent <folder-id>]",
+	"reply": {
+		"cursor": null,
+		"has_more": false,
+		"items": [
+			{
+				"folder_id": null,
+				"id": "00000000-0000-4000-8000-000000000004",
+				"item_id": null,
+				"media_type": null,
+				"name": "Name 3",
+				"parent_id": "00000000-0000-4000-8000-000000000005",
+				"root_folder_id": "00000000-0000-4000-8000-000000000005",
+				"status": null,
+				"type": null,
+				"workspace_id": "00000000-0000-4000-8000-000000000002"
+			}
+		],
+		"project_root_id": "00000000-0000-4000-8000-000000000005"
+	}
+}

@@ -1,0 +1,9 @@
+{
+	"_source": "live, 2026-11-29",
+	"_command": "account status",
+	"reply": {
+		"credits": 0,
+		"email": "operator@example.invalid",
+		"subscription_plan_type": "secret"
+	}
+}

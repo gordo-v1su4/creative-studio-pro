@@ -1,21 +1,17 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createHiggsfieldProjects, higgsfieldCliProblem, CLI_MISSING, matchProject } from '../../src/lib/server/higgsfield-projects';
-import type { CliRunner } from '../../src/lib/server/higgsfield';
+import { fakeHiggsfieldCli, projectListReply } from '../helpers/higgsfield-cli-fake';
 
 /** A fake CLI holding the account's projects, two to a page; it records every call. */
-function fakeCli(names: string[]): CliRunner & { calls: string[][] } {
-	const calls: string[][] = [];
-	const run = (async (args: string[]) => {
-		calls.push(args);
-		if (args[0] !== 'project' || args[1] !== 'list') throw new Error(`unexpected call: ${args.join(' ')}`);
-		const at = args.includes('--cursor') ? Number(args[args.indexOf('--cursor') + 1]) : 0;
-		const items = names.slice(at, at + 2).map((name, i) => ({ id: `p${at + i}`, name, capabilities: {}, workspace_id: 'w' }));
-		const more = at + 2 < names.length;
-		return { items, has_more: more, cursor: more ? String(at + 2) : null, workspace_id: 'w' };
-	}) as CliRunner & { calls: string[][] };
-	run.calls = calls;
-	return run;
+function fakeCli(names: string[]) {
+	return fakeHiggsfieldCli({
+		'project list': (args) => {
+			const at = args.includes('--cursor') ? Number(args[args.indexOf('--cursor') + 1]) : 0;
+			const more = at + 2 < names.length;
+			return projectListReply(names.slice(at, at + 2).map((name, i) => ({ id: `p${at + i}`, name })), { has_more: more, cursor: more ? String(at + 2) : null });
+		}
+	});
 }
 
 test('the client reads every page of projects and only ever runs `project list`', async () => {
