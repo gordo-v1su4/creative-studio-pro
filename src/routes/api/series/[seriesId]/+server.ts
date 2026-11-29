@@ -9,6 +9,7 @@ import { connectSeries, importEpisode, treeEpisodes } from '$lib/server/series';
 import { syncSeriesToNotion, trashQueuedPages } from '$lib/server/notion-sync';
 import { createReviewRoomClient, ReviewRoomError, syncSeriesTree } from '$lib/server/review-room';
 import { seriesTree } from '$lib/domain/series-tree';
+import { fileShowTakes, previewFiling } from '$lib/server/higgsfield-filing';
 import { CLI_MISSING, createHiggsfieldProjects, higgsfieldCliProblem, linkHiggsfieldProject, lookUpHiggsfieldProject } from '$lib/server/higgsfield-projects';
 import { notionFailure } from '../notion-errors';
 
@@ -48,7 +49,11 @@ const bodySchema = z.discriminatedUnion('action', [
 	// ADR 0013 (GitHub #68): list the operator's Higgsfield projects and suggest the show's (reads only)…
 	z.object({ action: z.literal('higgsfield_projects') }),
 	// …and link the one the operator chose. Nothing is filed here; that waits for the operator's word.
-	z.object({ action: z.literal('higgsfield_link'), project_id: z.string().min(1).max(64) })
+	z.object({ action: z.literal('higgsfield_link'), project_id: z.string().min(1).max(64) }),
+	// #69: what "File now" would do (count and folders; reads the app's files only)…
+	z.object({ action: z.literal('higgsfield_file_preview') }),
+	// …and the run itself, only after the operator's yes to that count: a count that changed meanwhile is refused.
+	z.object({ action: z.literal('higgsfield_file'), expected_not_filed: z.number().int().nonnegative() })
 ]);
 
 export const POST: RequestHandler = async ({ params, request }) => {
@@ -85,11 +90,23 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			return json({ ok: false, error: { code: 'REVIEW_ROOM', message: cause instanceof Error ? cause.message : 'Review Room sync failed' } }, { status: status >= 400 && status < 600 ? status : 502 });
 		}
 	}
-	if (body.data.action === 'higgsfield_projects' || body.data.action === 'higgsfield_link') {
+	const projectsOnDisk = { readProject: (projectId: string) => getProjectStore().readProject(projectId), listProjectIds: async () => (await getProjectStore().listProjects()).map((summary) => summary.project_id) };
+	if (body.data.action === 'higgsfield_file_preview') {
+		if (!record.higgsfield) return fail(400, 'Link the show to its Higgsfield project first');
+		return json({ ok: true, data: record, preview: await previewFiling(record, projectsOnDisk) });
+	}
+	if (body.data.action === 'higgsfield_projects' || body.data.action === 'higgsfield_link' || body.data.action === 'higgsfield_file') {
 		const run = getHiggsfieldRunner();
 		if (!run) return json({ ok: false, error: { code: 'NOT_CONFIGURED', message: CLI_MISSING } }, { status: 503 });
-		const deps = { projects: createHiggsfieldProjects(run), store, readProject: (projectId: string) => getProjectStore().readProject(projectId) };
+		const deps = { projects: createHiggsfieldProjects(run), store, ...projectsOnDisk };
 		try {
+			if (body.data.action === 'higgsfield_file') {
+				if (!record.higgsfield) return fail(400, 'Link the show to its Higgsfield project first');
+				const now = await previewFiling(record, projectsOnDisk);
+				if (now.not_filed !== body.data.expected_not_filed) return json({ ok: false, error: { code: 'VERSION_CONFLICT', message: `The count changed (now ${now.not_filed} not filed); look again before filing` } }, { status: 409 });
+				const outcome = await fileShowTakes(deps, id);
+				return outcome.ok ? json({ ok: true, data: outcome.record, filed: outcome.filed, folders_made: outcome.folders_made, failed: outcome.failed, not_filed: outcome.not_filed }) : fail(400, outcome.message);
+			}
 			if (body.data.action === 'higgsfield_projects') return json({ ok: true, data: record, higgsfield: await lookUpHiggsfieldProject(deps, record) });
 			const linked = await linkHiggsfieldProject(deps, id, body.data.project_id);
 			return linked.ok ? json({ ok: true, data: linked.record, not_filed: linked.not_filed }) : fail(400, linked.message);

@@ -1,17 +1,27 @@
 import type { Project } from '$lib/domain/schemas';
 import type { CliRunner } from './higgsfield';
 import type { SeriesRecord, SeriesStore } from './series';
+import { showTakes } from './higgsfield-filing';
 
 /**
  * Linking a show to its Higgsfield project (ADR 0013, GitHub #68 / V1S-546). The operator makes the project in
- * the web app; this app only lists the operator's projects through the CLI and remembers the one chosen. This
- * client has one call, `project list`: nothing here creates, renames, moves, deletes, publishes or shares.
+ * the web app; this app only lists the operator's projects through the CLI and remembers the one chosen. Filing
+ * (#69) adds three calls inside a linked project: list folders, make a folder, attach a job by its id. Those four
+ * are the whole client: nothing here creates a project, or renames, moves, deletes, publishes or shares anything.
  */
 export interface HiggsfieldProject { id: string; name: string }
+
+export interface HiggsfieldFolderItem { id: string; name: string; parent_id: string | null }
 
 export interface HiggsfieldProjects {
 	/** Every project on the operator's account, read page by page. */
 	list(): Promise<HiggsfieldProject[]>;
+	/** The folders directly inside a folder (null = the project root), read page by page. */
+	listFolders(projectId: string, parentId: string | null): Promise<HiggsfieldFolderItem[]>;
+	/** Make a folder inside a folder (null = the project root); returns its id. Free. */
+	createFolder(projectId: string, name: string, parentId: string | null): Promise<string>;
+	/** Attach a render by its job id to a folder. Copies nothing and is free. */
+	attachJob(projectId: string, jobId: string, folderId: string): Promise<void>;
 }
 
 const PAGE = 50;
@@ -32,6 +42,29 @@ export function createHiggsfieldProjects(run: CliRunner): HiggsfieldProjects {
 				if (!cursor) break;
 			}
 			return found;
+		},
+		async listFolders(projectId, parentId) {
+			const found: HiggsfieldFolderItem[] = [];
+			let cursor: string | null = null;
+			for (let page = 0; page < MAX_PAGES; page++) {
+				const raw = (await run(['project', 'folders', 'list', projectId, '--limit', String(PAGE), ...(parentId ? ['--parent', parentId] : []), ...(cursor ? ['--cursor', cursor] : [])])) as { items?: unknown; has_more?: unknown; cursor?: unknown } | null;
+				for (const item of Array.isArray(raw?.items) ? raw.items : []) {
+					const { id, name, parent_id } = (item ?? {}) as { id?: unknown; name?: unknown; parent_id?: unknown };
+					if (typeof id === 'string' && id) found.push({ id, name: typeof name === 'string' ? name : '', parent_id: typeof parent_id === 'string' ? parent_id : null });
+				}
+				cursor = raw?.has_more === true && typeof raw.cursor === 'string' && raw.cursor ? raw.cursor : null;
+				if (!cursor) break;
+			}
+			return found;
+		},
+		async createFolder(projectId, name, parentId) {
+			const raw = (await run(['project', 'folders', 'create', projectId, '--name', name, ...(parentId ? ['--parent', parentId] : [])])) as Record<string, unknown> | null;
+			const nested = [raw, raw?.folder, raw?.item, raw?.data].find((value) => value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string') as { id: string } | undefined;
+			if (!nested?.id) throw new Error(`Higgsfield made the folder ${name} but did not say its id`);
+			return nested.id;
+		},
+		async attachJob(projectId, jobId, folderId) {
+			await run(['project', 'assets', 'add', projectId, '--type', 'job', '--source', jobId, '--folder', folderId]);
 		}
 	};
 }
@@ -47,24 +80,17 @@ export function matchProject(projects: HiggsfieldProject[], showTitle: string): 
 	return same.length === 1 ? same[0] : null;
 }
 
-/** A take this app got from Higgsfield, which can be filed by its job id. Takes from fal.ai, SwarmUI or uploads are not. */
-export const isHiggsfieldTake = (asset: Project['production']['assets'][number]) => !!asset.job_id && asset.generation?.provider === 'higgsfield';
-
 /** How many of the show's Higgsfield takes are not filed: a job id not in the filed map. */
-export async function notFiledCount(record: SeriesRecord, readProject: (id: string) => Promise<Project | null>): Promise<number> {
+export async function notFiledCount(record: SeriesRecord, deps: Pick<HiggsfieldLinkDeps, 'readProject' | 'listProjectIds'>): Promise<number> {
 	const filed = record.higgsfield?.filed ?? {};
-	const jobs = new Set<string>();
-	for (const projectId of new Set(Object.values(record.episode_projects))) {
-		const project = await readProject(projectId);
-		for (const asset of project?.production.assets ?? []) if (isHiggsfieldTake(asset) && !filed[asset.job_id!]) jobs.add(asset.job_id!);
-	}
-	return jobs.size;
+	return (await showTakes(record, deps)).takes.filter((take) => !filed[take.job_id]).length;
 }
 
 export interface HiggsfieldLinkDeps {
 	projects: HiggsfieldProjects;
 	store: SeriesStore;
 	readProject: (id: string) => Promise<Project | null>;
+	listProjectIds: () => Promise<string[]>;
 }
 
 export interface HiggsfieldLookup {
@@ -87,7 +113,7 @@ export async function lookUpHiggsfieldProject(deps: HiggsfieldLinkDeps, record: 
 		projects,
 		suggested: matchProject(projects, record.title),
 		linked: linkedId ? projects.find((project) => project.id === linkedId) ?? null : null,
-		not_filed: await notFiledCount(record, deps.readProject)
+		not_filed: await notFiledCount(record, deps)
 	};
 }
 
@@ -105,7 +131,7 @@ export async function linkHiggsfieldProject(deps: HiggsfieldLinkDeps, seriesId: 
 		const same = current.higgsfield?.project_id === chosen.id ? current.higgsfield : null;
 		return { ...current, higgsfield: { project_id: chosen.id, project_name: chosen.name, folders: same?.folders ?? {}, filed: same?.filed ?? {}, linked_at: new Date().toISOString() } };
 	});
-	return { ok: true, record, not_filed: await notFiledCount(record, deps.readProject) };
+	return { ok: true, record, not_filed: await notFiledCount(record, deps) };
 }
 
 export const CLI_MISSING = 'The Higgsfield CLI is not installed on this machine. Install it, or set HIGGSFIELD_CLI in .env.local, then look again.';

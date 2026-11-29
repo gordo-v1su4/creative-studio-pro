@@ -21,8 +21,8 @@ const record: SeriesRecord = {
 const take = (job: string | null, provider?: string) => ({ asset_id: `a-${job}`, kind: 'video', ...(job ? { job_id: job } : {}), ...(provider ? { generation: { provider } } : {}) });
 /** Two episodes: three Higgsfield takes (one listed twice), a fal.ai take and a dropped file. */
 const projects: Record<string, Project> = {
-	tr110: { production: { assets: [take('j1', 'higgsfield'), take('j2', 'higgsfield'), take('f1', 'fal'), take(null)] } } as unknown as Project,
-	tr130: { production: { assets: [take('j3', 'higgsfield'), take('j1', 'higgsfield')] } } as unknown as Project
+	tr110: { project_id: 'tr110', series: { season: 1, episode_number: 1, scenes: [] }, production: { cards: [], assets: [take('j1', 'higgsfield'), take('j2', 'higgsfield'), take('f1', 'fal'), take(null)] } } as unknown as Project,
+	tr130: { project_id: 'tr130', series: { season: 1, episode_number: 2, scenes: [] }, production: { cards: [], assets: [take('j3', 'higgsfield'), take('j1', 'higgsfield')] } } as unknown as Project
 };
 
 function fakeCli(): CliRunner & { calls: string[][] } {
@@ -41,7 +41,7 @@ async function setup() {
 	const store = new SeriesStore(root);
 	await store.write(record);
 	const cli = fakeCli();
-	return { store, cli, deps: { projects: createHiggsfieldProjects(cli), store, readProject: async (id: string) => projects[id] ?? null } };
+	return { store, cli, deps: { projects: createHiggsfieldProjects(cli), store, readProject: async (id: string) => projects[id] ?? null, listProjectIds: async () => Object.keys(projects) } };
 }
 
 test('looking up suggests the show\'s project, lists the others and counts the takes not filed', async () => {
