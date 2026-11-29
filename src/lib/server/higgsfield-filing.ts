@@ -53,8 +53,8 @@ function sceneCodes(project: Project): Map<string, string> {
 }
 
 /** The show's projects: its imported episodes, and standalone trailers carrying its show code or series id. */
-async function showProjects(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds'>): Promise<Project[]> {
-	const ids = new Set(Object.values(record.episode_projects));
+export async function showProjects(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds'>): Promise<Project[]> {
+	const ids = new Set([...Object.values(record.episode_projects), ...(record.clip_bank_project_id ? [record.clip_bank_project_id] : [])]);
 	const found: Project[] = [];
 	for (const id of new Set([...ids, ...(await deps.listProjectIds())])) {
 		const project = await deps.readProject(id);
@@ -67,11 +67,28 @@ async function showProjects(record: SeriesRecord, deps: Pick<FilingDeps, 'readPr
 }
 
 /** Every Higgsfield take of the show, once per job id, with where it belongs; and the show's episodes for the folder plan. */
-export async function showTakes(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds' | 'readPrepJobs'>): Promise<{ takes: FilableTake[]; episodes: FolderEpisode[] }> {
+/**
+ * Every Higgsfield take of the show, once per job id, with where it belongs; and the show's episodes for the folder
+ * plan. The clip bank (#87) is read last and has no episode of its own: a bank take another project's shot uses is
+ * placed with that shot (it was seen there first), and the rest go to Clip bank.
+ */
+export async function showTakes(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds' | 'readPrepJobs'>): Promise<{ takes: FilableTake[]; episodes: FolderEpisode[]; clipBank: boolean }> {
 	const takes: FilableTake[] = [];
 	const episodes: FolderEpisode[] = [];
 	const seen = new Set<string>();
-	for (const project of await showProjects(record, deps)) {
+	const bankId = record.clip_bank_project_id ?? null;
+	const projects = (await showProjects(record, deps)).toSorted((a, b) => Number(a.project_id === bankId) - Number(b.project_id === bankId));
+	const clipBank = projects.some((project) => project.project_id === bankId);
+	for (const project of projects) {
+		if (project.project_id === bankId) {
+			const bankJobs = [...project.production.assets.map(higgsfieldJobOf), ...((await deps.readPrepJobs?.(project.project_id).catch(() => [])) ?? [])];
+			for (const job of bankJobs) {
+				if (!job || seen.has(job)) continue;
+				seen.add(job);
+				takes.push({ job_id: job, kind: 'bank', episode: '', scene: null, project_id: project.project_id, name: project.production.assets.find((asset) => higgsfieldJobOf(asset) === job)?.name ?? 'reference sheet' });
+			}
+			continue;
+		}
 		const code = projectCode(project);
 		if (!code) continue;
 		const scenes = sceneCodes(project);
@@ -90,7 +107,7 @@ export async function showTakes(record: SeriesRecord, deps: Pick<FilingDeps, 're
 			takes.push({ job_id: job, kind: 'reference', episode: code, scene: null, project_id: project.project_id, name: 'reference sheet' });
 		}
 	}
-	return { takes, episodes };
+	return { takes, episodes, clipBank };
 }
 
 export interface FilingPreview {
@@ -107,8 +124,8 @@ const pathOf = (plan: HiggsfieldFolder[], key: string) => folderChain(plan, key)
 export async function previewFiling(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds' | 'readPrepJobs'>): Promise<FilingPreview> {
 	const filed = record.higgsfield?.filed ?? {};
 	const known = record.higgsfield?.folders ?? {};
-	const { takes, episodes } = await showTakes(record, deps);
-	const plan = folderPlan(episodes);
+	const { takes, episodes, clipBank } = await showTakes(record, deps);
+	const plan = folderPlan(episodes, { clipBank });
 	const pending = takes.filter((take) => !filed[take.job_id]);
 	const counts = new Map<string, number>();
 	const needed = new Set<string>();
@@ -158,8 +175,8 @@ async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutco
 	const link = record.higgsfield;
 	if (!link) return { ok: false, message: 'No Higgsfield project linked' };
 	const projectId = link.project_id;
-	const { takes, episodes } = await showTakes(record, deps);
-	const plan = folderPlan(episodes);
+	const { takes, episodes, clipBank } = await showTakes(record, deps);
+	const plan = folderPlan(episodes, { clipBank });
 	const byKey = new Map(plan.map((folder) => [folder.key, folder]));
 	const folders: Record<string, string> = { ...link.folders };
 	const filed: Record<string, string> = {};

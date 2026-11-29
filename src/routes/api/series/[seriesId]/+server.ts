@@ -9,7 +9,7 @@ import { connectSeries, importEpisode, treeEpisodes } from '$lib/server/series';
 import { syncSeriesToNotion, trashQueuedPages } from '$lib/server/notion-sync';
 import { createReviewRoomClient, ReviewRoomError, syncSeriesTree } from '$lib/server/review-room';
 import { seriesTree } from '$lib/domain/series-tree';
-import { fileShowTakes, previewFiling } from '$lib/server/higgsfield-filing';
+import { fileShowTakes, previewFiling, showProjects } from '$lib/server/higgsfield-filing';
 import { CLI_MISSING, higgsfieldCliProblem, linkHiggsfieldProject, lookUpHiggsfieldProject } from '$lib/server/higgsfield-projects';
 import { notionFailure } from '../notion-errors';
 
@@ -53,7 +53,10 @@ const bodySchema = z.discriminatedUnion('action', [
 	// #69: what "File now" would do (count and folders; reads the app's files only)…
 	z.object({ action: z.literal('higgsfield_file_preview') }),
 	// …and the run itself, only after the operator's yes to that count: a count that changed meanwhile is refused.
-	z.object({ action: z.literal('higgsfield_file'), expected_not_filed: z.number().int().nonnegative() })
+	z.object({ action: z.literal('higgsfield_file'), expected_not_filed: z.number().int().nonnegative() }),
+	// #87: the show's projects that can be its clip bank, and setting it (null = none). Changes only the show's record.
+	z.object({ action: z.literal('clip_bank_options') }),
+	z.object({ action: z.literal('clip_bank'), project_id: z.string().min(1).max(64).nullable() })
 ]);
 
 export const POST: RequestHandler = async ({ params, request }) => {
@@ -89,6 +92,15 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			const status = cause instanceof ReviewRoomError ? cause.status : 502;
 			return json({ ok: false, error: { code: 'REVIEW_ROOM', message: cause instanceof Error ? cause.message : 'Review Room sync failed' } }, { status: status >= 400 && status < 600 ? status : 502 });
 		}
+	}
+	if (body.data.action === 'clip_bank_options' || body.data.action === 'clip_bank') {
+		const store_ = getProjectStore();
+		const projects = (await showProjects(record, { readProject: (projectId) => store_.readProject(projectId), listProjectIds: async () => (await store_.listProjects()).map((summary) => summary.project_id) }))
+			.map((project) => ({ project_id: project.project_id, title: project.title, code: project.review_room?.code ?? null }));
+		if (body.data.action === 'clip_bank_options') return json({ ok: true, data: record, projects });
+		const choice = body.data.project_id;
+		if (choice && !projects.some((project) => project.project_id === choice)) return fail(400, 'That project is not one of this show\'s projects');
+		return json({ ok: true, data: await store.update(id, (current) => ({ ...current, clip_bank_project_id: choice })), projects });
 	}
 	if (body.data.action === 'higgsfield_file_preview') {
 		if (!record.higgsfield) return fail(400, 'Link the show to its Higgsfield project first');

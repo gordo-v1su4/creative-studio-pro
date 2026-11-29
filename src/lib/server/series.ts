@@ -64,6 +64,11 @@ export const seriesRecordSchema = z.looseObject({
 		project_id: z.string().min(1).max(64), project_name: z.string().max(300).optional(),
 		folders: z.record(z.string(), z.string()), filed: z.record(z.string(), z.string()), linked_at: z.string()
 	}).optional(),
+	/**
+	 * #87 (ADR 0013): the show's clip bank, a project kept for shots that might be used (Blood Rush's TR100), not an
+	 * episode. Its takes are filed into one Clip bank folder on Higgsfield, not a folder of its own code. Absent = none.
+	 */
+	clip_bank_project_id: z.string().min(1).max(64).nullable().optional(),
 	/** The series' three-letter show code in shot codes (BLR); suggested at connect (V1S-274). */
 	show_code: z.string().regex(/^[A-Z]{3}$/).optional(),
 	/** When the show and scene codes were locked (on the first take sent to Review Room, or by hand); null = still editable. */

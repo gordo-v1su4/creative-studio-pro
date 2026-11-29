@@ -23,3 +23,11 @@ test('a sheet goes in References, a shot or grid in its scene, a montage or a ta
 	expect(placeTake({ kind: 'montage', episode: 'TR130', scene: 'PAR' })).toBe('ep:TR130');
 	expect(placeTake({ kind: 'shot', episode: 'EP101', scene: null })).toBe('ep:EP101');
 });
+
+test('with a clip bank, the plan has one Clip bank folder at the root, and a bank take goes there', () => {
+	const plan = folderPlan([{ code: 'TR130', scenes: ['RUN'] }], { clipBank: true });
+	expect(plan[0]).toEqual({ key: 'bank', name: 'Clip bank', parent: null });
+	expect(plan.some((folder) => folder.name === 'TR100')).toBe(false);
+	expect(placeTake({ kind: 'bank', episode: '', scene: null })).toBe('bank');
+	expect(folderPlan([{ code: 'TR130', scenes: [] }]).some((folder) => folder.key === 'bank')).toBe(false);
+});
