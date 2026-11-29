@@ -13,7 +13,7 @@
 </script>
 
 {#if !reconnecting}
-	<BaseEdge {path} {markerEnd} style={selected ? `${style ?? ''};stroke:var(--color-graphite-300);stroke-width:2` : style} interactionWidth={24} />
+	<BaseEdge {path} {markerEnd} {style} interactionWidth={24} />
 {/if}
 {#if selected && !reconnecting}
 	<EdgeLabel x={labelX} y={labelY} transparent selectEdgeOnClick={false}>
@@ -26,8 +26,9 @@
 {/if}
 
 <style>
-	:global(.spine-anchor) { border: 1px solid var(--color-graphite-400); border-radius: 50%; background: var(--color-graphite-600); cursor: grab; }
-	:global(.spine-anchor:hover) { background: var(--color-graphite-600); }
-	.unhook { pointer-events: all; border: 1px solid var(--color-graphite-600); border-radius: 2px; background: var(--color-nr-deep); padding: 0 7px; color: var(--color-ink-2); font: 600 9px/18px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
-	.unhook:hover { border-color: var(--color-gate-failed, #ff7b7b); color: var(--color-gate-failed, #ff7b7b); }
+	/* Look fix 6: the grab points are tone squares with round corners (no ring); Unhook is a chrome key on the bar tone. */
+	:global(.spine-anchor) { border: 0; border-radius: 4px; background: var(--color-graphite-400); cursor: grab; }
+	:global(.spine-anchor:hover) { background: var(--color-graphite-300); }
+	.unhook { pointer-events: all; height: 20px; border: 0; border-radius: 5px; background: var(--bar-tone); padding: 1px 8px 0 9px; color: var(--color-ink-2); font: 400 9.5px/1 var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+	.unhook:hover { color: #ff7a6b; }
 </style>

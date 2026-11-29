@@ -31,10 +31,10 @@
 
 <div
 	class={[
-		'w-[320px] max-w-full rounded-md border bg-surface-raised p-3.5 transition-[border-color,box-shadow] duration-150',
+		'w-[320px] max-w-full rounded-[10px] p-3.5 transition-[background-color] duration-150',
 		selected
-			? 'border-focus-ring shadow-[0_0_0_1px_color-mix(in_srgb,var(--color-focus-ring)_35%,transparent),0_0_18px_color-mix(in_srgb,var(--color-focus-ring)_14%,transparent)]'
-			: 'border-border-default shadow-[0_2px_10px_rgba(0,0,0,0.35)] hover:border-text-dim'
+			? 'bg-[var(--color-selected)]'
+			: 'bg-[oklch(.15_.0032_70/.85)] hover:bg-[oklch(.2_.0036_70/.7)]'
 	]}
 >
 	<div class="flex items-center gap-2">
@@ -49,11 +49,11 @@
 			{seed.stageId}
 		</span>
 	</div>
-	<h2 class="mt-3 text-[15px] font-semibold leading-snug">{seed.title || 'Untitled creative spurt'}</h2>
+	<h2 class="mt-3 text-[15px] font-normal leading-snug">{seed.title || 'Untitled creative spurt'}</h2>
 	<p class="mt-1 line-clamp-3 text-text-muted">
 		{seed.brief || 'Drop a rough idea. Exact model labels appear only after the selected Creative Room provider returns a catalog.'}
 	</p>
-	<div class="my-3 h-px bg-border-subtle"></div>
+	<div class="my-3"></div>
 	<div class="flex items-center gap-2">
 		<div class="meta-label">
 			Live roster · requested {catalog?.requested_count ?? 5}
