@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { framesElapsed, frameTimecode, step, timecode, viewerAction } from '../../src/lib/domain/viewer-keys';
+import { cutKey, framesElapsed, frameTimecode, step, timecode, viewerAction } from '../../src/lib/domain/viewer-keys';
 
 const key = (k: string, over: Record<string, unknown> = {}) => ({ key: k, metaKey: false, ctrlKey: false, altKey: false, ...over });
 
@@ -63,4 +63,12 @@ test('frames elapsed counts whole frames played', () => {
 	expect(framesElapsed(296 / 24, 24)).toBe(296);
 	expect(framesElapsed(1.999, 24)).toBe(47);
 	expect(framesElapsed(-1, 24)).toBe(0);
+});
+
+test('Cut’s player: Space plays and pauses, Delete and Backspace drop the picked entries', () => {
+	expect(cutKey({ key: ' ' })).toEqual({ type: 'toggle-play' });
+	expect(cutKey({ key: 'Delete' })).toEqual({ type: 'drop' });
+	expect(cutKey({ key: 'Backspace' })).toEqual({ type: 'drop' });
+	expect(cutKey({ key: 'Backspace', metaKey: true })).toBeNull();
+	expect(cutKey({ key: 'q' })).toBeNull();
 });

@@ -18,7 +18,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { isFlat, programElapsed } from '$lib/media/speed-curve';
-	import { edgeTargets, placeEdge, rulerTicks } from '$lib/domain/cut-edits';
+	import { edgeTargets, pickedRun, placeEdge, rulerTicks } from '$lib/domain/cut-edits';
 	import Filmstrip from './Filmstrip.svelte';
 	import SpeedLane from './SpeedLane.svelte';
 	import Waveform from './Waveform.svelte';
@@ -28,8 +28,10 @@
 	 * long as its kept span plays (speed ramps included). Hover a block's edge to trim it
 	 * (the trimmed-off media shows as a ghost while you drag; edges land on whole frames and
 	 * snap to the playhead and the other blocks' edges, Alt for no snapping), drag a block's
-	 * body to move it, click to jump there. The frame ruler on top scrubs, and so does
-	 * Alt-drag anywhere over the lanes. The selected clip's speed ramp sits in the lane below it.
+	 * body to move it (a picked run of side-by-side blocks moves as one). A click picks a block
+	 * (Shift for a run, Cmd/Ctrl to add or remove one); the player moves the playhead to its start.
+	 * The frame ruler on top scrubs, and so does Alt-drag anywhere over the lanes. The selected
+	 * clip's (the last clicked) speed ramp sits in the lane below it.
 	 * Zoom (buttons, or ⌘/Ctrl + wheel or a pinch around the pointer) widens the track
 	 * inside a scrolling view; while it plays, the view keeps the playhead on screen.
 	 */
@@ -45,6 +47,9 @@
 		ontrimend,
 		onmove,
 		onspeed,
+		onpick,
+		picked = [],
+		selected = null,
 		marks = {},
 		locked = false,
 		beats = [],
@@ -67,11 +72,18 @@
 		onseekend?: () => void;
 		ontrim: (clip: number, edge: 'in' | 'out', seconds: number) => void;
 		ontrimend: () => void;
-		onmove: (from: number, to: number) => void;
+		/** Move `count` clips from `from` (a picked run, or one) to place `to` among the others. */
+		onmove: (from: number, to: number, count: number) => void;
 		onspeed: (clip: number, points: SpeedPoint[]) => void;
+		/** A click on a clip: 'only' plain, 'run' with Shift, 'toggle' with Cmd/Ctrl. */
+		onpick?: (clip: number, mode: 'only' | 'run' | 'toggle') => void;
+		/** The picked entries' ids (the player keeps them). */
+		picked?: string[];
+		/** The selected entry's id, the last clicked: its speed ramp shows. */
+		selected?: string | null;
 		/** Suggested trims per clip id: a new in- or out-point in take seconds, drawn with what it would cut. */
 		marks?: Record<string, Array<{ at: number; edge: 'in' | 'out' }>>;
-		/** A locked cut: click to seek and look at ramps, but nothing can be trimmed, moved or ramped. */
+		/** A locked cut: click to pick and look at ramps, but nothing can be trimmed, moved or ramped. */
 		locked?: boolean;
 		/** The attached song's beats, in cut seconds, ticked on the ruler. */
 		beats?: number[];
@@ -117,14 +129,14 @@
 	let zoomTouched = false;
 	type Gesture =
 		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[]; origin: number; snaps: number[] }
-		| { kind: 'move'; clip: number; startX: number; dx: number; moved: boolean; scale: number; starts: number[] }
+		| { kind: 'move'; clip: number; from: number; count: number; startX: number; dx: number; moved: boolean; scale: number; starts: number[] }
 		| { kind: 'seek' };
 	let gesture = $state<Gesture | null>(null);
 	/** Alt is held: the lanes scrub instead of picking up a block. */
 	let alt = $state(false);
-	/** The clip whose speed ramp is open — set by clicking or trimming a clip, not by playback. */
-	let focusId = $state<string | null>(null);
-	const focus = $derived(Math.max(0, clips.findIndex((clip) => clip.id === (focusId ?? clips[0]?.id))));
+	/** The clip whose speed ramp is open: the selected entry (the last clicked), not the one playing. */
+	const focus = $derived(Math.max(0, clips.findIndex((clip) => clip.id === (selected ?? clips[0]?.id))));
+	const pickedSet = $derived(new Set(picked));
 
 	const lengths = $derived(clips.map((clip) => programElapsed(clip.speed, Math.max(0, clip.out - clip.in))));
 	const liveStarts = $derived(lengths.reduce<number[]>((starts, _l, i) => [...starts, i === 0 ? 0 : starts[i - 1] + lengths[i - 1]], []));
@@ -176,17 +188,20 @@
 	/** Some clip has its own sound to draw. */
 	const heard = $derived(clips.some((clip) => clip.wave));
 
-	/** Where the dragged block would land, as an index into the sequence. */
+	/** Is clip i in the block being dragged? */
+	const inRun = (g: Gesture | null, i: number) => g?.kind === 'move' && i >= g.from && i < g.from + g.count;
+	/** Where the dragged block (one clip or a picked run) would land, as a place among the other clips. */
 	const dropIndex = $derived.by(() => {
 		if (gesture?.kind !== 'move' || !gesture.moved) return null;
 		const g = gesture;
-		const center = starts[g.clip] + lengths[g.clip] / 2 + g.dx / g.scale;
-		return clips.reduce((target, _clip, i) => (i !== g.clip && starts[i] + lengths[i] / 2 < center ? target + 1 : target), 0);
+		const runEnd = starts[g.from + g.count - 1] + lengths[g.from + g.count - 1];
+		const center = (starts[g.from] + runEnd) / 2 + g.dx / g.scale;
+		return clips.reduce((target, _clip, i) => (!inRun(g, i) && starts[i] + lengths[i] / 2 < center ? target + 1 : target), 0);
 	});
 	const dropX = $derived.by(() => {
 		const g = gesture;
 		if (dropIndex === null || g?.kind !== 'move') return 0;
-		const others = clips.map((_, i) => i).filter((i) => i !== g.clip);
+		const others = clips.map((_, i) => i).filter((i) => !inRun(g, i));
 		return dropIndex < others.length ? starts[others[dropIndex]] * scale : total * scale;
 	});
 
@@ -209,16 +224,23 @@
 		if (event.altKey) { seekDown(event); return; }
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		const offset = event.clientX - rect.left;
-		focusId = clips[clip].id;
-		if (locked) { seekDown(event); return; }
+		// Shift picks a run, Cmd/Ctrl adds or removes one: picking only, nothing is picked up.
+		if (event.shiftKey || event.metaKey || event.ctrlKey) { onpick?.(clip, event.shiftKey ? 'run' : 'toggle'); return; }
+		const id = clips[clip].id;
+		if (locked) { onpick?.(clip, 'only'); return; }
 		if (offset < EDGE || rect.right - event.clientX < EDGE) {
+			if (!pickedSet.has(id)) onpick?.(clip, 'only');
 			const edge = offset < EDGE ? 'in' : 'out';
 			// Where the edge sits in program time when the drag starts; the pointer moves it one take second per program second.
 			const origin = liveStarts[clip] + (edge === 'out' ? lengths[clip] : 0);
 			const snaps = edgeTargets(liveStarts, lengths, clip, programTime).map((at) => clips[clip][edge] + (at - origin));
 			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts], origin, snaps };
 		} else {
-			gesture = { kind: 'move', clip, startX: event.clientX, dx: 0, moved: false, scale, starts: [...liveStarts] };
+			// A picked clip in a side-by-side picked run carries the run; any other clip moves alone and is picked.
+			const run = pickedSet.has(id) ? pickedRun(clips.map((c) => c.id), picked) : null;
+			if (!run) onpick?.(clip, 'only');
+			const { from, count } = run ?? { from: clip, count: 1 };
+			gesture = { kind: 'move', clip, from, count, startX: event.clientX, dx: 0, moved: false, scale, starts: [...liveStarts] };
 		}
 	}
 
@@ -236,7 +258,7 @@
 		}
 	}
 
-	function windowUp(event: PointerEvent) {
+	function windowUp() {
 		if (!gesture) return;
 		const done = gesture;
 		const target = dropIndex;
@@ -244,8 +266,9 @@
 		if (done.kind === 'seek') onseekend?.();
 		else if (done.kind === 'trim') ontrimend();
 		else if (done.kind === 'move') {
-			if (done.moved && target !== null && target !== done.clip) onmove(done.clip, target);
-			else if (!done.moved) onseek(programAt(event.clientX));
+			if (done.moved && target !== null && target !== done.from) onmove(done.from, target, done.count);
+			// A click without a drag picks just this clip (and the player puts the playhead at its start).
+			else if (!done.moved) onpick?.(done.clip, 'only');
 		}
 	}
 
@@ -309,7 +332,7 @@
 				{#each clips as clip, i (clip.id)}
 					{@const left = starts[i] * scale}
 					{@const w = Math.max(6, lengths[i] * scale - 2)}
-					{@const moving = gesture?.kind === 'move' && gesture.clip === i && gesture.moved}
+					{@const moving = gesture?.kind === 'move' && gesture.moved && inRun(gesture, i)}
 					{@const trimming = gesture?.kind === 'trim' && gesture.clip === i}
 					{#if trimming}
 						<!-- What the trim takes off each end -->
@@ -321,6 +344,7 @@
 						class={['clip', !gesture && 'settle', moving && 'lifted']}
 						data-now={i === index ? '' : undefined}
 						data-focus={i === focus ? '' : undefined}
+						data-picked={pickedSet.has(clip.id) ? '' : undefined}
 						style:left={`${left}px`}
 						style:width={`${w}px`}
 						style:transform={moving && gesture?.kind === 'move' ? `translateX(${gesture.dx}px)` : undefined}
@@ -408,10 +432,10 @@
 	.clip .strip { position: absolute; inset: 0; opacity: 0.55; pointer-events: none; }
 	.clip[data-now] .strip { opacity: 1; }
 	/* Rings (V1S-554): drawn inside the block on all four sides, in its own rounded shape, so nothing reads clipped.
-	   Hover is 1px light grey; the selected clip (the one whose speed ramp is open) 1.5px teal. Only colour and weight differ. */
+	   Hover is 1px light grey; picked clips (V1S-556) 1.5px teal over a faint teal tint. Only colour and weight differ. */
 	.clip::after { content: ''; position: absolute; inset: 0; z-index: 4; border-radius: inherit; box-shadow: inset 0 0 0 1px transparent; pointer-events: none; transition: box-shadow 90ms ease; }
 	.clip:hover::after { box-shadow: inset 0 0 0 1px oklch(.78 .004 70 / .75); }
-	.clip[data-focus]::after { box-shadow: inset 0 0 0 1.5px var(--color-teal); }
+	.clip[data-picked]::after { box-shadow: inset 0 0 0 1.5px var(--color-teal); background: color-mix(in oklch, var(--color-teal) 13%, transparent); }
 	.clip.lifted { z-index: 3; opacity: 0.9; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
 	.num { position: absolute; left: 4px; top: 4px; z-index: 2; border-radius: 2px; background: #000000b8; padding: 0 3px; color: var(--color-ink-2); pointer-events: none; }
 	.clip[data-focus] .num { background: var(--color-selected); color: var(--color-teal-ink); }

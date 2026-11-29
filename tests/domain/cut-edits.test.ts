@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cutFps, edgeTargets, placeEdge, rulerTicks, wholeFrame } from '../../src/lib/domain/cut-edits';
+import { cutFps, dropPicked, edgeTargets, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, wholeFrame } from '../../src/lib/domain/cut-edits';
 
 describe('cutFps', () => {
 	test('24 when the takes say nothing', () => {
@@ -80,5 +80,83 @@ describe('rulerTicks', () => {
 		expect(ruler.ticks[0].frame).toBe(240);
 		expect(ruler.ticks.at(-1)!.frame).toBe(264);
 		expect(ruler.ticks.every((t) => t.frame % ruler.minor === 0)).toBe(true);
+	});
+});
+
+describe('pickEntries', () => {
+	const ids = ['a', 'b', 'c', 'd', 'e'];
+	const none = { picked: [], anchor: null, selected: null };
+	test('a click picks only that entry and makes it the selected one', () => {
+		expect(pickEntries({ picked: ['a', 'b'], anchor: 'a', selected: 'b' }, ids, 'd', 'only')).toEqual({ picked: ['d'], anchor: 'd', selected: 'd' });
+	});
+	test('shift-click picks every entry from the last clicked to this one, either way', () => {
+		const one = pickEntries(none, ids, 'b', 'only');
+		expect(pickEntries(one, ids, 'd', 'run')).toEqual({ picked: ['b', 'c', 'd'], anchor: 'b', selected: 'd' });
+		expect(pickEntries(pickEntries(none, ids, 'd', 'only'), ids, 'a', 'run').picked).toEqual(['a', 'b', 'c', 'd']);
+	});
+	test('a second shift-click runs from the same last click, not the end of the run', () => {
+		const run = pickEntries(pickEntries(none, ids, 'c', 'only'), ids, 'e', 'run');
+		expect(pickEntries(run, ids, 'a', 'run').picked).toEqual(['a', 'b', 'c']);
+	});
+	test('shift-click with nothing clicked yet picks just that entry', () => {
+		expect(pickEntries(none, ids, 'c', 'run')).toEqual({ picked: ['c'], anchor: 'c', selected: 'c' });
+	});
+	test('Cmd/Ctrl-click adds an entry, kept in cut order', () => {
+		const one = pickEntries(none, ids, 'd', 'only');
+		expect(pickEntries(one, ids, 'b', 'toggle')).toEqual({ picked: ['b', 'd'], anchor: 'b', selected: 'b' });
+	});
+	test('Cmd/Ctrl-click on a picked entry removes it; the selected one falls back to another picked entry', () => {
+		const two = { picked: ['b', 'd'], anchor: 'b', selected: 'b' };
+		expect(pickEntries(two, ids, 'b', 'toggle')).toEqual({ picked: ['d'], anchor: 'd', selected: 'd' });
+		expect(pickEntries({ picked: ['d'], anchor: 'd', selected: 'd' }, ids, 'd', 'toggle')).toEqual(none);
+	});
+	test('entries no longer in the cut drop out of the picking', () => {
+		expect(pickEntries({ picked: ['x', 'b'], anchor: 'x', selected: 'x' }, ids, 'c', 'toggle').picked).toEqual(['b', 'c']);
+	});
+});
+
+describe('pickedRun', () => {
+	const ids = ['a', 'b', 'c', 'd', 'e'];
+	test('side-by-side picked entries are a run: where it starts and how many', () => {
+		expect(pickedRun(ids, ['b', 'c', 'd'])).toEqual({ from: 1, count: 3 });
+		expect(pickedRun(ids, ['e'])).toEqual({ from: 4, count: 1 });
+	});
+	test('a gap, or nothing picked, is no run', () => {
+		expect(pickedRun(ids, ['a', 'c'])).toBeNull();
+		expect(pickedRun(ids, [])).toBeNull();
+		expect(pickedRun(ids, ['z'])).toBeNull();
+	});
+});
+
+describe('moveRun', () => {
+	const list = ['a', 'b', 'c', 'd', 'e'];
+	test('moves a run as one block to a place among the other entries', () => {
+		expect(moveRun(list, 1, 2, 3)).toEqual(['a', 'd', 'e', 'b', 'c']);
+		expect(moveRun(list, 3, 2, 0)).toEqual(['d', 'e', 'a', 'b', 'c']);
+	});
+	test('a run of one moves like a single entry', () => {
+		expect(moveRun(list, 0, 1, 2)).toEqual(['b', 'c', 'a', 'd', 'e']);
+	});
+	test('dropping a run back where it was changes nothing', () => {
+		expect(moveRun(list, 1, 2, 1)).toEqual(list);
+	});
+	test('places past the end land at the end; the input is left alone', () => {
+		const copy = [...list];
+		expect(moveRun(copy, 0, 2, 99)).toEqual(['c', 'd', 'e', 'a', 'b']);
+		expect(copy).toEqual(list);
+	});
+});
+
+describe('dropPicked', () => {
+	const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+	test('drops every picked entry', () => {
+		expect(dropPicked(list, ['b', 'd']).map((e) => e.id)).toEqual(['a', 'c']);
+	});
+	test('never drops the last entry: with everything picked, the first stays', () => {
+		expect(dropPicked(list, ['a', 'b', 'c', 'd']).map((e) => e.id)).toEqual(['a']);
+		expect(dropPicked([{ id: 'a' }], ['a']).map((e) => e.id)).toEqual(['a']);
+	});
+	test('nothing picked drops nothing', () => {
+		expect(dropPicked(list, []).map((e) => e.id)).toEqual(['a', 'b', 'c', 'd']);
 	});
 });

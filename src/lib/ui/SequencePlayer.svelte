@@ -32,8 +32,8 @@
 	import { loadPeaks } from '$lib/media/waveform';
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import Pick from '$lib/ui/controls/Pick.svelte';
-	import { framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
-	import { cutFps, wholeFrame } from '$lib/domain/cut-edits';
+	import { cutKey, framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
+	import { cutFps, dropPicked, moveRun, pickEntries, wholeFrame, type Picking } from '$lib/domain/cut-edits';
 	import { shotCardFacts } from '$lib/domain/shot-card';
 	import { pickFor } from '$lib/domain/takes';
 
@@ -535,11 +535,40 @@
 		scheduleSave();
 	}
 
-	function move(from: number, to: number) {
+	// --- Picked entries (V1S-556): kept here, not saved. The player is remounted for each cut and version, so a new
+	// cut or version opens with nothing picked.
+	const NO_PICKS: Picking = { picked: [], anchor: null, selected: null };
+	let picking = $state<Picking>(NO_PICKS);
+
+	/** A click on an entry: a plain click picks it and puts the playhead at its start, paused (Space plays). */
+	function pickClip(i: number, mode: 'only' | 'run' | 'toggle') {
+		const id = clips[i]?.id;
+		if (!id) return;
+		picking = pickEntries(picking, clips.map((clip) => clip.id), id, mode);
+		if (mode === 'only') seekProgram(starts[i]);
+	}
+
+	/** Delete or Backspace: drop the picked entries from the cut, keeping at least one. */
+	function dropPickedEntries() {
+		if (source.kind !== 'cut' || frozen || readOnly || matchPreview || clips.length < 2 || !picking.picked.length) return;
+		const next = dropPicked(clips, picking.picked);
+		if (next.length === clips.length) return;
+		const kept = new Set(next.map((clip) => clip.id));
+		for (const clip of clips) {
+			if (kept.has(clip.id)) continue;
+			const voice = voices.get(clip.id);
+			if (voice) { releaseVoice(voice); voices.delete(clip.id); }
+		}
+		const first = clips.findIndex((clip) => !kept.has(clip.id));
+		clips = next;
+		picking = NO_PICKS;
+		startClip(Math.min(Math.max(0, first), clips.length - 1));
+		scheduleSave();
+	}
+
+	function move(from: number, to: number, count = 1) {
 		if (frozen) return;
-		const next = [...clips];
-		const [clip] = next.splice(from, 1);
-		next.splice(to, 0, clip);
+		const next = moveRun(clips, from, count, to);
 		const playing = clips[index]?.id;
 		clips = next;
 		index = Math.max(0, next.findIndex((c) => c.id === playing));
@@ -785,9 +814,11 @@
 	function key(event: KeyboardEvent) {
 		const target = event.target;
 		if (event.defaultPrevented || target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
+		const action = cutKey(event);
+		if (action?.type === 'toggle-play') { event.preventDefault(); togglePause(); return; }
+		if (action?.type === 'drop') { if (source.kind === 'cut') { event.preventDefault(); dropPickedEntries(); } return; }
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		if (event.key === 'Escape') { if (!inline) close(); }
-		else if (event.key === ' ') { event.preventDefault(); togglePause(); }
 		else if (event.key === 'ArrowRight') { event.preventDefault(); step(event.shiftKey ? 10 : 1); }
 		else if (event.key === 'ArrowLeft') { event.preventDefault(); step(event.shiftKey ? -10 : -1); }
 		else if (event.key === 'ArrowDown') { event.preventDefault(); startClip(index + 1); }
@@ -1053,7 +1084,7 @@
 		{#if lanes === 'edit'}
 			<div class="lanes">
 				{#if clips.length}
-					<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
+					<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
 				{:else}
 					<div class="empty"></div>
 				{/if}
@@ -1062,7 +1093,7 @@
 			<div class="mix">
 				<div class="mrow">
 					<div class="mh"><span class="cp">Picture</span></div>
-					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} locked rows="picture" />{/if}</div>
+					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" />{/if}</div>
 				</div>
 				{@render below?.({ time: programTime, total, seek: seekProgram, clips: laneClips })}
 			</div>
@@ -1229,7 +1260,7 @@
 
 		<div class="mt-4 rounded-[3px] border border-nr-line-soft bg-nr-deep p-3">
 			{#if clips.length}
-				<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
+				<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
 			{:else}
 				<div class="h-[170px]"></div>
 			{/if}

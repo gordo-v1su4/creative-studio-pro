@@ -1,6 +1,6 @@
 /**
  * Edits on a cut's entries, in whole frames (spec: Cut editing tools, #75). Pure: the player and the
- * timeline call it, nothing here touches the DOM. Later tickets add split, run moves, drops and ramps.
+ * timeline call it, nothing here touches the DOM. Later tickets add split and ramps.
  */
 
 /** The cut's frame rate: the rate most of its takes report, 24 when they report none. */
@@ -69,4 +69,52 @@ export function rulerTicks({ from, to, pxPerSecond, fps }: { from: number; to: n
 	const ticks: Array<{ frame: number; label: boolean }> = [];
 	for (let frame = Math.max(0, first); frame <= last; frame += minor) ticks.push({ frame, label: frame % label === 0 });
 	return { label, minor, ticks };
+}
+
+/**
+ * Picked entries (CONTEXT.md): the entry ids picked on the timeline in cut order, the entry a shift-click runs from
+ * (the last one clicked without Shift), and the selected entry (the last one clicked, whose speed ramp shows).
+ */
+export type Picking = { picked: string[]; anchor: string | null; selected: string | null };
+
+/**
+ * A click on an entry. 'only' (a plain click) picks just it; 'run' (Shift) picks every entry from the anchor to it;
+ * 'toggle' (Cmd/Ctrl) adds or removes it. Ids not in the cut fall out of the picking.
+ */
+export function pickEntries(state: Picking, ids: string[], clicked: string, mode: 'only' | 'run' | 'toggle'): Picking {
+	const inCut = (picked: Iterable<string>) => { const set = new Set(picked); return ids.filter((id) => set.has(id)); };
+	if (!ids.includes(clicked)) return { ...state, picked: inCut(state.picked) };
+	if (mode === 'run' && state.anchor && ids.includes(state.anchor)) {
+		const [a, b] = [ids.indexOf(state.anchor), ids.indexOf(clicked)].sort((x, y) => x - y);
+		return { picked: ids.slice(a, b + 1), anchor: state.anchor, selected: clicked };
+	}
+	if (mode === 'toggle') {
+		const had = state.picked.includes(clicked);
+		const picked = inCut(had ? state.picked.filter((id) => id !== clicked) : [...state.picked, clicked]);
+		const selected = had ? (state.selected !== clicked && state.selected && picked.includes(state.selected) ? state.selected : picked.at(-1) ?? null) : clicked;
+		return { picked, anchor: had ? selected : clicked, selected };
+	}
+	return { picked: [clicked], anchor: clicked, selected: clicked };
+}
+
+/** The picked entries as one side-by-side run: where it starts and how many, or null when there is a gap or none. */
+export function pickedRun(ids: string[], picked: string[]): { from: number; count: number } | null {
+	const at = picked.map((id) => ids.indexOf(id)).filter((i) => i >= 0).sort((a, b) => a - b);
+	if (!at.length || at.length !== picked.length) return null;
+	return at.every((i, n) => i === at[0] + n) ? { from: at[0], count: at.length } : null;
+}
+
+/** Move `count` entries starting at `from` as one block, to place `to` among the entries left once the run is lifted out. */
+export function moveRun<T>(list: T[], from: number, count: number, to: number): T[] {
+	const next = [...list];
+	const run = next.splice(from, count);
+	next.splice(Math.min(Math.max(0, to), next.length), 0, ...run);
+	return next;
+}
+
+/** The entries left once the picked ones are dropped. A cut keeps at least one: with every entry picked, the first stays. */
+export function dropPicked<T extends { id: string }>(list: T[], picked: string[]): T[] {
+	const gone = new Set(picked);
+	const kept = list.filter((entry) => !gone.has(entry.id));
+	return kept.length ? kept : list.slice(0, 1);
 }

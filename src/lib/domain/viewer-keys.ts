@@ -76,3 +76,13 @@ export function frameTimecode(seconds: number, fps: number): string {
 	const whole = Math.floor(frames / rate);
 	return `${pad(Math.floor(whole / 60))}:${pad(whole % 60)}:${pad(frames % rate)}`;
 }
+
+export type CutAction = { type: 'toggle-play' } | { type: 'drop' };
+
+/** Cut's player (spec: Cut editing tools): Space plays and pauses, Delete or Backspace drops the picked entries. */
+export function cutKey(event: KeyLike): CutAction | null {
+	if (event.metaKey || event.ctrlKey || event.altKey) return null;
+	if (event.key === ' ') return { type: 'toggle-play' };
+	if (event.key === 'Delete' || event.key === 'Backspace') return { type: 'drop' };
+	return null;
+}
