@@ -60,6 +60,29 @@
 		const done = (await post({ action: 'review_room_sync', project_id: roomProject }, 'room')) as unknown as { created: number; renamed: number; folders: number } | null;
 		if (done) roomNote = `Review Room: ${done.folders} locked folders (${done.created} created, ${done.renamed} renamed).`;
 	}
+	// Higgsfield project (ADR 0013, GitHub #68): look among the operator's projects, ask about the match, link it.
+	type HfProject = { id: string; name: string };
+	type HfLookup = { name: string; projects: HfProject[]; suggested: HfProject | null; linked: HfProject | null; not_filed: number };
+	let hf = $state<HfLookup | null>(null);
+	let hfPicking = $state(false);
+	let hfChoice = $state('');
+	let hfNote = $state<string | null>(null);
+	const hfLinked = $derived(series.higgsfield ?? null);
+	const takes = (n: number) => `${n} Higgsfield take${n === 1 ? '' : 's'}`;
+	async function findHiggsfield() {
+		hfNote = null; hfPicking = false;
+		const done = (await post({ action: 'higgsfield_projects' }, 'hf-look')) as unknown as { higgsfield: HfLookup } | null;
+		if (!done) return;
+		hf = done.higgsfield;
+		hfChoice = hf.suggested?.id ?? hf.linked?.id ?? hf.projects[0]?.id ?? '';
+		if (!hf.suggested) hfPicking = hf.projects.length > 0 && !!hfLinked;
+	}
+	async function linkHiggsfield(projectId: string) {
+		const done = (await post({ action: 'higgsfield_link', project_id: projectId }, 'hf-link')) as unknown as { data: SeriesRecord; not_filed: number } | null;
+		if (!done) return;
+		hf = null; hfPicking = false;
+		hfNote = `Linked to ${done.data.higgsfield?.project_name ?? 'the project'}. ${done.not_filed ? `${takes(done.not_filed)} not filed yet; filing them waits for your word.` : 'Every Higgsfield take is filed.'}`;
+	}
 	let confirming = $state(false);
 	async function lock() {
 		confirming = false;
@@ -155,6 +178,43 @@
 		{#if series.review_room?.synced_at}<span class="state">{Object.keys(series.review_room.folders).length} folders · synced {new Date(series.review_room.synced_at).toLocaleString()}</span>{/if}
 	</div>
 	{#if roomNote}<p class="state" role="status">{roomNote}</p>{/if}
+	<!-- Higgsfield project (ADR 0013): the operator makes it in the web app; the app finds and links it, never creates one -->
+	<div class="row">
+		<span class="cap">Higgsfield</span>
+		{#if hfLinked}
+			<span class="linked">{hfLinked.project_name ?? hfLinked.project_id}</span>
+			<span class="state">Linked {new Date(hfLinked.linked_at).toLocaleDateString()}</span>
+		{:else}
+			<span class="state">No Higgsfield project linked</span>
+		{/if}
+		<button type="button" class="key" onclick={() => void findHiggsfield()} disabled={!!saving} title="List your Higgsfield projects and find this show's (reads only)">{saving === 'hf-look' ? 'Looking…' : hfLinked ? 'Change' : 'Find project'}</button>
+	</div>
+	{#if hf}
+		{#if hf.suggested && !hfPicking}
+			<div class="row confirm" role="alertdialog" aria-label="Link the Higgsfield project">
+				<span>Is <b>{hf.suggested.name}</b> the right one?</span>
+				<button type="button" class="key accent" onclick={() => void linkHiggsfield(hf!.suggested!.id)} disabled={!!saving}>{saving === 'hf-link' ? 'Linking…' : 'Link'}</button>
+				<button type="button" class="key" onclick={() => (hfPicking = true)} disabled={!!saving}>Pick another</button>
+				<button type="button" class="key" onclick={() => (hf = null)} disabled={!!saving}>Cancel</button>
+			</div>
+		{:else if !hf.suggested && !hfPicking}
+			<div class="row confirm" role="status">
+				<span>No Higgsfield project is named <b>{hf.name}</b>. Make one in the Higgsfield web app with that name, keep it private, then look again.</span>
+				<button type="button" class="key" onclick={() => void findHiggsfield()} disabled={!!saving}>Look again</button>
+				{#if hf.projects.length}<button type="button" class="key" onclick={() => (hfPicking = true)} disabled={!!saving}>Pick another</button>{/if}
+			</div>
+		{:else}
+			<div class="row confirm">
+				<select class="field" bind:value={hfChoice} aria-label="Higgsfield project for this show" disabled={!!saving}>
+					{#each hf.projects as project (project.id)}<option value={project.id}>{project.name || project.id}</option>{/each}
+				</select>
+				<button type="button" class="key accent" onclick={() => void linkHiggsfield(hfChoice)} disabled={!hfChoice || !!saving}>{saving === 'hf-link' ? 'Linking…' : 'Link'}</button>
+				<button type="button" class="key" onclick={() => { hf = null; hfPicking = false; }} disabled={!!saving}>Cancel</button>
+			</div>
+		{/if}
+		{#if hf.not_filed}<p class="state">{takes(hf.not_filed)} not filed yet.</p>{/if}
+	{/if}
+	{#if hfNote}<p class="state" role="status">{hfNote}</p>{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 </div>
 
@@ -167,10 +227,15 @@
 	.code:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	.code:disabled { color: var(--color-nr-muted); opacity: 0.8; }
 	.state { color: var(--color-nr-faint); font-size: 11px; }
-	.field { min-width: 0; width: 240px; border: 0; border-radius: 4px; background: var(--color-raised); padding: 3px 8px; color: var(--color-nr-ink); font: 11.5px var(--font-mono); outline: none; }
+	.field { min-width: 0; width: 240px; max-width: 100%; border: 0; border-radius: 4px; background: var(--color-raised); padding: 3px 8px; color: var(--color-nr-ink); font: 11.5px var(--font-mono); outline: none; }
 	.field:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	.confirm { border: 0; border-radius: 6px; background: var(--color-raised); padding: 8px 10px; color: var(--color-nr-text); font-size: 12px; }
 	.state.locked { color: var(--color-nr-accent); }
+	.linked { color: var(--color-nr-ink); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+	.confirm b { color: var(--color-nr-ink); font-weight: 400; }
+	select.field { appearance: none; height: 22px; padding: 0 24px 0 8px; font: 11.5px var(--font-sans, inherit);
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%23a29e97' stroke-width='1.2'/%3E%3C/svg%3E");
+		background-repeat: no-repeat; background-position: right 8px center; }
 	.key { display: inline-flex; align-items: center; border: 0; border-radius: 4px; background: var(--color-control); padding: 0 9px; color: var(--color-ink-2); font: 9.5px/22px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease; }
 	.key:hover:not(:disabled) { background: oklch(.26 .0039 70); color: var(--color-ink); }
 	.key.accent { color: var(--color-teal); }

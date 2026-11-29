@@ -56,6 +56,14 @@ export const seriesRecordSchema = z.looseObject({
 	}).optional(),
 	/** The series' Review Room project (V1S-275) and its locked folders: tree key (deliverables, ep:<id>, scene:<id>…) → folder id. */
 	review_room: z.object({ project_id: z.string().min(1).max(64), folders: z.record(z.string(), z.string()), synced_at: z.string().nullable(), cursor: z.string().max(40).optional() }).optional(),
+	/**
+	 * ADR 0013 (GitHub #68 / V1S-546): the show's Higgsfield project, which the operator made in the web app, its
+	 * folders (folder key → Higgsfield folder id) and the takes already filed (job id → folder key). Absent until linked.
+	 */
+	higgsfield: z.object({
+		project_id: z.string().min(1).max(64), project_name: z.string().max(300).optional(),
+		folders: z.record(z.string(), z.string()), filed: z.record(z.string(), z.string()), linked_at: z.string()
+	}).optional(),
 	/** The series' three-letter show code in shot codes (BLR); suggested at connect (V1S-274). */
 	show_code: z.string().regex(/^[A-Z]{3}$/).optional(),
 	/** When the show and scene codes were locked (on the first take sent to Review Room, or by hand); null = still editable. */

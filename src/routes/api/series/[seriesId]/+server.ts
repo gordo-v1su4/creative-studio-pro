@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { getGateway, getNotionToken, getPrepDeps, getProjectStore, getReferenceFileDeps, getReviewRoomConfig, getSeriesStore } from '$lib/server/config';
+import { getGateway, getHiggsfieldRunner, getNotionToken, getPrepDeps, getProjectStore, getReferenceFileDeps, getReviewRoomConfig, getSeriesStore } from '$lib/server/config';
 import { checkSeriesDrift } from '$lib/server/drift';
 import { probeMedia } from '$lib/server/media-probe';
 import { createNotionApi, pageTitle } from '$lib/server/notion';
@@ -9,6 +9,7 @@ import { connectSeries, importEpisode, treeEpisodes } from '$lib/server/series';
 import { syncSeriesToNotion, trashQueuedPages } from '$lib/server/notion-sync';
 import { createReviewRoomClient, ReviewRoomError, syncSeriesTree } from '$lib/server/review-room';
 import { seriesTree } from '$lib/domain/series-tree';
+import { CLI_MISSING, createHiggsfieldProjects, higgsfieldCliProblem, linkHiggsfieldProject, lookUpHiggsfieldProject } from '$lib/server/higgsfield-projects';
 import { notionFailure } from '../notion-errors';
 
 /**
@@ -43,7 +44,11 @@ const bodySchema = z.discriminatedUnion('action', [
 	z.object({ action: z.literal('episode_codes'), project_id: z.string().min(1).max(64), expected_version: z.number().int().nonnegative(), scene_codes: z.record(z.string(), z.string()).optional() }),
 	z.object({ action: z.literal('lock_codes') }),
 	// Review Room (V1S-275): link the series' Review Room project (optional on re-sync) and create/rename its locked folders.
-	z.object({ action: z.literal('review_room_sync'), project_id: z.string().min(1).max(64).optional() })
+	z.object({ action: z.literal('review_room_sync'), project_id: z.string().min(1).max(64).optional() }),
+	// ADR 0013 (GitHub #68): list the operator's Higgsfield projects and suggest the show's (reads only)…
+	z.object({ action: z.literal('higgsfield_projects') }),
+	// …and link the one the operator chose. Nothing is filed here; that waits for the operator's word.
+	z.object({ action: z.literal('higgsfield_link'), project_id: z.string().min(1).max(64) })
 ]);
 
 export const POST: RequestHandler = async ({ params, request }) => {
@@ -78,6 +83,19 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		} catch (cause) {
 			const status = cause instanceof ReviewRoomError ? cause.status : 502;
 			return json({ ok: false, error: { code: 'REVIEW_ROOM', message: cause instanceof Error ? cause.message : 'Review Room sync failed' } }, { status: status >= 400 && status < 600 ? status : 502 });
+		}
+	}
+	if (body.data.action === 'higgsfield_projects' || body.data.action === 'higgsfield_link') {
+		const run = getHiggsfieldRunner();
+		if (!run) return json({ ok: false, error: { code: 'NOT_CONFIGURED', message: CLI_MISSING } }, { status: 503 });
+		const deps = { projects: createHiggsfieldProjects(run), store, readProject: (projectId: string) => getProjectStore().readProject(projectId) };
+		try {
+			if (body.data.action === 'higgsfield_projects') return json({ ok: true, data: record, higgsfield: await lookUpHiggsfieldProject(deps, record) });
+			const linked = await linkHiggsfieldProject(deps, id, body.data.project_id);
+			return linked.ok ? json({ ok: true, data: linked.record, not_filed: linked.not_filed }) : fail(400, linked.message);
+		} catch (cause) {
+			const message = higgsfieldCliProblem(cause);
+			return json({ ok: false, error: { code: message === CLI_MISSING ? 'NOT_CONFIGURED' : 'HIGGSFIELD', message } }, { status: message === CLI_MISSING ? 503 : 502 });
 		}
 	}
 	if (body.data.action === 'episode_codes') {
