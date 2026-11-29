@@ -67,6 +67,7 @@ jobs:
           llm_use_anthropic: 'false'
           llm_protocol: openai
           llm_extra_body: '{"thinking":{"type":"enabled"}}'
+          # Two inputs of the action: llm_reasoning_effort is how hard the model thinks; effort is how deep the review goes (ocr review --effort).
           llm_reasoning_effort: low
           effort: low
           # Hard stop at 1M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
@@ -88,6 +89,7 @@ jobs:
           llm_use_anthropic: 'false'
           llm_protocol: openai
           llm_extra_body: '{"thinking":{"type":"enabled"}}'
+          # Two inputs of the action: llm_reasoning_effort is how hard the model thinks; effort is how deep the review goes (ocr review --effort).
           llm_reasoning_effort: low
           effort: low
           # Hard stop at 1M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
