@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cutFps, dropPicked, edgeTargets, inTrimStarts, joinRamps, layRamp, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, splitEntry, wholeFrame } from '../../src/lib/domain/cut-edits';
+import { cutEditsOpen, cutFps, dropPicked, edgeTargets, inTrimStarts, joinRamps, layRamp, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, splitEntry, wholeFrame } from '../../src/lib/domain/cut-edits';
 import { programElapsed, rateAt, type SpeedPoint } from '../../src/lib/media/speed-curve';
 
 describe('cutFps', () => {
@@ -245,5 +245,24 @@ describe('layRamp and joinRamps (V1S-561)', () => {
 		const joined = joinRamps([[{ x: 0, rate: 2 }, { x: 1, rate: 2 }], undefined], [1, 1])!;
 		expect(rateAt(joined, 0.25)).toBeCloseTo(2, 1);
 		expect(rateAt(joined, 0.75)).toBeCloseTo(1, 1);
+	});
+});
+
+describe('cutEditsOpen (V1S-558, V1S-560, V1S-561)', () => {
+	const open = { cut: true, frozen: false, readOnly: false, matchPreview: false, modifying: false };
+
+	test('an open, unlocked cut can be undone, redone and split', () => {
+		expect(cutEditsOpen(open)).toBe(true);
+	});
+
+	test('not while the Modify window is open: Keep is one undo step and Cancel puts back what it held', () => {
+		expect(cutEditsOpen({ ...open, modifying: true })).toBe(false);
+	});
+
+	test('not on a locked, read-only or previewed cut, nor on anything that is not a cut', () => {
+		expect(cutEditsOpen({ ...open, frozen: true })).toBe(false);
+		expect(cutEditsOpen({ ...open, readOnly: true })).toBe(false);
+		expect(cutEditsOpen({ ...open, matchPreview: true })).toBe(false);
+		expect(cutEditsOpen({ ...open, cut: false })).toBe(false);
 	});
 });

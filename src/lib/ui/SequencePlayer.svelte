@@ -33,7 +33,7 @@
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import Pick from '$lib/ui/controls/Pick.svelte';
 	import { cutKey, framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
-	import { cutFps, dropPicked, joinRamps, layRamp, moveRun, pickedRun, pickEntries, splitEntry, splitPoint, wholeFrame, type Picking } from '$lib/domain/cut-edits';
+	import { cutEditsOpen, cutFps, dropPicked, joinRamps, layRamp, moveRun, pickedRun, pickEntries, splitEntry, splitPoint, wholeFrame, type Picking } from '$lib/domain/cut-edits';
 	import ModifyWindow from '$lib/ui/cut/ModifyWindow.svelte';
 	import { canRedo, canUndo, emptyHistory, record, redo, redoLabel, undo, undoLabel } from '$lib/domain/undo-history';
 	import { shotCardFacts } from '$lib/domain/shot-card';
@@ -804,7 +804,6 @@
 	// is recorded on a locked or read-only cut, or for a selection; lock and unlock are never part of it.
 	let history = $state.raw(emptyHistory<Clip[]>());
 	let trimBefore: Clip[] | null = null;
-	const undoable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
 	const snapshot = () => clips.map((clip) => ({ ...clip }));
 
 	/** An edit labelled `label` is about to change the entries (from `before`, else as they are now). */
@@ -848,8 +847,6 @@
 	}
 
 	// --- Split (V1S-560): the entry under the playhead in two at the playhead, one undo step.
-	const editable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
-	const canSplit = $derived(editable && !!current && splitPoint(current, playhead, editFps) !== null);
 	/** A short word after a refused key, under the deck. */
 	let notice = $state('');
 	let noticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -880,6 +877,10 @@
 	// curve runs across the run and each entry keeps its own piece of it. Keep is one undo step; Cancel puts them back.
 	type Modify = { ids: string[]; before: Clip[]; curve: SpeedPoint[] | undefined; note: string };
 	let modify = $state.raw<Modify | null>(null);
+	// Undo, Redo and Split are off while it is open, so the entries can't change under what Keep and Cancel hold.
+	const undoable = $derived(cutEditsOpen({ cut: source.kind === 'cut', frozen, readOnly, matchPreview: !!matchPreview, modifying: !!modify }));
+	const editable = $derived(undoable);
+	const canSplit = $derived(editable && !!current && splitPoint(current, playhead, editFps) !== null);
 	const modifyAt = $derived(modify ? modify.ids.map((id) => clips.findIndex((clip) => clip.id === id)).filter((at) => at >= 0) : []);
 	const modifySpans = $derived(modifyAt.map((at) => clips[at].out - clips[at].in));
 	const modifyMarks = $derived.by(() => {
