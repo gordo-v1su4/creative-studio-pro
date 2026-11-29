@@ -772,7 +772,7 @@
 			</div>
 			{#if onAddFiles}
 				<button type="button" class="tg add" bind:this={addButton} aria-haspopup="menu" aria-expanded={addOpen} onclick={() => (addOpen = !addOpen)}><span aria-hidden="true">+</span>Add shot<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg></button>
-				<JoinedDropdown bind:open={addOpen} trigger={addButton} width={220} align="end" label="Add shot">
+				<JoinedDropdown bind:open={addOpen} trigger={addButton} width={220} tab label="Add shot">
 					<div class="jm">
 						<p class="jm-head cp">Add to {addTo && shown?.code ? shown.code : 'the project'}</p>
 						<button type="button" class="jm-item" role="menuitem" disabled={saving} onclick={() => addItem(() => void addEmptyShot())}><span>Empty shot</span></button>
