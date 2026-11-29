@@ -46,3 +46,15 @@ Good overall ("the locations are great", "prompts are good"). Names white, teal 
    Shots' Grid/Canvas and Cut's menus): "I don't want that little left… sign at all". The current row keeps its pale ink.
 10. **Add shot's menu is not right.** In Scene view it hangs off to the left of its button and overlaps the cards; in
     All it sits off to the side too. It should drop from Add shot itself, joined like the stage menus.
+
+## The operator's keep / skip (2026-11-28)
+
+- **Keep:** 1 command palette (not withdrawn); 3 level tabs that fit their panels; 5 the gradient on character sheet
+  cards ("that's really harsh… I really do want that gradient"); 7 folded lists keep their tree, one change on both
+  Prep and Shots; 9 no tick in menus (said earlier, not withdrawn); 10 Add shot's menu.
+- **Skip for now:** 2 colour to break up a level's sections ("just leave this for now… forget I said that"), 4 scene
+  info in Details, 6 names on the sheets, 8 the download button.
+- **10, Add shot's menu, as the operator described it:** inverted from today. It drops straight down out of the bar it
+  belongs to, starting in that bar's colour, with a curve at the bottom left and the curve up into the coloured bar
+  at its join, then fades down into black, more transparent, like the other menus (the Agent's goes black to purple and
+  lets what's behind show a little).
