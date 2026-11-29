@@ -66,7 +66,8 @@ function showProjects(): Record<string, Project> {
 		// An imported episode: scene PAR has a code, scene g-cls none yet.
 		ep101: { project_id: 'ep101', series: { season: 1, episode_number: 1, scenes: [{ group_id: 'g-par', code: 'PAR' }, { group_id: 'g-cls' }] },
 			production: { cards: [{ card_id: 'c1', group_id: 'g-par' }, { card_id: 'c2', group_id: 'g-cls' }],
-				assets: [hf('j-shot', 'c1'), hf('j-grid', 'c1', { kind: 'image', grid: { url: 'g.png', panel: 0 } }), hf('j-loose', 'c2'),
+				assets: [hf('j-shot', 'c1'), { asset_id: 'a-grid0', card_id: 'c1', kind: 'image', name: 'grid-j-grid-01.jpg', url: '/f/g0.jpg', job_id: 'j-grid', grid: { url: 'g.png', panel: 0 } },
+					{ asset_id: 'a-grid1', card_id: 'c1', kind: 'image', name: 'grid-j-grid-02.jpg', url: '/f/g1.jpg', job_id: 'j-grid', grid: { url: 'g.png', panel: 1 } }, hf('j-loose', 'c2'),
 					{ asset_id: 'a-fal', card_id: 'c1', kind: 'video', name: 'fal.mp4', job_id: 'f-1', generation: { provider: 'fal' } },
 					{ asset_id: 'a-drop', card_id: 'c1', kind: 'video', name: 'dropped.mp4', url: '/f/dropped.mp4' },
 					// Brought in as files: one keeps its Higgsfield name (the job id is in it), one was renamed down to a time.
@@ -179,4 +180,11 @@ test('reference sheets made in Prep are filed in the episode\'s References', asy
 	const withPrep = { ...deps, readPrepJobs: async (id: string) => (id === 'tr130' ? ['j-sheet'] : []) };
 	await fileShowTakes(withPrep, 'ser1');
 	expect(fake.where()['j-sheet']).toBe('TR130/References');
+});
+
+test('a grid is filed once, by its job id, though its stills carry no generation record', async () => {
+	const { deps, fake } = await setup();
+	await fileShowTakes(deps, 'ser1');
+	expect(fake.calls.filter((args) => args[1] === 'assets' && args.includes('j-grid')).length).toBe(1);
+	expect(fake.where()['j-grid']).toBe('EP101/Shots/PAR');
 });

@@ -24,11 +24,13 @@ const HF_NAME = /hf_\d{8}_\d{6}_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 
 /**
  * The Higgsfield job id a take can be filed by, or null. A take rendered by this app carries it (provider
- * `higgsfield`); a take brought in as a file carries it in its Higgsfield name (`hf_20261122_190222_<job id>.mp4`,
+ * `higgsfield`) or, for a grid still, the grid's job id; a take brought in as a file carries it in its Higgsfield name (`hf_20261122_190222_<job id>.mp4`,
  * CONTEXT.md). Takes from fal.ai, SwarmUI or plain uploads, and Higgsfield files renamed down to a time, have none.
  */
 export function higgsfieldJobOf(asset: Project['production']['assets'][number]): string | null {
 	if (asset.job_id && asset.generation?.provider === 'higgsfield') return asset.job_id;
+	// A grid still keeps its grid's job id and no generation record; grids are only made on Higgsfield.
+	if (asset.job_id && asset.grid && !asset.generation) return asset.job_id;
 	if (asset.generation && asset.generation.provider !== 'higgsfield') return null;
 	return (HF_NAME.exec(asset.name) ?? HF_NAME.exec(asset.url))?.[1]?.toLowerCase() ?? null;
 }
