@@ -267,3 +267,17 @@ From the operator on TR130: the current row (Cut's Picture) kept a lighter grey 
 - **Only the row under the pointer, or the one the keys are on, is filled.** The current row is never filled: its text takes the accent's ink (`--color-teal-ink`, as the current stage's does) and a 2×12px accent tick sits at its left edge, so it stays clear with the pointer off the menu.
 - **The pointer and the keys share one fill** (`JoinedDropdown.svelte`): once the keys are in a menu, moving the pointer moves the focus to the row under it; pressing up or down lets the row under a still pointer go (`.jm-keys`).
 - Every `.jm-item` menu gets it from `layout.css`: the stages' views, the project menu, Add shot, and Prep's Kind (which now marks its current kind), Add reference and Found.
+
+## 2026-11-28: No canvas on a reload (Look fix 8, #74 / V1S-552, first part)
+
+The operator's "ugly opening pop-up" was the dotted canvas with a dashed "Start a project" box that every reload showed before the project arrived (the canvas was the view until the saved one was restored).
+
+- **While a project opens there is only the ground** and, if it takes a moment, "Opening the project" in small grey capitals, halfway down and starting in line with the Agent's purple mark in the top bar (operator: "in line, justified with that"); on a phone it sits on the screen's centre.
+- **No side columns while it opens:** the old left column ("No project open") and the canvas rail stay away until the project is there.
+- **The canvas starts closed** and opens only when it is the saved view, or when there is none.
+
+## 2026-11-28: The last old left menus (Look fix 8, second part)
+
+- **Cut's list of cuts** takes the scene list's look: grey headings (no teal), the open cut and the version on screen marked by their text (the version's number in the accent), and only the entry on screen filled, so it has one filled row like every menu.
+- **The canvas rail** (layers, groups, assemblies, cuts, bin, its side handle) drops its bluish greys, outlined boxes, teal gradient and the handle's glow: grey type, 24px rows with round corners, the group on show the one filled row, a tonal "+ new".
+- Raised, not done here: Cut's PIC / AUD / SPD track labels turned to read vertically to save room (operator). That is the timeline, Look fix 7's.

@@ -175,7 +175,8 @@
 		railCollapsed = collapsed;
 		try { localStorage.setItem('csp.rail-collapsed', collapsed ? '1' : '0'); } catch { /* private mode */ }
 	}
-	let canvasOpen = $state(true);
+	// Starts closed so a reload never flashes the canvas and its rail before the saved view is restored (Look fix 8).
+	let canvasOpen = $state(false);
 	let productionTab = $state<ProductionTab>('story');
 	/** The scene list folded to codes ([, or while a shot is grown on Shots); `outlineFoldedBefore` is what a grown shot gives back. */
 	let outlineFolded = $state(false);
@@ -252,6 +253,22 @@
 	/** The project list has been read and it is empty. */
 	let noProjects = $state(false);
 	const doorShown = $derived(doorOpen || (!activeProject && noProjects));
+	/** A reload before the project has arrived: no side columns, only the quiet word (Look fix 8). */
+	const opening = $derived(!activeProject && !doorShown);
+	/** Where the word starts: in line with the Agent's purple mark in the top bar. */
+	let openingAt = $state<{ left: number } | null>(null);
+	$effect(() => {
+		if (!opening || !agentButton) return;
+		const place = () => {
+			const box = agentButton!.getBoundingClientRect();
+			const phone = window.matchMedia('(max-width: 640px)').matches;
+			// On a phone the Agent is a button at the far right, so the word stays on the screen's centre.
+			openingAt = phone ? null : { left: box.left + 10 };
+		};
+		place();
+		window.addEventListener('resize', place);
+		return () => window.removeEventListener('resize', place);
+	});
 	// On the Cut stage the Next line speaks of the version on screen.
 	const cutNextLine = $derived.by(() => {
 		if (!activeProject || currentStage !== 'cut') return null;
@@ -1426,9 +1443,9 @@
 	onMount(() => {
 		const savedWorkspace = localStorage.getItem('csp.workspace-tab');
 		const restored = restoreTab(savedWorkspace);
-		if (restored) {
-			openWorkspace(restored);
-		}
+		// With no saved view the canvas is still the first one, as before.
+		if (restored) openWorkspace(restored);
+		else canvasOpen = true;
 		// The Agent drops out of the top bar when asked; it starts closed so it never covers the work.
 		ui.chatOpen = false;
 		ui.activeProjectUpdater = (project) => adoptProject(project, layout);
@@ -1544,9 +1561,9 @@
 	<!-- Work area: lane rail + canvas + inspector -->
 	<div
 		class={['work-area relative grid min-h-0 min-w-0 px-1', !railResizing && 'transition-[grid-template-columns] duration-300 ease-out']}
-		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen ? '0px' : '223px'}; --dock-width: ${detailsOpen ? '363px' : '0px'}`}
+		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed && !opening ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen || opening ? '0px' : '223px'}; --dock-width: ${detailsOpen ? '363px' : '0px'}`}
 	>
-		{#if !canvasOpen}
+		{#if !canvasOpen && !opening}
 			<!-- The outline: the project's groups and shots. On the canvas the layers panel takes its place. -->
 			<aside class="wa-outline hidden min-h-0 overflow-hidden rounded-[10px] bg-side md:mr-[3px] md:block">
 				{#if currentStage === 'cut' && !doorShown}
@@ -1559,12 +1576,12 @@
 				{/if}
 			</aside>
 		{/if}
-		<aside class={['rail wa-rail relative hidden bg-side md:flex md:flex-col', canvasOpen && !railCollapsed ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed}>
-			{#if canvasOpen && !railCollapsed}
+		<aside class={['rail wa-rail relative hidden bg-side md:flex md:flex-col', canvasOpen && !railCollapsed && !opening ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed || opening}>
+			{#if canvasOpen && !railCollapsed && !opening}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div class={['rail-resize', railResizing && 'active']} role="separator" aria-orientation="vertical" aria-label="Resize the layers panel" aria-valuemin={RAIL_MIN} aria-valuemax={RAIL_MAX} aria-valuenow={railWidth} tabindex="0" title="Drag to resize" onpointerdown={startRailResize} onkeydown={nudgeRail} ondblclick={() => { railWidth = 260; try { localStorage.setItem('csp.rail-width', '260'); } catch { /* private mode */ } }}></div>
 			{/if}
-			{#if canvasOpen && !railCollapsed}
+			{#if canvasOpen && !railCollapsed && !opening}
 			<div class="min-h-0 grow overflow-y-auto overflow-x-hidden p-3">
 				<div class="meta-label">Canvas layers</div>
 				<div class="mt-3 grid gap-1.5">
@@ -1787,19 +1804,14 @@
 			{:else if activeProject}
 				<ProductionWorkspace project={activeProject} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onUpdated={(project) => adoptProject(project, layout)} onAddFiles={(files, place) => importFiles(files, place?.cardId ? { cardId: place.cardId } : { groupId: place?.groupId, unbenched: true })} onImportRenders={(jobIds) => importRenders(jobIds, undefined, true)} onOpenBoard={(groupId) => { if (groupId) showGroup(groupId); openWorkspace('canvas'); }} bind:tab={productionTab} {detailsHost} onOpenAgent={() => (ui.chatOpen = true)} onGrown={shotGrown} onOpenDetails={() => { /* Below 1024px there is no room for the details column. */ if (window.matchMedia('(min-width: 1024px)').matches) detailsOpen = true; }} />
 			{:else}
-				<div class="canvas-empty flex h-full items-center justify-center p-6">
-					<div class="w-full max-w-[340px] rounded-md border border-dashed border-border-default bg-surface-raised/80 p-5 text-center backdrop-blur-sm">
-						<span class="chip meta-label mx-auto">Seed · S0</span>
-						<h2 class="mt-4 text-[16px] font-semibold leading-snug">Start a project</h2>
-						<p class="mx-auto mt-1.5 max-w-[260px] text-text-muted">
-							Drop an idea, image, or source video. The creative room takes it from there.
-						</p>
-						<div class="mt-4">
-							<button type="button" class="btn btn-accent" onclick={() => void createProject()} disabled={creating}>
-								{creating ? 'Creating…' : '+ New project'}
-							</button>
-						</div>
-					</div>
+				<!-- While the project opens after a reload: the ground alone, a quiet word only if it takes a moment (Look fix 8).
+				     It was a dotted canvas with a dashed "Start a project" card, shown on every reload. -->
+				<div class="opening" aria-live="polite">
+					{#if loadError}
+						<button type="button" class="cp opening-new" onclick={() => void createProject()} disabled={creating}>{creating ? 'Starting…' : 'New project'}</button>
+					{:else}
+						<span class="cp" style={openingAt ? `left: ${openingAt.left}px` : undefined}>Opening the project</span>
+					{/if}
 				</div>
 			{/if}
 		</main>
@@ -1980,10 +1992,11 @@
 	/* A shot on the board shows an arrow (click to select, drag to move); the closed hand only while it moves. */
 	:global(.svelte-flow .svelte-flow__node.draggable) { cursor: default; }
 	:global(.svelte-flow .svelte-flow__node.draggable.dragging) { cursor: grabbing; }
-	.layer-row { display: grid; grid-template-columns: 6px 1fr auto; align-items: center; gap: 8px; padding: 6px 7px; background: #151519; color: #8d9ca1; }
-	.layer-row > span { width: 6px; height: 6px; }
-	.layer-row b { font-size: 11px; font-weight: 500; }
-	.layer-row small { font: 9px var(--font-mono); color: #626b70; }
+	/* Look fix 8: the canvas rail in the scene list's look: grey type, rows by tone, round corners, no lines or glow. */
+	.layer-row { display: grid; height: 24px; grid-template-columns: 6px 1fr auto; align-items: center; gap: 8px; border-radius: 5px; padding: 0 8px; color: var(--color-ink-2); }
+	.layer-row > span { width: 6px; height: 6px; border-radius: 2px; }
+	.layer-row b { font: 400 12.5px var(--font-sans); }
+	.layer-row small { font: 10.5px var(--font-mono); color: var(--color-ink-3); }
 	/* The bar carries the same tone as the menus joined to it, so an open menu is one shape with it. */
 	/* No blur on the bar itself: a blurred parent would stop its menus' own blur (it becomes their backdrop). */
 	.topbar { background: var(--bar-tone); }
@@ -2058,39 +2071,40 @@
 	.rail { overflow: hidden; }
 	.rail-resize { position: absolute; top: 0; right: -3px; bottom: 0; z-index: 30; width: 7px; cursor: col-resize; touch-action: none; }
 	.rail-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background 120ms ease; }
-	.rail-resize:hover::after, .rail-resize.active::after, .rail-resize:focus-visible::after { background: #4ee8d2; }
+	.rail-resize:hover::after, .rail-resize.active::after, .rail-resize:focus-visible::after { background: var(--color-ink-3); }
 	.rail-resize:focus-visible { outline: none; }
-	.rail-collapse { margin: 0 8px 8px; border: 0; border-top: 1px solid #1d2226; background: transparent; padding: 8px 4px 2px; color: #55626a; font: 600 9px var(--font-sans); letter-spacing: 0.14em; text-align: left; text-transform: uppercase; }
-	.rail-collapse:hover { color: #9eeee3; }
-	.rail-handle { position: absolute; left: 0; bottom: 156px; z-index: 40; display: inline-flex; flex-direction: column; align-items: center; gap: 8px; width: 26px; padding: 9px 4px 8px; border: 1px solid #22282d; border-left: 0; border-radius: 0 3px 3px 0; background: rgba(17, 17, 19, 0.92); color: #7b878f; }
-	.rail-handle:hover, .rail-handle:focus-visible { color: #dce7ea; outline: none; }
-	.rail-handle-mark { width: 3px; height: 24px; border-radius: 999px; background: #4ee8d2; box-shadow: 0 0 10px rgba(78, 232, 210, 0.55); }
-	.rail-handle-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 700 9px var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase; }
-	.group-row { display: flex; min-width: 0; align-items: stretch; color: #8d9ca1; }
-	.group-row.active { background: linear-gradient(90deg, rgba(78, 232, 210, 0.1), rgba(74, 184, 255, 0.04)); color: #c9f3ee; }
-	.group-row.droppable { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-nr-accent) 25%, transparent); }
-	.group-row.drop { background: color-mix(in srgb, var(--color-nr-accent) 16%, transparent); color: var(--color-nr-ink); box-shadow: inset 0 0 0 1px var(--color-nr-accent); }
-	.group-pick { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; border: 0; background: transparent; padding: 5px 7px; color: inherit; text-align: left; }
-	.group-pick:hover { background: #151a1d; }
-	.group-pick b { font-size: 11px; font-weight: 500; }
-	.group-pick small { color: #5b6b70; font: 10px var(--font-mono); }
-	.group-move { border: 0; background: transparent; padding: 0 7px; color: #4ee8d2; font: 600 11px var(--font-mono); }
-	.group-move:hover { background: #14232a; }
-	.group-add { border: 0; background: transparent; padding: 0 2px; color: #55747c; font: 600 9px var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; }
-	.group-add:hover { color: #84cbd0; }
-	.group-name { margin-top: 4px; width: 100%; border: 1px solid #22282d; border-radius: 2px; background: #0a0c0e; padding: 3px 6px; color: #cfe9ea; font: 11px var(--font-sans); outline: none; }
-	.group-name:focus { border-color: rgba(78, 232, 210, 0.5); }
+	.rail-collapse { height: 24px; margin: 0 6px 6px; border: 0; border-radius: 5px; background: transparent; padding: 0 8px; color: var(--color-ink-3); font: 400 10px var(--font-mono); letter-spacing: 0.12em; text-align: left; text-transform: uppercase; }
+	.rail-collapse:hover { background: var(--color-selected-row); color: var(--color-ink); }
+	.rail-handle { position: absolute; left: 0; bottom: 156px; z-index: 40; display: inline-flex; flex-direction: column; align-items: center; gap: 8px; width: 26px; padding: 9px 4px 8px; border: 0; border-radius: 0 6px 6px 0; background: var(--color-selected-row); color: var(--color-ink-3); }
+	.rail-handle:hover, .rail-handle:focus-visible { background: var(--color-selected); color: var(--color-ink); outline: none; }
+	.rail-handle-mark { width: 2px; height: 12px; border-radius: 1px; background: var(--color-ink-3); }
+	.rail-handle-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 400 10px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; }
+	.group-row { display: flex; min-width: 0; height: 24px; align-items: stretch; border-radius: 5px; color: var(--color-ink-2); }
+	/* The group on show is the one filled row. */
+	.group-row.active { background: var(--color-selected); color: var(--color-ink); }
+	.group-row.droppable { background: var(--color-selected-row); }
+	.group-row.drop { background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.group-pick { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; border: 0; border-radius: 5px; background: transparent; padding: 0 8px; color: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+	.group-pick:hover { color: var(--color-ink); }
+	.group-pick:focus-visible, .group-move:focus-visible, .group-add:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
+	.group-pick b { font: 400 12.5px var(--font-sans); }
+	.group-pick small { color: var(--color-ink-3); font: 10.5px var(--font-mono); }
+	.group-move { border: 0; border-radius: 5px; background: transparent; padding: 0 8px; color: var(--color-ink-3); font: 11px var(--font-mono); cursor: pointer; }
+	.group-move:hover { background: var(--color-selected-row); color: var(--color-ink); }
+	.group-add { height: 20px; border: 0; border-radius: 5px; background: transparent; padding: 0 6px; color: var(--color-ink-3); font: 400 10px var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; }
+	.group-add:hover { background: var(--color-selected-row); color: var(--color-ink); }
+	.group-name { margin-top: 4px; width: 100%; height: 24px; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-raised); padding: 0 8px; color: var(--color-ink); font: 12.5px var(--font-sans); outline: none; }
 	.bin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 	.bin-tile { position: relative; }
-	.bin-jump { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid #22262b; border-radius: 6px; background: #151519; padding: 0; cursor: pointer; }
-	.bin-jump:hover { border-color: #3d6a74; }
-	.bin-tile.active .bin-jump { border-color: #84cbd0; box-shadow: 0 0 0 1px #84cbd0; }
+	.bin-jump { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 0; border-radius: 6px; background: var(--color-raised); padding: 0; cursor: pointer; transition: opacity 120ms ease-out; }
+	.bin-jump:hover { opacity: 0.85; }
+	.bin-tile.active .bin-jump { outline: 2px solid var(--color-ink-2); outline-offset: -2px; }
 	.bin-jump video, .bin-jump img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 	/* No take yet: a slate stripe, never black (black reads as a fade). */
-	.bin-empty { position: absolute; inset: 0; display: grid; place-items: center; background: repeating-linear-gradient(135deg, #1d2a33 0 6px, #18222a 6px 12px); color: #6f93a0; font: 600 8px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-	.bin-num { position: absolute; left: 4px; top: 3px; padding: 0 3px; border-radius: 3px; background: rgb(10 12 14 / .7); color: #9fb4ba; font: 600 8px var(--font-mono); }
+	.bin-empty { position: absolute; inset: 0; display: grid; place-items: center; background: var(--color-selected-row); color: var(--color-ink-3); font: 600 8px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+	.bin-num { position: absolute; left: 4px; top: 3px; padding: 0 3px; border-radius: 3px; background: rgb(10 10 10 / .7); color: var(--color-ink-2); font: 600 8px var(--font-mono); }
 	.bin-title { position: absolute; inset: auto 0 0 0; padding: 10px 5px 3px; background: linear-gradient(transparent, rgb(8 9 11 / .9)); color: #e6eef0; font-size: 9px; line-height: 1.2; text-align: left; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
-	.bin-back { position: absolute; right: 3px; top: 3px; border: 0; border-radius: 3px; background: rgb(10 12 14 / .78); padding: 1px 4px; color: #84cbd0; font: 600 8px var(--font-mono); text-transform: uppercase; opacity: 0; transition: opacity .12s; }
+	.bin-back { position: absolute; right: 3px; top: 3px; border: 0; border-radius: 3px; background: rgb(10 10 10 / .78); padding: 1px 4px; color: var(--color-ink-2); font: 600 8px var(--font-mono); text-transform: uppercase; opacity: 0; transition: opacity .12s; }
 	.bin-tile:hover .bin-back, .bin-back:focus-visible { opacity: 1; }
-	.bin-back:hover { background: #14232a; color: #bfeff1; }
+	.bin-back:hover { background: var(--color-selected); color: var(--color-ink); }
 </style>
