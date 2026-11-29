@@ -11,8 +11,8 @@ export const SEEDANCE_TARGETS = {
 	'seedance-2.0': {
 		label: 'Seedance 2.0',
 		/** `.agents/skills/<skill>/<format>` is the prompt format the Agent writes in. */
-		skill: 'seedance-higgsfield',
-		format: 'format-2-0.md',
+		skill: 'seedance-teaser-trailer',
+		format: 'references/format-2-0.md',
 		min_s: 4,
 		max_s: 15,
 		aspects: ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9'],
@@ -20,8 +20,8 @@ export const SEEDANCE_TARGETS = {
 	},
 	'seedance-2.5': {
 		label: 'Seedance 2.5',
-		skill: 'seedance-higgsfield',
-		format: 'format-2-5.md',
+		skill: 'seedance-teaser-trailer',
+		format: 'references/format-2-5.md',
 		min_s: 4,
 		max_s: 30,
 		aspects: ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'],
