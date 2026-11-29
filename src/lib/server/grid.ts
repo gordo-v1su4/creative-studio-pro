@@ -122,7 +122,10 @@ export async function settleGrid(deps: GridDeps, input: { project_id: string; jo
 		const probed = await deps.probe(file);
 		const outcome = await deps.gateway.addTake({
 			command: 'add_take', project_id: input.project_id, expected_version: project.version, card_id: cardId,
-			take: { asset_id: uuid7ish(), kind: 'image', name, mime_type: whole ? 'image/png' : 'image/jpeg', url: `/api/projects/${input.project_id}/files/grids/${name}`, ...(probed.width ? { width: probed.width, height: probed.height } : {}), created_at: new Date().toISOString(), grid: { url: gridUrl, panel: i } }
+			take: { asset_id: uuid7ish(), kind: 'image', name, mime_type: whole ? 'image/png' : 'image/jpeg', url: `/api/projects/${input.project_id}/files/grids/${name}`, ...(probed.width ? { width: probed.width, height: probed.height } : {}), created_at: new Date().toISOString(), grid: { url: gridUrl, panel: i },
+				// ADR 0013: the grid's Higgsfield job, so its stills are filed in their scene's folder (one attach per grid).
+				// No `generation`: the shot's image prompt stays the one sent to Review Room.
+				job_id: input.job_id }
 		});
 		if (!outcome.ok) return fail(409, outcome.error.message);
 		project = outcome.data; added += 1;

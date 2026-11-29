@@ -607,7 +607,7 @@ async function land(deps: PrepDeps, project: Project, view: PrepView, file: stri
 	}
 	const bodySource = view.state.sources.find((source) => source.url === view.state.body_source_url);
 	const scale = view.entry.kind === 'character' && bodySource && !view.state.workflow ? await checkScale(deps, project, view, stamped, bodySource.file) : undefined;
-	return update(deps.projectRoot, project.project_id, view.entry.key, (state) => ({ ...state, job: null, sheet_names: [...new Set([...state.sheet_names, sheetNameOf(file)])].slice(-20), result: { file: stamped, source_file: file, url, made_at: new Date().toISOString(), outside, uploaded, note, ...(scale ? { scale } : {}) } }));
+	return update(deps.projectRoot, project.project_id, view.entry.key, (state) => ({ ...state, job: null, sheet_names: [...new Set([...state.sheet_names, sheetNameOf(file)])].slice(-20), result: { file: stamped, source_file: file, url, made_at: new Date().toISOString(), outside, uploaded, note, ...(scale ? { scale } : {}), ...(!outside && state.job ? { job_id: state.job.job_id } : {}) } }));
 }
 
 /** Reuse an existing saved output without generating or deleting anything. */

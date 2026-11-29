@@ -16,17 +16,21 @@ export interface FilingDeps {
 	readProject: (id: string) => Promise<Project | null>;
 	/** Every project id in the store, for finding the show's standalone trailers (TR110, TR130). */
 	listProjectIds: () => Promise<string[]>;
+	/** The job ids of a project's reference sheets made in Prep (filed in its References); none when left out. */
+	readPrepJobs?: (projectId: string) => Promise<string[]>;
 }
 
 const HF_NAME = /hf_\d{8}_\d{6}_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
 /**
  * The Higgsfield job id a take can be filed by, or null. A take rendered by this app carries it (provider
- * `higgsfield`); a take brought in as a file carries it in its Higgsfield name (`hf_20261122_190222_<job id>.mp4`,
+ * `higgsfield`) or, for a grid still, the grid's job id; a take brought in as a file carries it in its Higgsfield name (`hf_20261122_190222_<job id>.mp4`,
  * CONTEXT.md). Takes from fal.ai, SwarmUI or plain uploads, and Higgsfield files renamed down to a time, have none.
  */
 export function higgsfieldJobOf(asset: Project['production']['assets'][number]): string | null {
 	if (asset.job_id && asset.generation?.provider === 'higgsfield') return asset.job_id;
+	// A grid still keeps its grid's job id and no generation record; grids are only made on Higgsfield.
+	if (asset.job_id && asset.grid && !asset.generation) return asset.job_id;
 	if (asset.generation && asset.generation.provider !== 'higgsfield') return null;
 	return (HF_NAME.exec(asset.name) ?? HF_NAME.exec(asset.url))?.[1]?.toLowerCase() ?? null;
 }
@@ -63,7 +67,7 @@ async function showProjects(record: SeriesRecord, deps: Pick<FilingDeps, 'readPr
 }
 
 /** Every Higgsfield take of the show, once per job id, with where it belongs; and the show's episodes for the folder plan. */
-export async function showTakes(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds'>): Promise<{ takes: FilableTake[]; episodes: FolderEpisode[] }> {
+export async function showTakes(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds' | 'readPrepJobs'>): Promise<{ takes: FilableTake[]; episodes: FolderEpisode[] }> {
 	const takes: FilableTake[] = [];
 	const episodes: FolderEpisode[] = [];
 	const seen = new Set<string>();
@@ -80,6 +84,11 @@ export async function showTakes(record: SeriesRecord, deps: Pick<FilingDeps, 're
 			const scene = groupId ? scenes.get(groupId) ?? null : null;
 			takes.push({ job_id: job, kind: asset.grid ? 'grid' : scene ? 'shot' : 'montage', episode: code, scene, project_id: project.project_id, name: asset.name });
 		}
+		for (const job of (await deps.readPrepJobs?.(project.project_id).catch(() => [])) ?? []) {
+			if (seen.has(job)) continue;
+			seen.add(job);
+			takes.push({ job_id: job, kind: 'reference', episode: code, scene: null, project_id: project.project_id, name: 'reference sheet' });
+		}
 	}
 	return { takes, episodes };
 }
@@ -95,7 +104,7 @@ export interface FilingPreview {
 const pathOf = (plan: HiggsfieldFolder[], key: string) => folderChain(plan, key).map((folder) => folder.name).join('/');
 
 /** What a filing run would do. Reads the app's own files only; nothing reaches Higgsfield. */
-export async function previewFiling(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds'>): Promise<FilingPreview> {
+export async function previewFiling(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds' | 'readPrepJobs'>): Promise<FilingPreview> {
 	const filed = record.higgsfield?.filed ?? {};
 	const known = record.higgsfield?.folders ?? {};
 	const { takes, episodes } = await showTakes(record, deps);
@@ -119,14 +128,22 @@ export type FilingOutcome =
 	| { ok: true; record: SeriesRecord; filed: number; folders_made: number; failed: Array<{ job_id: string; error: string }>; not_filed: number }
 	| { ok: false; message: string };
 
-const running = new Map<string, Promise<FilingOutcome>>();
+const tails = new Map<string, Promise<unknown>>();
+const queued = new Map<string, Promise<FilingOutcome>>();
 
-/** File the show's takes that aren't filed yet. One run per show at a time: a second call joins the first. */
+/**
+ * File the show's takes that aren't filed yet. Runs for one show never overlap: a call while a run is going
+ * queues one more run after it (a take that landed meanwhile is filed then), and calls while that one waits
+ * share it.
+ */
 export function fileShowTakes(deps: FilingDeps, seriesId: string): Promise<FilingOutcome> {
-	const current = running.get(seriesId);
-	if (current) return current;
-	const run = fileOnce(deps, seriesId).finally(() => running.delete(seriesId));
-	running.set(seriesId, run);
+	const waiting = queued.get(seriesId);
+	if (waiting) return waiting;
+	const run = (tails.get(seriesId) ?? Promise.resolve()).then(() => { queued.delete(seriesId); return fileOnce(deps, seriesId); });
+	queued.set(seriesId, run);
+	const settled = run.catch(() => undefined);
+	tails.set(seriesId, settled);
+	void settled.then(() => { if (tails.get(seriesId) === settled) tails.delete(seriesId); });
 	return run;
 }
 

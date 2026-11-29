@@ -82,6 +82,8 @@ describe('grid stills against fakes', () => {
 		expect(settled.added).toBe(2);
 		const stills = settled.project.production.assets;
 		expect(stills.map((asset) => [asset.card_id, asset.kind, asset.grid?.panel, asset.width])).toEqual([['c0', 'image', 0, 1280], ['c1', 'image', 1, 1280]]);
+		// ADR 0013: each still keeps its grid's Higgsfield job id for filing, and no generation record (so Review Room keeps the shot's image prompt).
+		expect(stills.map((asset) => [asset.job_id, asset.generation])).toEqual([[sent.job_id, undefined], [sent.job_id, undefined]]);
 		const again = await quoteGrids(deps, settled.project, 'g1');
 		expect(again.ok && again.grids).toEqual([]);
 	});
