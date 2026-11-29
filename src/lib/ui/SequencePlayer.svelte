@@ -33,7 +33,7 @@
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import Pick from '$lib/ui/controls/Pick.svelte';
 	import { cutKey, framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
-	import { cutFps, dropPicked, moveRun, pickEntries, wholeFrame, type Picking } from '$lib/domain/cut-edits';
+	import { cutFps, dropPicked, moveRun, pickEntries, splitEntry, splitPoint, wholeFrame, type Picking } from '$lib/domain/cut-edits';
 	import { canRedo, canUndo, emptyHistory, record, redo, redoLabel, undo, undoLabel } from '$lib/domain/undo-history';
 	import { shotCardFacts } from '$lib/domain/shot-card';
 	import { pickFor } from '$lib/domain/takes';
@@ -855,6 +855,34 @@
 		restore(step.entries);
 	}
 
+	// --- Split (V1S-560): the entry under the playhead in two at the playhead, one undo step.
+	const editable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
+	const canSplit = $derived(editable && !!current && splitPoint(current, playhead, editFps) !== null);
+	/** A short word after a refused key, under the deck. */
+	let notice = $state('');
+	let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+	function say(words: string) {
+		notice = words;
+		if (noticeTimer) clearTimeout(noticeTimer);
+		noticeTimer = setTimeout(() => (notice = ''), 2600);
+	}
+
+	function splitAtPlayhead() {
+		if (!editable || !current) { if (frozen) say('A locked cut can’t be split'); return; }
+		const halves = splitEntry(current, playhead, editFps, crypto.randomUUID());
+		if (!halves) { say('Too near the entry’s edge to split (2 frames)'); return; }
+		remember('split');
+		const at = index;
+		clips.splice(at, 1, ...halves);
+		// Its suggested trims now belong to whichever half they fall in.
+		const list = suggestions[halves[0].id];
+		if (list) suggestions = { ...suggestions, [halves[1].id]: list };
+		pruneSuggestions(halves[0].id);
+		pruneSuggestions(halves[1].id);
+		startClip(at + 1);
+		scheduleSave();
+	}
+
 	/** Step whole frames, pausing; crossing a clip edge continues into the neighbouring clip. */
 	function step(frames: number) {
 		if (!current) return;
@@ -913,6 +941,7 @@
 		if (action?.type === 'toggle-play') { event.preventDefault(); togglePause(); return; }
 		if (action?.type === 'drop') { if (source.kind === 'cut') { event.preventDefault(); dropPickedEntries(); } return; }
 		if (action?.type === 'loop') { event.preventDefault(); toggleLoop(); return; }
+		if (action?.type === 'split') { if (source.kind === 'cut') { event.preventDefault(); splitAtPlayhead(); } return; }
 		if (action?.type === 'undo' || action?.type === 'redo') { if (source.kind === 'cut') { event.preventDefault(); if (action.type === 'undo') undoEdit(); else redoEdit(); } return; }
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		if (event.key === 'Escape') { if (!inline) close(); }
@@ -1163,6 +1192,9 @@
 		<div class="deck">
 		<div class="transport" role="group" aria-label="Transport">
 			{@render transportKeys()}
+			{#if lanes === 'edit' && source.kind === 'cut'}
+				<button type="button" class="ib cut" onclick={splitAtPlayhead} disabled={!canSplit} aria-label="Split at the playhead" title={frozen ? 'A locked cut can’t be split' : canSplit ? 'Split the entry at the playhead (S)' : 'Split the entry at the playhead (S) · not within 2 frames of its edge'}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="3.6" cy="10.4" r="1.9" /><circle cx="10.4" cy="10.4" r="1.9" /><path d="M4.9 9 10.6 1.6M9.1 9 3.4 1.6" stroke-linecap="round" /></svg></button>
+			{/if}
 			{#if lanes === 'edit'}
 				<button type="button" class="tg loop" aria-pressed={looping} onclick={toggleLoop} disabled={!clips.length} title={looping ? 'Looping the picked entries, or the entry under the playhead · click to stop (L)' : 'Loop the picked entries, or the entry under the playhead (L)'}>Loop</button>
 			{/if}
@@ -1206,6 +1238,7 @@
 		{/if}
 		</div>
 		{#if error}<p class="said bad" role="alert">{error}</p>{/if}
+		{#if notice}<p class="said" role="status">{notice}</p>{/if}
 		{#if skipped.length}<p class="said">Not analysed: {skipped.join(' · ')}</p>{/if}
 	</div>
 
@@ -1512,6 +1545,7 @@
 	.inline .zkeys, .inline .ukeys { display: inline-flex; flex: none; align-items: center; }
 	.inline .ukeys { gap: 1px; }
 	.inline .loop { margin-left: 6px; }
+	.inline .cut { margin-left: 4px; }
 	.inline .lanes { flex: none; padding: 6px 14px 12px; }
 	.inline.edit .lanes { padding: 4px 10px 12px; }
 	.inline .empty { height: 100px; }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { cutFps, dropPicked, edgeTargets, inTrimStarts, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, wholeFrame } from '../../src/lib/domain/cut-edits';
+import { cutFps, dropPicked, edgeTargets, inTrimStarts, joinRamps, layRamp, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, splitEntry, wholeFrame } from '../../src/lib/domain/cut-edits';
+import { programElapsed, rateAt, type SpeedPoint } from '../../src/lib/media/speed-curve';
 
 describe('cutFps', () => {
 	test('24 when the takes say nothing', () => {
@@ -175,5 +176,74 @@ describe('inTrimStarts', () => {
 	});
 	test('earlier entries never move', () => {
 		expect(inTrimStarts(starts, 3, 2, 0.5).slice(0, 3)).toEqual([0, 2, 5]);
+	});
+});
+
+describe('splitEntry (V1S-560)', () => {
+	const fps = 24;
+	const entry = { id: 'e1', in: 1, out: 4, speed: undefined as SpeedPoint[] | undefined };
+
+	test('cuts the trim in two at the playhead, on the frame it shows', () => {
+		const halves = splitEntry(entry, (48 + 0.5) / fps, fps, 'e2')!;
+		expect(halves[0]).toEqual({ id: 'e1', in: 1, out: 2, speed: undefined });
+		expect(halves[1]).toEqual({ id: 'e2', in: 2, out: 4, speed: undefined });
+	});
+
+	test('is refused within 2 frames of either edge', () => {
+		expect(splitEntry(entry, 1 + 1.5 / fps, fps, 'e2')).toBeNull();
+		expect(splitEntry(entry, 4 - 0.5 / fps, fps, 'e2')).toBeNull();
+		expect(splitEntry(entry, 4 - 1.5 / fps, fps, 'e2')).not.toBeNull();
+		expect(splitEntry(entry, 1 + 2 / fps, fps, 'e2')).not.toBeNull();
+	});
+
+	test('divides a ramp so the halves play as the whole did', () => {
+		const speed = [{ x: 0, rate: 1 }, { x: 0.5, rate: 3 }, { x: 1, rate: 1.5 }];
+		const ramped = { ...entry, speed };
+		const [a, b] = splitEntry(ramped, 2.2, fps, 'e2')!;
+		const whole = programElapsed(speed, 3);
+		expect(programElapsed(a.speed, a.out - a.in) + programElapsed(b.speed, b.out - b.in)).toBeCloseTo(whole, 2);
+		// The rate at every moment is the same as before.
+		for (const t of [1.1, 1.6, 2.1, 2.5, 3, 3.9]) {
+			const half = t < a.out ? a : b;
+			expect(rateAt(half.speed, (t - half.in) / (half.out - half.in))).toBeCloseTo(rateAt(speed, (t - 1) / 3), 1);
+		}
+	});
+
+	test('a flat half stays flat', () => {
+		const speed = [{ x: 0, rate: 1 }, { x: 0.5, rate: 1 }, { x: 0.75, rate: 2.5 }, { x: 1, rate: 2.5 }];
+		const [a, b] = splitEntry({ ...entry, speed }, 2.4, fps, 'e2')!;
+		expect(a.speed).toBeUndefined();
+		expect(b.speed).toBeDefined();
+	});
+});
+
+describe('layRamp and joinRamps (V1S-561)', () => {
+	const curve = [{ x: 0, rate: 1 }, { x: 0.4, rate: 2.5 }, { x: 1, rate: 1 }];
+
+	test('a ramp laid across a run plays the same through each entry', () => {
+		const spans = [2, 1, 3];
+		const pieces = layRamp(curve, spans);
+		expect(pieces).toHaveLength(3);
+		const whole = programElapsed(curve, 6);
+		expect(pieces.reduce((sum, piece, i) => sum + programElapsed(piece, spans[i]), 0)).toBeCloseTo(whole, 2);
+		expect(rateAt(pieces[1], 0.4)).toBeCloseTo(rateAt(curve, (2 + 0.4) / 6), 1);
+	});
+
+	test('joined back, the pieces give the curve again', () => {
+		const spans = [2, 1, 3];
+		const joined = joinRamps(layRamp(curve, spans), spans)!;
+		for (const x of [0, 0.1, 0.33, 0.4, 0.5, 0.8, 1]) expect(rateAt(joined, x)).toBeCloseTo(rateAt(curve, x), 1);
+		expect(joined.length).toBeLessThanOrEqual(6);
+	});
+
+	test('a flat run lays flat pieces and joins to no ramp', () => {
+		expect(layRamp(undefined, [1, 2])).toEqual([undefined, undefined]);
+		expect(joinRamps([undefined, undefined], [1, 2])).toBeUndefined();
+	});
+
+	test('one ramped entry beside a flat one joins into one curve', () => {
+		const joined = joinRamps([[{ x: 0, rate: 2 }, { x: 1, rate: 2 }], undefined], [1, 1])!;
+		expect(rateAt(joined, 0.25)).toBeCloseTo(2, 1);
+		expect(rateAt(joined, 0.75)).toBeCloseTo(1, 1);
 	});
 });

@@ -77,11 +77,11 @@ export function frameTimecode(seconds: number, fps: number): string {
 	return `${pad(Math.floor(whole / 60))}:${pad(whole % 60)}:${pad(frames % rate)}`;
 }
 
-export type CutAction = { type: 'toggle-play' } | { type: 'drop' } | { type: 'undo' } | { type: 'redo' } | { type: 'loop' };
+export type CutAction = { type: 'toggle-play' } | { type: 'drop' } | { type: 'undo' } | { type: 'redo' } | { type: 'loop' } | { type: 'split' };
 
 /**
  * Cut's player (spec: Cut editing tools): Space plays and pauses, Delete or Backspace drops the picked entries,
- * Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z redoes, L loops.
+ * Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z redoes, L loops, S splits at the playhead.
  */
 export function cutKey(event: KeyLike): CutAction | null {
 	if (event.altKey) return null;
@@ -90,5 +90,6 @@ export function cutKey(event: KeyLike): CutAction | null {
 	if (key === ' ') return { type: 'toggle-play' };
 	if (key === 'Delete' || key === 'Backspace') return { type: 'drop' };
 	if (key === 'l') return { type: 'loop' };
+	if (key === 's') return { type: 'split' };
 	return null;
 }

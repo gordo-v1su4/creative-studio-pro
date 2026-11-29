@@ -88,3 +88,10 @@ test("Cut's player: L turns the loop on and off; with Cmd, Ctrl or Alt it does n
 	expect(cutKey({ key: 'l', metaKey: true })).toBeNull();
 	expect(cutKey({ key: 'l', altKey: true })).toBeNull();
 });
+
+test("Cut's player: S splits at the playhead; with Cmd, Ctrl or Alt it does nothing", () => {
+	expect(cutKey({ key: 's' })).toEqual({ type: 'split' });
+	expect(cutKey({ key: 'S' })).toEqual({ type: 'split' });
+	expect(cutKey({ key: 's', metaKey: true })).toBeNull();
+	expect(cutKey({ key: 's', ctrlKey: true })).toBeNull();
+});

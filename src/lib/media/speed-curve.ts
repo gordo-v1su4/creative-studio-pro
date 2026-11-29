@@ -88,3 +88,56 @@ export function fractionAtProgram(points: readonly SpeedPoint[] | null | undefin
 	}
 	return 1;
 }
+
+/** Points spread over a span to measure how far one curve strays from another. */
+const FIT_GRID = Array.from({ length: 129 }, (_, i) => i / 128);
+/** How far a fitted curve may stray from what it stands for, in rate (×). */
+const FIT_TOLERANCE = 0.01;
+/** A ramp holds at most this many points (the cut entry schema's limit). */
+const MAX_POINTS = 64;
+
+function worstMiss(points: SpeedPoint[], target: (x: number) => number, xs: readonly number[] = FIT_GRID): { x: number; miss: number } {
+	let worst = { x: 0, miss: 0 };
+	for (const x of xs) {
+		const miss = Math.abs(rateAt(points, x) - target(x));
+		if (miss > worst.miss) worst = { x, miss };
+	}
+	return worst;
+}
+
+/**
+ * A curve that plays like `target` (a rate for every x in 0..1): its points at `seeds` and both ends, plus as few
+ * more as it takes to stay within a hundredth of a × of it everywhere. How a ramp is cut at a split or laid across a run.
+ */
+export function fitSpeed(target: (x: number) => number, seeds: readonly number[] = []): SpeedPoint[] {
+	const at = (x: number) => ({ x, rate: target(x) });
+	let points = normalizeSpeed([0, ...seeds.filter((x) => x > 0 && x < 1), 1].map(at));
+	for (;;) {
+		const worst = worstMiss(points, target);
+		if (worst.miss <= FIT_TOLERANCE || points.length >= MAX_POINTS) return points;
+		points = normalizeSpeed([...points, at(worst.x)]);
+	}
+}
+
+/**
+ * The fewest of `points` that still play like `target`: from the two ends, the point that brings the curve closest to
+ * it is added, again and again, until the curve stays within a few hundredths of a × everywhere.
+ */
+export function simplifySpeed(points: readonly SpeedPoint[], target: (x: number) => number, tolerance = FIT_TOLERANCE * 3): SpeedPoint[] {
+	const all = normalizeSpeed(points);
+	const xs = [...FIT_GRID, ...all.map((p) => p.x)];
+	let kept = [all[0], all[all.length - 1]];
+	let rest = all.slice(1, -1);
+	let miss = worstMiss(kept, target, xs).miss;
+	while (miss > tolerance && rest.length) {
+		let best = { at: 0, miss: Infinity };
+		rest.forEach((point, at) => {
+			const tried = worstMiss(normalizeSpeed([...kept, point]), target, xs).miss;
+			if (tried < best.miss) best = { at, miss: tried };
+		});
+		kept = normalizeSpeed([...kept, rest[best.at]]);
+		rest = rest.filter((_, n) => n !== best.at);
+		miss = best.miss;
+	}
+	return kept;
+}

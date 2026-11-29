@@ -1,7 +1,8 @@
 /**
  * Edits on a cut's entries, in whole frames (spec: Cut editing tools, #75). Pure: the player and the
- * timeline call it, nothing here touches the DOM. Later tickets add split and ramps.
+ * timeline call it, nothing here touches the DOM.
  */
+import { fitSpeed, isFlat, normalizeSpeed, rateAt, simplifySpeed, type SpeedPoint } from '../media/speed-curve';
 
 /** The cut's frame rate: the rate most of its takes report, 24 when they report none. */
 export function cutFps(rates: Array<number | undefined>): number {
@@ -128,4 +129,77 @@ export function dropPicked<T extends { id: string }>(list: T[], picked: string[]
 	const gone = new Set(picked);
 	const kept = list.filter((entry) => !gone.has(entry.id));
 	return kept.length ? kept : list.slice(0, 1);
+}
+
+/** Nearest an entry can be split to either of its edges, in frames. */
+export const SPLIT_MARGIN = 2;
+
+/**
+ * Split an entry in two at `at` (take seconds, where the playhead stands): the first half keeps the entry's id and ends
+ * on the frame boundary before the frame shown, the second (`newId`) starts there. Both play the same take, and a ramp
+ * is divided so the halves play as the whole did. Null within 2 frames of either edge (V1S-560).
+ */
+export function splitEntry<T extends { id: string; in: number; out: number; speed?: SpeedPoint[] | undefined }>(entry: T, at: number, fps: number, newId: string): [T, T] | null {
+	const cut = splitPoint(entry, at, fps);
+	if (cut === null) return null;
+	const round = (n: number) => Math.round(n * 1e6) / 1e6;
+	const [first, second] = layRamp(entry.speed, [cut - entry.in, entry.out - cut]);
+	return [
+		{ ...entry, out: round(cut), speed: first },
+		{ ...entry, id: newId, in: round(cut), speed: second }
+	];
+}
+
+/** Where a split at `at` (take seconds) would cut the entry, or null within 2 frames of an edge. Cheap: no ramp work. */
+export function splitPoint(entry: { in: number; out: number }, at: number, fps: number): number | null {
+	const cut = Math.floor(at * fps + 1e-6) / fps;
+	if (entry.out - entry.in <= 0 || cut - entry.in < SPLIT_MARGIN / fps - 1e-6 || entry.out - cut < SPLIT_MARGIN / fps - 1e-6) return null;
+	return cut;
+}
+
+/** Where each of a run's entries sits in the run's curve (x 0..1 over their kept spans laid end to end). */
+function runBounds(spans: number[]): Array<[number, number]> {
+	const total = spans.reduce((sum, span) => sum + Math.max(0, span), 0);
+	let from = 0;
+	return spans.map((span) => {
+		const to = total > 0 ? from + Math.max(0, span) / total : from;
+		const bounds: [number, number] = [from, to];
+		from = to;
+		return bounds;
+	});
+}
+
+/**
+ * One ramp laid across a run of entries (their kept spans `spans`, in take seconds): each entry's own piece of it,
+ * undefined where the piece is flat (V1S-561). Split uses it too, with the two halves as the run.
+ */
+export function layRamp(curve: SpeedPoint[] | undefined, spans: number[]): Array<SpeedPoint[] | undefined> {
+	if (isFlat(curve)) return spans.map(() => undefined);
+	const anchors = normalizeSpeed(curve).map((p) => p.x);
+	return runBounds(spans).map(([from, to]) => {
+		const width = to - from;
+		if (width <= 0) return undefined;
+		const piece = fitSpeed((x) => rateAt(curve, from + x * width), anchors.map((x) => (x - from) / width));
+		return isFlat(piece) ? undefined : piece;
+	});
+}
+
+/** A run's pieces joined back into the one curve shown across the run; undefined when every piece is flat. */
+export function joinRamps(pieces: Array<SpeedPoint[] | undefined>, spans: number[]): SpeedPoint[] | undefined {
+	if (pieces.every((piece) => isFlat(piece))) return undefined;
+	const bounds = runBounds(spans);
+	const target = (x: number) => {
+		const i = Math.max(0, bounds.findIndex(([from, to], n) => x < to || n === bounds.length - 1));
+		const [from, to] = bounds[i];
+		return rateAt(pieces[i], to > from ? (x - from) / (to - from) : 0);
+	};
+	// A jump between two pieces is kept as a steep step just before the boundary.
+	const STEP = 0.002;
+	const points = pieces.flatMap((piece, i) => {
+		const [from, to] = bounds[i];
+		const last = i === pieces.length - 1;
+		return normalizeSpeed(piece).map((p) => ({ x: p.x === 1 && !last ? Math.max(from, to - STEP) : from + p.x * (to - from), rate: p.rate }));
+	});
+	const joined = simplifySpeed(points, target);
+	return isFlat(joined) ? undefined : joined;
 }
