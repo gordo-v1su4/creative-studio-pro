@@ -5,7 +5,7 @@
 	 * (decision 15). The open group lists its shots by number and line, with their review status.
 	 *
 	 * Shots look 5 (GitHub #51 / V1S-528): the open scene shows by brighter text and a teal code, never a fill;
-	 * only the selected shot is filled. Folded (the chevron, or `[`), the column is 58px of codes: each scene's
+	 * only the selected shot is filled. Folded (the chevron, or `[`), the column is 64px of codes: each scene's
 	 * three-letter code and the open scene's shot numbers, the names in tooltips.
 	 *
 	 * Prep look 3 (GitHub #58 / V1S-536): on the Prep stage the same list holds references instead. The kinds are the
@@ -186,7 +186,7 @@
 	</button>
 	{#if open && shut !== group.group_id}
 		{@const roomHref = project ? sceneRoomLink(page.data.reviewRoomUrl, project, group.group_id) : null}
-		{#if roomHref && !folded}<a class="cp room" href={roomHref} target="_blank" rel="noopener" title="Open this scene's folder in Review Room">Open in Review Room</a>{/if}
+		{#if roomHref}<a class="cp room" href={roomHref} target="_blank" rel="noopener" title="Open this scene's folder in Review Room">Open in Review Room</a>{/if}
 		<ul>
 			{#each shots as shot (shot.id)}
 				<li data-status={shot.status} draggable="true" ondragstart={(event) => { event.dataTransfer?.setData(SHOT_DRAG, shot.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove'; }}>
@@ -232,7 +232,7 @@
 				<span class="num">{String(i + 1).padStart(2, '0')}</span><span class="name">{row.label}</span><span class="cp line">{row.line}</span>
 			</button>
 		{/each}
-		{#if (levels.next || fresh) && !folded}<p class={['cp lock', fresh && 'long']}>{fresh ? 'Names lock as each level is approved, and stay the same in Review Room' : 'Names lock as each level is approved'}</p>{/if}
+		{#if levels.next || fresh}<p class={['cp lock', fresh && 'long']}>{fresh ? 'Names lock as each level is approved, and stay the same in Review Room' : 'Names lock as each level is approved'}</p>{/if}
 	{/if}
 	{#if !fresh}<p class="cp head"><span class="lab">{levels ? 'Scenes' : 'Outline'}</span><span class="said" aria-live="polite">{over?.line ?? said}</span>{#if !levels}{@render foldButton()}{/if}</p>{/if}
 	{#if fresh}
@@ -243,7 +243,7 @@
 		<p class="none" title="No shots yet">{folded ? '—' : 'No shots yet'}</p>
 	{:else}
 		{#each placed.scenes as group (group.group_id)}{@render groupRow(group)}{/each}
-		{#if placed.scenes.length && placed.unplaced.length && !folded}<p class="cp head sub" title="Groups that are not scenes. Drag a shot onto a scene to place it; it keeps its code.">Unplaced</p>{/if}
+		{#if placed.scenes.length && placed.unplaced.length}<p class="cp head sub" title="Groups that are not scenes. Drag a shot onto a scene to place it; it keeps its code.">Unplaced</p>{/if}
 		{#each placed.unplaced as group (group.group_id)}{@render groupRow(group)}{/each}
 	{/if}
 	{/if}
@@ -306,16 +306,16 @@
 	li[data-ref='needs'] .num { color: var(--color-amber); }
 	li[data-ref] .shot[aria-current='true'] .num { color: var(--color-teal); }
 
-	/* Folded to codes: only the codes and numbers are left, centred; the names are in the tooltips. */
-	.tree.folded .head { justify-content: center; padding: 4px 0 6px; }
-	.tree.folded .head .lab, .tree.folded .said { display: none; }
-	.tree.folded .fold { margin: -4px 0; }
-	.tree.folded .group, .tree.folded .level, .tree.folded .shot { justify-content: center; gap: 0; padding: 0; }
+	/* Folded to codes (Approval fix 2, GitHub #85 / V1S-563: "folded lists keep their tree"): only the names go. Every
+	   code keeps its place, size and indent from the open tree (kinds or scenes at 8px, their items tabbed in at 16px),
+	   and the column's right side closes in on them. The names are in the tooltips. */
+	/* The headings, the "Names lock" line, "Unplaced" and the Review Room link keep their height, hidden, so nothing under
+	   them moves up. */
+	.tree.folded .head .lab, .tree.folded .said { width: 0; visibility: hidden; }
+	.tree.folded :is(.lock, .head.sub, .room) { visibility: hidden; white-space: nowrap; }
+	.tree.folded .group, .tree.folded .level, .tree.folded .shot { gap: 0; }
 	.tree.folded .name, .tree.folded .count, .tree.folded .level .line { display: none; }
-	.tree.folded .group .code, .tree.folded .shot .num { width: auto; text-align: center; }
-	.tree.folded .shot { height: 20px; }
-	.tree.folded .shot .num { font-size: 10px; }
-	.tree.folded .none { padding: 4px 0; text-align: center; }
+	.tree.folded .group .code, .tree.folded .shot .num { width: auto; overflow: visible; }
 
 	/* Look fix 5 (GitHub #66 / V1S-543, operator 2026-11-28: "single code"): folded, the code under the pointer grows,
 	   alone, like a dock without the neighbours. A transform on the code only, so no row and no grid column moves; it
@@ -325,7 +325,8 @@
 		.tree.folded :is(.group:hover .code, .level:hover .num, .shot:hover .num) { transform: scale(1.4); }
 	}
 
-	/* The page's grid column follows the fold: 58px of codes. It already animates its columns; the fold runs at ~200ms. */
-	:global(.work-area:has(.wa-outline .tree.folded)) { --outline-width: 58px !important; }
+	/* The page's grid column follows the fold: just wide enough for a tabbed-in four-character code. It already
+	   animates its columns; the fold runs at ~200ms. */
+	:global(.work-area:has(.wa-outline .tree.folded)) { --outline-width: 64px !important; }
 	:global(.work-area:has(.wa-outline .tree[data-folding])) { transition-duration: 200ms !important; }
 </style>

@@ -147,7 +147,8 @@
 </section>
 
 <style>
-	.open { position: relative; grid-column: span var(--span); grid-row: span var(--rows); display: grid; grid-template-columns: var(--pw) minmax(180px, 300px); gap: 16px; align-items: start; min-width: 0; border-radius: 8px; padding: 6px; background: var(--color-selected); outline: none; }
+	/* Like a selected card (Approval fix 2, #85 / V1S-563): lit at the top left, darkening to the bottom-right corner. */
+	.open { position: relative; grid-column: span var(--span); grid-row: span var(--rows); display: grid; grid-template-columns: var(--pw) minmax(180px, 300px); gap: 16px; align-items: start; min-width: 0; border-radius: 8px; padding: 6px; background: linear-gradient(135deg, oklch(.265 .0044 70), oklch(.235 .004 70) 45%, oklch(.165 .0034 70)); outline: none; }
 	.open.stacked { grid-column: 1 / -1; grid-row: auto; grid-template-columns: minmax(0, 1fr); }
 	.left { position: relative; display: flex; min-width: 0; flex-direction: column; gap: 6px; }
 	/* The open sheet keeps 16:9 at any width and fills its frame; the frame is only as wide as fits the screen. */
