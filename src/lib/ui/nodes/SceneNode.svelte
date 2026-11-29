@@ -49,16 +49,18 @@
 </article>
 
 <style>
-	.scene-node { width: 1120px; display: grid; gap: 10px; padding: 14px 14px 16px; border: 1px solid oklch(.365 .004 70); background: oklch(.173 .004 70); color: oklch(.902 .004 70); }
-	.scene-node.selected { border-color: var(--color-graphite-400); box-shadow: 0 0 0 1px var(--color-graphite-400); background: oklch(.196 .004 70); }
-	header { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-	header b { font-size: 15px; font-weight: 600; color: oklch(.957 .004 70); }
-	header small { flex: none; color: oklch(.672 .004 70); font: 11px var(--font-mono); }
-	header button { flex: none; border: 1px solid oklch(.301 .004 70); background: transparent; color: oklch(.750 .004 70); padding: 1px 7px; font: 10px var(--font-mono); cursor: pointer; }
-	header button:hover { border-color: oklch(.428 .004 70); color: oklch(.902 .004 70); }
+	/* Look fix 6: a tone block with round corners, no line; selected takes the graphite fill, as a shot does. */
+	.scene-node { width: 1120px; display: grid; gap: 10px; padding: 12px 12px 14px; border-radius: 10px; background: oklch(.15 .0032 70 / .85); color: var(--color-ink); transition: background-color 140ms ease-out; }
+	.scene-node:hover { background: oklch(.2 .0036 70 / .7); }
+	.scene-node.selected { background: var(--color-selected); }
+	header { display: flex; align-items: center; gap: 10px; min-width: 0; }
+	header b { font: 400 14px var(--font-sans); color: var(--color-ink); }
+	header small { flex: none; color: var(--color-ink-3); font: 10.5px var(--font-mono); }
+	header button { flex: none; height: 20px; border: 0; border-radius: 5px; background: transparent; color: var(--color-ink-3); padding: 1px 7px 0 8px; font: 9.5px var(--font-mono); letter-spacing: .11em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+	header button:hover { background: oklch(.2 .0036 70 / .7); color: var(--color-ink); }
 	.glimpses { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-	figure { margin: 0; aspect-ratio: 16 / 9; overflow: hidden; background: oklch(.131 .004 70); border: 1px solid oklch(.244 .004 70); }
+	figure { margin: 0; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 5px; background: var(--color-raised); }
 	figure :global(canvas), figure img { display: block; width: 100%; height: 100%; object-fit: cover; }
-	.none { display: grid; place-items: center; height: 100%; color: oklch(.516 .004 70); font: 600 9px var(--font-mono); text-transform: uppercase; }
+	.none { display: grid; place-items: center; height: 100%; color: var(--color-ink-3); font: 400 9.5px var(--font-mono); letter-spacing: .11em; text-transform: uppercase; white-space: nowrap; }
 	.wide { grid-column: 1 / -1; aspect-ratio: auto; padding: 24px 0; }
 </style>

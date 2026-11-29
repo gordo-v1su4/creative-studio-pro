@@ -47,6 +47,8 @@
 		code?: string | null;
 		/** A missing shot (no take yet) plays as this text card (V1S-495). */
 		slate?: { src: string; assetId: string } | null;
+		/** On a row laid out right to left (a group board snakes), links come in on the right and leave on the left. */
+		flip?: boolean;
 	};
 
 	let { data, selected }: NodeProps = $props();
@@ -150,8 +152,8 @@
 	}
 </script>
 
-<Handle type="target" position={Position.Left} />
-<Handle type="source" position={Position.Right} />
+<Handle type="target" position={story.flip ? Position.Right : Position.Left} />
+<Handle type="source" position={story.flip ? Position.Left : Position.Right} />
 
 {#if card && facts}
 	<NodeToolbar position={Position.Bottom} offset={6}>
@@ -245,10 +247,11 @@
 </div>
 
 <style>
-	.node { width: 240px; border-radius: 9px; background: var(--color-panel); }
+	.node { width: 240px; border-radius: 9px; }
 	.awaiting { display: flex; aspect-ratio: 16 / 10; flex-direction: column; justify-content: center; gap: 6px; border-radius: 9px; background: var(--color-raised); padding: 0 18px; text-align: center; color: var(--color-ink-3); }
 	.awaiting p { margin: 0; font-size: 11.5px; line-height: 1.5; }
-	.bar { display: flex; flex-direction: column; gap: 3px; border-radius: 8px; background: var(--color-raised); padding: 4px; box-shadow: 0 10px 24px rgb(0 0 0 / 0.6); }
+	/* The shot's actions: a strip on the bar tone, no line or shadow (Look fix 6). */
+	.bar { display: flex; flex-direction: column; gap: 3px; border-radius: 8px; background: var(--bar-tone); padding: 4px; }
 	.row { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
 	.count { padding: 0 4px; color: var(--color-ink-2); font: 10.5px var(--font-mono); }
 	.row label, .opt { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; color: var(--color-ink-3); }

@@ -55,12 +55,11 @@
 	import AnimatePanel from '$lib/ui/AnimatePanel.svelte';
 	import { ASSEMBLY_VIEW, assemblyPlay, assemblyViews, type AssemblyItem, CUT_VIEW, cutShots, cutViews, groupOf, groupsOf, isAssemblyView, isBoardView, isCutView, MAIN_GROUP, sceneGlimpse, sceneShots, nextGroupName } from '$lib/domain/groups';
 	import { readingOrder } from '$lib/domain/board-order';
-	import Pick from '$lib/ui/controls/Pick.svelte';
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { sceneRoomLink } from '$lib/domain/review-room-links';
-	import { SEED, connect, deriveSpine, disconnect, linksOf, spineOf, type SpineLink } from '$lib/domain/spine';
+	import { SEED, connect, deriveSpine, disconnect, linksOf, orderLinks, putAfter, spineOf, takeOut, type SpineLink } from '$lib/domain/spine';
 	import type { Project, ProjectSummary, CanvasLayout, ShotReference } from '$lib/domain/schemas';
 	import { previousPick } from '$lib/domain/shot-references';
 	import { prepEntries } from '$lib/domain/prep';
@@ -344,6 +343,7 @@
 				: cutView ? cutShots(project.production, activeGroup.slice(CUT_VIEW.length)) : project.production.cards.filter((card) => groupOf(card) === activeGroup)).map((card) => ({ id: card.card_id, card }))
 			: Array.from({ length: 6 }, (_, order) => ({ id: `story-placeholder-${order}`, card: null }));
 		const chain = spineOf(project.production).chain.map((card) => card.card_id);
+		const lined = linedShots(project);
 		const storyNodes: Node[] = cardRecords.map(({ id, card }, index) => {
 			const savedNode = asm ? asmPlace(id) : cutView ? undefined : saved?.nodes.find((n) => n.node_id === id);
 			const takes = card ? takesFor(project.production, card.card_id, true) : [];
@@ -352,9 +352,10 @@
 			return {
 				id,
 				type: 'story_card',
-				position: { x: savedNode?.x ?? 760 + (index % 5) * 260, y: savedNode?.y ?? Math.floor(index / 5) * 300 },
+				position: lined.includes(id) ? linedPlace(lined.indexOf(id)) : { x: savedNode?.x ?? 760 + (index % 5) * 260, y: savedNode?.y ?? Math.floor(index / 5) * 300 },
 				data: {
 					card, order: index, spineIndex: spineIndex < 0 ? null : spineIndex, takes, pickId: pick?.asset_id ?? null,
+					flip: lined.includes(id) && Math.floor(lined.indexOf(id) / LINED_COLUMNS) % 2 === 1,
 					code: card ? shotCodeOf(project, card) : null,
 					slate: card && isMissingShot(project.production, card) ? { src: slateUrl(project.project_id, card.card_id), assetId: slateAssetId(card.card_id) } : null,
 					onPick: (takeId: string) => card && pickTake(card.card_id, takeId),
@@ -487,6 +488,25 @@
 	let renamingAssembly = $state<{ id: string; name: string } | null>(null);
 	/** The "+ Add to assembly" menu on the selection bar. */
 	let addMenuOpen = $state(false);
+	let moveMenuOpen = $state(false);
+	let addMenuButton = $state<HTMLButtonElement>();
+	let moveMenuButton = $state<HTMLButtonElement>();
+	/** The shots of the group on show, in story order: the spine's order first, shots off the spine after. */
+	function linedShots(project: Project): string[] {
+		if (isBoardView(activeGroup) || project.production.cards.length === 0) return [];
+		const inGroup = new Set(project.production.cards.filter((card) => groupOf(card) === activeGroup).map((card) => card.card_id));
+		const { chain, offSpine } = spineOf(project.production);
+		return [...chain, ...offSpine].map((card) => card.card_id).filter((id) => inGroup.has(id));
+	}
+	/** A group's shots are laid out in story order, four to a row, and linked one to the next (Look fix 6, operator
+	 *  2026-11-28: "already lined up and then connected from the one to the next"). The rows snake: every other row runs
+	 *  right to left, so the link at a row's end drops straight down instead of crossing the board. */
+	const LINED_COLUMNS = 4;
+	const linedPlace = (index: number) => {
+		const row = Math.floor(index / LINED_COLUMNS);
+		const col = row % 2 ? LINED_COLUMNS - 1 - (index % LINED_COLUMNS) : index % LINED_COLUMNS;
+		return { x: 760 + col * 320, y: row * 290 };
+	};
 	function renameAssembly() {
 		const editing = renamingAssembly;
 		renamingAssembly = null;
@@ -513,6 +533,14 @@
 				return { id: `${source}->${id}`, source, target: id, animated: true, deletable: false };
 			})];
 		}
+		// A group's board: one link from each shot to the next in story order, between the shots on the spine (a shot taken
+		// out of the order sits unlinked at the end). Unhook, Delete and dragging an end edit the order (takeOut, putAfter).
+		if (linedShots(project).length) {
+			const ordered = deriveSpine(project.production.cards, orderLinks(project.production));
+			const onSpine = new Set(ordered.ok ? ordered.chain.map((card) => card.card_id) : []);
+			const linked = linedShots(project).filter((id) => onSpine.has(id));
+			return [...voiceEdges.map((edge) => ({ ...edge, deletable: false })), ...linked.slice(1).map((to, i) => ({ id: `${linked[i]}->${to}`, type: 'spine', source: linked[i], target: to, reconnectable: true, data: { spine: true, lined: true } }))];
+		}
 		// Spine links are the editable connectors: drag an end to rehook, drop it on empty canvas or press Delete to unhook.
 		const storyEdges = linksOf(project.production).map(({ from, to }) => {
 			const source = from === SEED ? project.seed.seed_id : from;
@@ -529,9 +557,12 @@
 		sendBoardCommand({ command: 'rewire_spine', links });
 	}
 
+	/** On a lined-up group board a link says "this shot comes next": hooking one puts the shot there (putAfter). */
+	const linedBoard = () => !!activeProject && linedShots(activeProject).length > 0;
+
 	function wouldConnect(from: string, to: string): SpineLink[] | null {
 		if (!activeProject || !isBeat(to) || (from !== SEED && !isBeat(from)) || from === to) return null;
-		const links = connect(linksOf(activeProject.production), from, to);
+		const links = linedBoard() ? putAfter(orderLinks(activeProject.production), from, to) : connect(linksOf(activeProject.production), from, to);
 		return deriveSpine(activeProject.production.cards, links).ok ? links : null;
 	}
 
@@ -547,6 +578,12 @@
 	function onSpineReconnect(oldEdge: Edge, connection: { source: string; target: string }) {
 		if (!activeProject) return;
 		const from = linkEnd(connection.source);
+		if (oldEdge.data?.lined) {
+			const moved = wouldConnect(from, connection.target);
+			if (moved) rewire(moved);
+			else adoptProject(activeProject);
+			return;
+		}
 		const links = connect(disconnect(linksOf(activeProject.production), linkEnd(oldEdge.source), oldEdge.target), from, connection.target);
 		if (deriveSpine(activeProject.production.cards, links).ok) rewire(links);
 		else adoptProject(activeProject);
@@ -555,6 +592,7 @@
 	function onSpineReconnectEnd(_event: MouseEvent | TouchEvent, edge: Edge, _handle: unknown, state: { isValid: boolean | null }) {
 		// Dropped on empty canvas: the connector comes off.
 		if (!activeProject || state.isValid || !edge.data?.spine) return;
+		if (edge.data?.lined) return rewire(takeOut(orderLinks(activeProject.production), edge.target));
 		rewire(disconnect(linksOf(activeProject.production), linkEnd(edge.source), edge.target));
 	}
 
@@ -562,7 +600,7 @@
 		// Only spine connectors can be deleted from the board; shots, seed and voices stay.
 		const spine = doomed.filter((edge) => edge.data?.spine);
 		if (spine.length === 0 || !activeProject) return false;
-		rewire(spine.reduce((links, edge) => disconnect(links, linkEnd(edge.source), edge.target), linksOf(activeProject.production)));
+		rewire(spine.reduce((links, edge) => (edge.data?.lined ? takeOut(links, edge.target) : disconnect(links, linkEnd(edge.source), edge.target)), linedBoard() ? orderLinks(activeProject.production) : linksOf(activeProject.production)));
 		return { nodes: [], edges: spine };
 	}
 
@@ -1284,6 +1322,8 @@
 	async function persistLayout() {
 		// A cut view lays shots out in play order for the moment; their places in their own groups stay as saved.
 		if (!activeProject || isBoardView(activeGroup)) return;
+		// Shots laid out in story order keep the places saved for them; only places of their own are written.
+		const lined = new Set(linedShots(activeProject));
 		savingLayout = true;
 		try {
 			const next: CanvasLayout = {
@@ -1297,8 +1337,8 @@
 						node_id: n.id,
 						type,
 						lane: previous?.lane ?? (type === 'voice' ? 'voices' : type === 'story_card' ? 'storyboard' : 'seeds'),
-						x: n.position.x,
-						y: n.position.y,
+						x: lined.has(n.id) && previous ? previous.x : n.position.x,
+						y: lined.has(n.id) && previous ? previous.y : n.position.y,
 						width: previous?.width ?? 320,
 						height: previous?.height ?? (type === 'voice' ? 280 : 400)
 					};
@@ -1715,7 +1755,7 @@
 				</div>
 			{:else if activeProject && canvasOpen}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="relative h-full" ondragover={boardDragOver} ondrop={boardDrop}>
+				<div class="board relative h-full" ondragover={boardDragOver} ondrop={boardDrop}>
 					<SvelteFlow
 						bind:nodes
 						bind:edges
@@ -1744,11 +1784,13 @@
 						onnodedragstop={onNodeDragStop}
 						onmoveend={scheduleLayoutSave}
 					>
+						<!-- The board sits on the page's glow (no ground of its own); the dots are a faint tone. -->
 						<Background
 							variant={BackgroundVariant.Dots}
 							gap={22}
-							size={1.4}
-							patternColor="oklch(.351 .004 70)"
+							size={1.2}
+							bgColor="transparent"
+							patternColor="oklch(.27 .004 70)"
 						/>
 						<Controls showLock={false} position="bottom-left" />
 						<FitOnOpen request={fitRequest} focus={focusRequest} done={() => { fitRequest = null; focusRequest = null; }} />
@@ -1756,15 +1798,15 @@
 					</SvelteFlow>
 					{#if cameFrom && activeProject}
 						{@const backTo = assemblyViews(activeProject.production).find((a) => a.group_id === cameFrom)}
-						{#if backTo}<button type="button" class="bar-key absolute left-3 top-3 z-[6]" onclick={() => showGroup(backTo.group_id)} title="Back to the assembly">← back to {backTo.name}</button>{/if}
+						{#if backTo}<button type="button" class="tg back-key absolute left-3 top-3 z-[6]" onclick={() => showGroup(backTo.group_id)} title="Back to the assembly">← back to {backTo.name}</button>{/if}
 					{/if}
 					{#if activeAssembly && selectedItems.length && activeProject}
 						{@const sceneCount = selectedItems.filter((i) => i.kind === 'scene').length}
 						<div class="sel-bar" role="group" aria-label="Selected in the assembly">
 							<span class="seq-cap">{sceneCount ? `${sceneCount} ${sceneCount === 1 ? 'scene' : 'scenes'} · ` : ''}{selectedSceneShots.length} shots</span>
-							<button type="button" class="bar-key agent" onclick={() => playSelection(selectedSceneShots)} title="Play in reading order: a scene plays its shots in story order (benched skipped), a single shot plays itself">▶ Play in order</button>
-							<button type="button" class="bar-key" onclick={removeSelectedFromAssembly} title="Take them out of this assembly (they stay in their scenes)">Remove from assembly</button>
-							<button type="button" class="bar-key" onclick={clearSelection}>Clear</button>
+							<button type="button" class="key" onclick={() => playSelection(selectedSceneShots)} title="Play in reading order: a scene plays its shots in story order (benched skipped), a single shot plays itself">▶ Play in order</button>
+							<button type="button" class="tg" onclick={removeSelectedFromAssembly} title="Take them out of this assembly (they stay in their scenes)">Remove from assembly</button>
+							<button type="button" class="tg" onclick={clearSelection}>Clear</button>
 						</div>
 					{/if}
 					{#if selectedBeats.length >= 1 && activeProject && !activeAssembly}
@@ -1772,30 +1814,37 @@
 						{@const assemblyTargets = (activeProject.production.assemblies ?? []).map((a) => ({ value: a.assembly_id, label: a.name, hint: String((a.shots ?? []).length + a.scenes.length) }))}
 						<div class="sel-bar" role="group" aria-label="Selected beats">
 							<span class="seq-cap">{selectedBeats.length} {selectedBeats.length === 1 ? 'shot' : 'shots'}</span>
-							{#if selectedBeats.length > 1}<button type="button" class="bar-key agent" onclick={() => playSelection()} title="Play their picks in reading order: row by row, left to right">▶ Play in order</button>{/if}
-							<!-- A menu anchored under its button (the bar is centred with a transform, which threw the shared picker off-screen). -->
-							<div class="asm-add" onfocusout={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as globalThis.Node | null)) addMenuOpen = false; }}>
-								<button type="button" class="bar-key" aria-haspopup="menu" aria-expanded={addMenuOpen} onclick={() => (addMenuOpen = !addMenuOpen)} onkeydown={(event) => { if (event.key === 'Escape') addMenuOpen = false; }} title="Add the selected shots to an assembly (they stay in their scenes)">+ Add to assembly ▾</button>
-								{#if addMenuOpen}
-									<ul class="asm-menu" role="menu" aria-label="Add to which assembly">
-										{#each assemblyTargets as target (target.value)}
-											<li role="none"><button type="button" role="menuitem" onclick={() => { addMenuOpen = false; addShotsToAssembly(target.value, [...selectedBeats]); }}><span>▦ {target.label}</span><small>{target.hint}</small></button></li>
+							{#if selectedBeats.length > 1}<button type="button" class="key" onclick={() => playSelection()} title="Play their picks in reading order: row by row, left to right">▶ Play in order</button>{/if}
+							<!-- Both menus drop out of the selection bar as the Agent's drop does (Look fix 6), not as boxes under a button. -->
+							<button type="button" class="tg" bind:this={addMenuButton} aria-haspopup="menu" aria-expanded={addMenuOpen} onclick={() => { moveMenuOpen = false; addMenuOpen = !addMenuOpen; }} title="Add the selected shots to an assembly (they stay in their scenes)">+ Add to assembly<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg></button>
+							<button type="button" class="tg new-group" onclick={groupSelection} title="Name a new group and MOVE these shots into it (they leave their current scene)">Move to new group…</button>
+							{#if moveTargets.length}<button type="button" class="tg" bind:this={moveMenuButton} aria-haspopup="menu" aria-expanded={moveMenuOpen} onclick={() => { addMenuOpen = false; moveMenuOpen = !moveMenuOpen; }} title="Move the selected shots to another group">Move to<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg></button>{/if}
+							<button type="button" class="tg" onclick={clearSelection}>Clear</button>
+							<JoinedDropdown bind:open={addMenuOpen} trigger={addMenuButton} width={240} label="Add to which assembly">
+								<div class="jm">
+									{#each assemblyTargets as target (target.value)}
+										<button type="button" class="jm-item" role="menuitem" onclick={() => { addMenuOpen = false; addShotsToAssembly(target.value, [...selectedBeats]); }}><span>{target.label}</span><small>{target.hint}</small></button>
+									{/each}
+									<button type="button" class="jm-item" role="menuitem" onclick={() => { addMenuOpen = false; createAssemblyWith([...selectedBeats]); }}><span>+ New assembly</span></button>
+								</div>
+							</JoinedDropdown>
+							{#if moveTargets.length}
+								<JoinedDropdown bind:open={moveMenuOpen} trigger={moveMenuButton} width={240} label="Move to which group">
+									<div class="jm">
+										{#each moveTargets as group (group.group_id)}
+											<button type="button" class="jm-item" role="menuitem" onclick={() => { moveMenuOpen = false; moveSelectedTo(group.group_id); }}><span>{group.name}</span><small>{group.count}</small></button>
 										{/each}
-										<li role="none"><button type="button" role="menuitem" class="new" onclick={() => { addMenuOpen = false; createAssemblyWith([...selectedBeats]); }}>+ New assembly</button></li>
-									</ul>
-								{/if}
-							</div>
-							<button type="button" class="bar-key" onclick={groupSelection} title="Name a new group and MOVE these shots into it (they leave their current scene)">Move to new group…</button>
-							{#if moveTargets.length}<Pick label="Move the selected shots to a group" placeholder="Move to…" options={moveTargets.map((g) => ({ value: g.group_id, label: g.name, hint: String(g.count) }))} onchange={(groupId) => moveSelectedTo(groupId)} />{/if}
-							<button type="button" class="bar-key" onclick={clearSelection}>Clear</button>
+									</div>
+								</JoinedDropdown>
+							{/if}
 						</div>
 					{/if}
 					{#if reviewSequence.items.length}
 						<div class="seq-bar" role="group" aria-label="Selected sequence">
 							<span class="seq-cap">Sequence</span>
 							{#each reviewSequence.items as item, i (item.id)}<span class="seq-item"><b>{i + 1}</b>{item.title.split(' — ')[0]}</span>{/each}
-							<button type="button" class="bar-key agent" onclick={() => (reviewSequence.playing = true)} title="Play the selected shots in order">▶ Play</button>
-							<button type="button" class="bar-key" onclick={() => reviewSequence.clear()}>Clear</button>
+							<button type="button" class="key" onclick={() => (reviewSequence.playing = true)} title="Play the selected shots in order">▶ Play</button>
+							<button type="button" class="tg" onclick={() => reviewSequence.clear()}>Clear</button>
 						</div>
 					{/if}
 					{#if reviewSequence.playing && activeProject}<SequencePlayer project={activeProject} onUpdated={(project) => adoptProject(project, layout)} />{/if}
@@ -2055,19 +2104,48 @@
 	.publish-ok { color: var(--color-nr-text); font-size: 12px; line-height: 1.55; }
 	.publish-ok a { color: var(--color-nr-accent); }
 	.publish-err { color: var(--color-nr-danger-text); font-size: 12px; }
-	.seq-bar { position: absolute; bottom: 12px; left: 50%; z-index: 10; display: flex; max-width: calc(100% - 120px); align-items: center; gap: 6px; transform: translateX(-50%); border: 1px solid var(--color-nr-line); border-radius: 3px; background: color-mix(in srgb, var(--color-nr-deep) 95%, transparent); padding: 5px 6px 5px 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
-	.sel-bar { position: absolute; top: 12px; left: 50%; z-index: 10; display: flex; align-items: center; gap: 6px; transform: translateX(-50%); border: 1px solid var(--color-nr-line); border-radius: 3px; background: color-mix(in srgb, var(--color-nr-deep) 95%, transparent); padding: 5px 6px 5px 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
-	.sel-bar .bar-key { height: 22px; padding: 0 8px; font-size: 9px; }
-	.asm-add { position: relative; }
-	.asm-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; display: grid; min-width: 220px; max-height: 280px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--color-nr-line); border-radius: 3px; background: var(--color-nr-deep); box-shadow: 0 10px 28px rgb(0 0 0 / 0.55); }
-	.asm-menu button { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 12px; border: 0; border-radius: 2px; background: transparent; padding: 6px 8px; color: var(--color-nr-muted); font: 11px var(--font-sans); text-align: left; cursor: pointer; }
-	.asm-menu button:hover, .asm-menu button:focus-visible { background: var(--color-graphite-600); color: var(--color-nr-text, oklch(.957 .004 70)); outline: none; }
-	.asm-menu small { color: var(--color-nr-dim, oklch(.516 .004 70)); font: 10px var(--font-mono); }
-	.asm-menu .new { color: var(--color-nr-accent); }
-	.seq-bar .bar-key { height: 22px; padding: 0 8px; font-size: 9px; }
-	.seq-cap { margin-right: 4px; color: var(--color-nr-accent); font: 600 9px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
-	.seq-item { display: inline-flex; min-width: 0; max-width: 180px; align-items: center; gap: 5px; overflow: hidden; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 0 6px; color: var(--color-nr-muted); font: 10px/20px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-	.seq-item b { color: var(--color-nr-accent); font-weight: 500; }
+	/* Look fix 6 (#72): the canvas in the settled look. The board sits on the page's glow; its bars are the top bar's
+	   dark tone with no line or shadow, their menus drop out of them (JoinedDropdown), and their keys are the shell's chrome. */
+	.sel-bar, .seq-bar { position: absolute; left: 50%; z-index: 10; display: flex; max-width: calc(100% - 24px); height: 30px; align-items: center; gap: 2px; transform: translateX(-50%); border-radius: 9px; background: var(--bar-tone); padding: 0 5px 0 10px; white-space: nowrap; }
+	.sel-bar { top: 12px; }
+	.seq-bar { bottom: 12px; max-width: calc(100% - 120px); overflow: hidden; }
+	.sel-bar .key, .seq-bar .key { margin: 0 2px; }
+	.sel-bar .tg[aria-expanded='true'] { color: var(--color-ink); }
+	.sel-bar .tg .caret { margin-left: 3px; }
+	.sel-bar .tg[aria-expanded='true'] .caret { transform: rotate(180deg); }
+	/* On a phone the bar keeps its menus and Clear: the count and Move to new group… give way, so nothing runs off. */
+	@media (max-width: 640px) { .sel-bar .seq-cap, .sel-bar .new-group { display: none; } .sel-bar { padding-left: 5px; } }
+	.seq-cap { margin-right: 6px; color: var(--color-ink-3); font: 400 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
+	.seq-item { display: inline-flex; min-width: 0; max-width: 180px; flex: 0 1 auto; align-items: center; gap: 5px; overflow: hidden; border-radius: 5px; background: var(--color-control); margin-right: 2px; padding: 0 6px; color: var(--color-ink-2); font: 10.5px/20px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+	.seq-item b { color: var(--color-ink-3); font-weight: 400; }
+	.back-key { height: 24px; border-radius: 6px; background: var(--bar-tone); padding: 1px 9px 0 10px; }
+	.back-key:hover { color: var(--color-ink); }
+	/* The ground: no colour of its own (the glow shows through), the zoom keys a tone column with no line or shadow. */
+	.board :global(.svelte-flow) { --xy-background-color: transparent; background: transparent; }
+	.board :global(.svelte-flow__controls) { overflow: hidden; border: 0; border-radius: 8px; background: var(--bar-tone); box-shadow: none; padding: 2px; display: flex; flex-direction: column; gap: 2px; }
+	.board :global(.svelte-flow__controls-button) { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--color-ink-3); }
+	.board :global(.svelte-flow__controls-button:hover) { background: oklch(.2 .0036 70 / .7); color: var(--color-ink); }
+	.board :global(.svelte-flow__controls-button svg) { fill: currentColor; max-width: 10px; max-height: 10px; }
+	/* A drag-box (Shift or a drag on the ground) is a graphite tint, never a blue dotted line. */
+	.board :global(.svelte-flow__selection), .board :global(.svelte-flow__nodesselection-rect) { border: 0; border-radius: 6px; background: oklch(.24 .004 70 / .35); }
+	/* Handles: small upright rectangles in tone (rule 8), seen only near a shot; links meet them at the frame's middle. */
+	.board :global(.svelte-flow__handle) { width: 6px; height: 16px; min-width: 0; min-height: 0; border: 0; border-radius: 2px; background: var(--color-graphite-600); opacity: 0; transition: opacity 140ms ease; }
+	.board :global(.svelte-flow__node:hover .svelte-flow__handle), .board :global(.svelte-flow__node.selected .svelte-flow__handle), .board :global(.svelte-flow.connecting .svelte-flow__handle) { opacity: 1; }
+	.board :global(.svelte-flow__handle.connectingto), .board :global(.svelte-flow__handle.valid) { background: var(--color-graphite-300); }
+	.board :global(.svelte-flow__connection-path) { stroke: var(--color-graphite-300); stroke-width: 1.5; }
+
+	/* Seed and voice cards (Main): their chips, buttons and log are tone, never outlined. */
+	.board :global(.svelte-flow__node .chip), .board :global(.svelte-flow__node .btn), .board :global(.svelte-flow__node pre) { border-width: 0; border-radius: 5px; background: var(--color-control); }
+	/* Shots lift off the ground (operator, 2026-11-28): a graphite diagonal, lighter top-left to dark, with a 1px top
+	   highlight; hovered a little lighter, selected lighter again, never white. The card inside keeps no fill of its own. */
+	.board :global(.svelte-flow__node .node) { background: linear-gradient(135deg, oklch(.25 .004 70), oklch(.13 .003 70) 70%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .07); transition: background 140ms ease; }
+	.board :global(.svelte-flow__node:hover .node) { background: linear-gradient(135deg, oklch(.29 .004 70), oklch(.15 .003 70) 70%); }
+	.board :global(.svelte-flow__node.selected .node) { background: linear-gradient(135deg, oklch(.38 .005 70), oklch(.2 .004 70) 75%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .12); }
+	.board :global(.svelte-flow__node .node .shot) { background: none; }
+	/* Links are one solid graphite, the lighter tone of a selected shot's tile, 2px (operator, 2026-11-28: "the same color
+	   as the background of the cards when they're selected… solid… a step down with the thickness"). */
+	.board :global(.svelte-flow__edge-path) { stroke: oklch(.38 .005 70); stroke-width: 2; stroke-linecap: round; }
+	.board :global(.svelte-flow__edge.selected .svelte-flow__edge-path) { stroke: oklch(.48 .005 70); }
 	.rail { overflow: hidden; }
 	.rail-resize { position: absolute; top: 0; right: -3px; bottom: 0; z-index: 30; width: 7px; cursor: col-resize; touch-action: none; }
 	.rail-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background 120ms ease; }
