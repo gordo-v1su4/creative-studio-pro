@@ -22,3 +22,27 @@ where it goes once the round is over.
 1. **The command palette** (⌘K, opened by the search icon on the right rail) is still in the old look: a teal
    outline on the input, a blue-grey border, a square boxed panel. It stays (pages, panels, the Agent, new project),
    so it takes the settled look: no teal outline, no border, round, tone not lines, the Agent drop's dark.
+
+## Prep
+
+Good overall ("the locations are great", "prompts are good"). Names white, teal when clicked: keep.
+
+5. **Character sheet cards are too harsh when selected.** Give them a gradient, for example darkening towards the
+   bottom-right corner when selected, so the open sheet isn't a hard flat block.
+6. **On hold, decide later: names on the sheets.** An idea from another app: a light line drawn from one figure's neck
+   to the other's across the frames, with the name on it; no borders at the left or right of a sheet, all one colour.
+   Not for now ("I'll just hold on that").
+7. **Folded lists keep their tree.** Folding the left column (Prep's references, and Shots' scenes, also in All) should
+   only drop the names: every code stays exactly where it was, indented as a tree (kinds, then their items tabbed in),
+   and the right side closes in. Today folding re-centres every code in one column.
+8. **A quiet download button.** On an opened picture (and anywhere a picture is shown large), a minimal light overlay
+   button that downloads the image, turning white on hover, so anyone can export a sheet or still quickly.
+   Right-clicking only offers "copy image address" today.
+
+## The top bar and its menus
+
+- The project menu (the black drop from the crumb) is good; the curved cut-out at the joins looks good on Shots and Cut.
+9. **No tick in the menus.** Drop the small mark at the left of the current row (Look fix 2's 2×12px tick, seen in
+   Shots' Grid/Canvas and Cut's menus): "I don't want that little left… sign at all". The current row keeps its pale ink.
+10. **Add shot's menu is not right.** In Scene view it hangs off to the left of its button and overlaps the cards; in
+    All it sits off to the side too. It should drop from Add shot itself, joined like the stage menus.
