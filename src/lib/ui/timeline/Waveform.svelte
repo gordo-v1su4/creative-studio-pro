@@ -9,8 +9,10 @@
 	 * is heard. Used for the song lane and each clip's own audio. With `body`, it draws two tones
 	 * like SVS Studio: each column's peak in `color`, and its RMS body over it in `body`.
 	 */
-	let { peaks, from, to, speed = undefined, color = 'oklch(.708 .0049 70)', body = undefined, mirror = true }: {
+	let { peaks, from, to, speed = undefined, color = 'oklch(.708 .0049 70)', body = undefined, mirror = true, fill = 1 }: {
 		peaks: number[]; from: number; to: number; speed?: SpeedPoint[]; color?: string; body?: string; mirror?: boolean;
+		/** How much of the height the loudest peak takes (1: all of it). Below 1 leaves headroom so peaks never look cut off. */
+		fill?: number;
 	} = $props();
 
 	/** Peak samples either side of a column that its body averages over (about 30 ms each way). */
@@ -36,7 +38,7 @@
 			const t0 = from + fractionAtProgram(speed, span, (x / width) * played) * span;
 			const t1 = from + fractionAtProgram(speed, span, ((x + 1) / width) * played) * span;
 			const level = waveLevel(peaks, Math.floor(t0 * PEAKS_HZ), Math.ceil(t1 * PEAKS_HZ) + 1, REACH);
-			const full = mirror ? height : height - 1;
+			const full = (mirror ? height : height - 1) * Math.min(1, Math.max(0.05, fill));
 			const h = Math.max(1, level.peak * full);
 			g.fillStyle = color;
 			g.fillRect(x, mirror ? (height - h) / 2 : height - h, 1, h);

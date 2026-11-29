@@ -1,6 +1,6 @@
 /**
  * Clip speed ramps for review cuts. A ramp is a curve of playback rate over the kept span
- * (x = 0 at the in-point, 1 at the out-point). Rates only speed up — 1× to 4× — because
+ * (x = 0 at the in-point, 1 at the out-point). Rates only speed up — 1× to 3× — because
  * drafts often render in slow motion and the cut needs parts of them faster, never slower.
  * Interpolation is the monotone cubic beatsmaxxer-pro's timing curve uses, so the curve
  * never overshoots between anchors.
@@ -11,14 +11,20 @@ export interface SpeedPoint {
 }
 
 export const MIN_RATE = 1;
-export const MAX_RATE = 4;
+/** A ramp is made from 1× to 3× (V1S-561). */
+export const MAX_RATE = 3;
+/**
+ * Ramps made before the 3× limit went up to 4×. They are read and played as they are; only keeping one in the Modify
+ * window brings it into 1×–3× (clampSpeed), so nothing in a cut changes by itself.
+ */
+const PLAY_MAX = 4;
 const STEPS = 256;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
 
 /** Sorted, clamped, de-duplicated, with anchors pinned at both ends of the span. */
 export function normalizeSpeed(points: readonly SpeedPoint[] | null | undefined): SpeedPoint[] {
-	const sorted = (points ?? []).map((p) => ({ x: clamp(p.x, 0, 1), rate: clamp(p.rate, MIN_RATE, MAX_RATE) })).sort((a, b) => a.x - b.x);
+	const sorted = (points ?? []).map((p) => ({ x: clamp(p.x, 0, 1), rate: clamp(p.rate, MIN_RATE, PLAY_MAX) })).sort((a, b) => a.x - b.x);
 	const result: SpeedPoint[] = [];
 	for (const point of sorted) {
 		if (result.length && Math.abs(result[result.length - 1].x - point.x) < 1e-6) result[result.length - 1] = point;
@@ -27,6 +33,16 @@ export function normalizeSpeed(points: readonly SpeedPoint[] | null | undefined)
 	if (!result.length || result[0].x > 0) result.unshift({ x: 0, rate: result[0]?.rate ?? 1 });
 	if (result[result.length - 1].x < 1) result.push({ x: 1, rate: result[result.length - 1].rate });
 	return result;
+}
+
+/** A ramp brought into the 1×–3× range, as it is kept from the Modify window. */
+export function clampSpeed(points: readonly SpeedPoint[] | null | undefined): SpeedPoint[] {
+	return normalizeSpeed(points).map((p) => ({ x: p.x, rate: Math.min(MAX_RATE, p.rate) }));
+}
+
+/** A rate as the curve editor sets it: on a quarter step, or (Alt held) anywhere, always within 1×–3×. */
+export function snapRate(rate: number, free = false): number {
+	return clamp(free ? rate : Math.round(rate * 4) / 4, MIN_RATE, MAX_RATE);
 }
 
 export function isFlat(points: readonly SpeedPoint[] | null | undefined): boolean {
@@ -61,7 +77,7 @@ export function rateAt(points: readonly SpeedPoint[] | null | undefined, x: numb
 	const m1 = tangent(p, i + 1) * h;
 	const delta = b.rate - a.rate;
 	const rate = a.rate + t * (m0 + t * (3 * delta - 2 * m0 - m1 + t * (-2 * delta + m0 + m1)));
-	return clamp(rate, MIN_RATE, MAX_RATE);
+	return clamp(rate, MIN_RATE, PLAY_MAX);
 }
 
 /** Seconds of program time that the first `fraction` of a kept span of `span` seconds plays for. */

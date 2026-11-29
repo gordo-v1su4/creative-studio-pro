@@ -20,7 +20,6 @@
 	import { isFlat, programElapsed } from '$lib/media/speed-curve';
 	import { edgeTargets, inTrimStarts, pickedRun, placeEdge, rulerTicks } from '$lib/domain/cut-edits';
 	import Filmstrip from './Filmstrip.svelte';
-	import SpeedLane from './SpeedLane.svelte';
 	import Waveform from './Waveform.svelte';
 
 	/**
@@ -30,8 +29,9 @@
 	 * snap to the playhead and the other blocks' edges, Alt for no snapping), drag a block's
 	 * body to move it (a picked run of side-by-side blocks moves as one). A click picks a block
 	 * (Shift for a run, Cmd/Ctrl to add or remove one); the player moves the playhead to its start.
-	 * The frame ruler on top scrubs, and so does Alt-drag anywhere over the lanes. The selected
-	 * clip's (the last clicked) speed ramp sits in the lane below it.
+	 * The frame ruler on top scrubs, and so does Alt-drag anywhere over the lanes. A double-click opens
+	 * the Modify window (the player's) for the block, or for the picked run it belongs to; ramps are
+	 * made there, so the timeline has no speed lane (V1S-561). A ramped block keeps its small mark.
 	 * Zoom (buttons, or ⌘/Ctrl + wheel or a pinch around the pointer) widens the track
 	 * inside a scrolling view; while it plays, the view keeps the playhead on screen.
 	 */
@@ -39,14 +39,13 @@
 		clips,
 		index,
 		programTime,
-		phase = 0,
 		onseek,
 		onseekstart,
 		onseekend,
 		ontrim,
 		ontrimend,
 		onmove,
-		onspeed,
+		onmodify,
 		onpick,
 		picked = [],
 		selected = null,
@@ -65,8 +64,6 @@
 		clips: TimelineClip[];
 		index: number;
 		programTime: number;
-		/** Playing clip's position through its kept span, 0..1. */
-		phase?: number;
 		onseek: (programSeconds: number) => void;
 		onseekstart?: () => void;
 		onseekend?: () => void;
@@ -74,16 +71,17 @@
 		ontrimend: () => void;
 		/** Move `count` clips from `from` (a picked run, or one) to place `to` among the others. */
 		onmove: (from: number, to: number, count: number) => void;
-		onspeed: (clip: number, points: SpeedPoint[]) => void;
+		/** A double-click on a clip: open the Modify window, given what was picked before the double-click's clicks. */
+		onmodify?: (clip: number, pickedBefore: string[]) => void;
 		/** A click on a clip: 'only' plain, 'run' with Shift, 'toggle' with Cmd/Ctrl. */
 		onpick?: (clip: number, mode: 'only' | 'run' | 'toggle') => void;
 		/** The picked entries' ids (the player keeps them). */
 		picked?: string[];
-		/** The selected entry's id, the last clicked: its speed ramp shows. */
+		/** The selected entry's id, the last clicked. */
 		selected?: string | null;
 		/** Suggested trims per clip id: a new in- or out-point in take seconds, drawn with what it would cut. */
 		marks?: Record<string, Array<{ at: number; edge: 'in' | 'out' }>>;
-		/** A locked cut: click to pick and look at ramps, but nothing can be trimmed, moved or ramped. */
+		/** A locked cut: click to pick, but nothing can be trimmed, moved or ramped. */
 		locked?: boolean;
 		/** The attached song's beats, in cut seconds, ticked on the ruler. */
 		beats?: number[];
@@ -99,7 +97,7 @@
 		zoomMax?: number;
 		/** Draw the zoom keys above the lanes. */
 		showZoom?: boolean;
-		/** 'all': picture, scrub, take audio, music and speed lanes. 'picture': picture and scrub only, always fitted. */
+		/** 'all': ruler, picture, take sound and song lanes. 'picture': ruler and picture only, always fitted. */
 		rows?: 'all' | 'picture';
 		/** The cut's frame rate: the ruler counts these frames and trims land on them. */
 		fps?: number;
@@ -117,6 +115,8 @@
 	/** Sound lanes drawn like SVS Studio (V1S-554): two greys, the peaks darker and the body lighter; what has played in the timecode's amber. */
 	const WAVE = { peak: 'oklch(.31 .004 70)', body: 'oklch(.52 .0045 70)' };
 	const WAVE_PLAYED = { peak: '#f5b84a66', body: '#f5b84a' };
+	/** The loudest peak takes this much of a sound lane's height, so peaks sit inside it instead of looking cut off (operator). */
+	const WAVE_FILL = 0.62;
 	/** Most a clip block may be stretched: one second of program as wide as the view. */
 	const MAX_PX_PER_S = 900;
 	/** A long cut opens zoomed in enough that an average clip is about this wide. */
@@ -134,7 +134,7 @@
 	let gesture = $state<Gesture | null>(null);
 	/** Alt is held: the lanes scrub instead of picking up a block. */
 	let alt = $state(false);
-	/** The clip whose speed ramp is open: the selected entry (the last clicked), not the one playing. */
+	/** The selected entry (the last clicked), not the one playing. */
 	const focus = $derived(Math.max(0, clips.findIndex((clip) => clip.id === (selected ?? clips[0]?.id))));
 	const pickedSet = $derived(new Set(picked));
 
@@ -231,9 +231,14 @@
 		onseek(programAt(event.clientX));
 	}
 
+	/** What was picked before the first click of a possible double-click: its clicks re-pick, the double-click wants the run. */
+	let pickedBefore: string[] = [];
+	let lastDown = { at: -Infinity, clip: -1 };
 	function blockDown(event: PointerEvent, clip: number) {
 		if (event.button !== 0) return;
 		event.stopPropagation();
+		if (event.timeStamp - lastDown.at > 500 || clip !== lastDown.clip) pickedBefore = [...picked];
+		lastDown = { at: event.timeStamp, clip };
 		if (event.altKey) { seekDown(event); return; }
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		const offset = event.clientX - rect.left;
@@ -321,8 +326,8 @@
 			<div class="lbs cp" aria-hidden="true">
 				<span class="l-rul"></span><span class="l-pic">Pic</span>
 				{#if heard}<span class="l-wav">Aud</span>{/if}
-				{#if song}<span class="l-wav">Mus</span>{/if}
-				{#if clips[focus]}<span class="l-spd">Spd</span>{/if}
+				<span class="l-wav">Sco</span>
+				<span class="l-wav">Sfx</span>
 			</div>
 		{/if}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -366,6 +371,7 @@
 						style:transform={moving && gesture?.kind === 'move' ? `translateX(${gesture.dx}px)` : undefined}
 						title={`${i + 1} · ${clip.title} · ${lengths[i].toFixed(1)}s${isFlat(clip.speed) ? '' : ' · ramped'}`}
 						onpointerdown={(event) => blockDown(event, i)}
+						ondblclick={(event) => { if (!event.altKey) onmodify?.(i, pickedBefore); }}
 					>
 						<div class="strip"><Filmstrip bank={clip.bank} inS={clip.in} outS={clip.out} /></div>
 						<span class="num code">{i + 1}{isFlat(clip.speed) ? '' : ' ⟿'}</span>
@@ -389,37 +395,35 @@
 				<div class="wav">
 					<span class="say" style:left={`${scrollX + 6}px`}>Take sound · plays with its picture</span>
 					{#each clips as clip, i (clip.id)}
-						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE.peak} body={WAVE.body} /></div>{/if}
+						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE.peak} body={WAVE.body} fill={WAVE_FILL} /></div>{/if}
 					{/each}
 					<div class="played" style:width={`${headTime * scale}px`}>
 						{#each clips as clip, i (clip.id)}
-							{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} /></div>{/if}
+							{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} fill={WAVE_FILL} /></div>{/if}
 						{/each}
 					</div>
 				</div>
 			{/if}
 			{#if rows === 'all' && song}
-				<!-- The song, straight through from the cut's start (no beat ticks: no grid lines across the lanes, V1S-554) -->
-				<div class="wav" aria-label="Song waveform">
-					<span class="say" style:left={`${scrollX + 6}px`}>Song{songName ? ` · ${songName}` : ''} · {songOn ? 'plays over the take sound' : 'off'}</span>
-					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE.peak} body={WAVE.body} /></div>
-					<div class="played" style:width={`${headTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} /></div></div>
+				<!-- The score: the song, straight through from the cut's start (no beat ticks: no grid lines across the lanes, V1S-554) -->
+				<div class="wav" aria-label="Score waveform">
+					<span class="say" style:left={`${scrollX + 6}px`}>Score{songName ? ` · ${songName}` : ''} · {songOn ? 'plays over the take sound' : 'off'}</span>
+					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE.peak} body={WAVE.body} fill={WAVE_FILL} /></div>
+					<div class="played" style:width={`${headTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} fill={WAVE_FILL} /></div></div>
 				</div>
+			{/if}
+			{#if rows === 'all' && !song}
+				<!-- Room kept for the score until one is attached (operator: two audio lanes, score and sound effects). -->
+				<div class="wav" aria-label="Score lane"><span class="say" style:left={`${scrollX + 6}px`}>Score · none attached yet</span></div>
+			{/if}
+			{#if rows === 'all'}
+				<!-- Room kept for sound effects, which come later (operator). -->
+				<div class="wav" aria-label="Sound effects lane"><span class="say" style:left={`${scrollX + 6}px`}>Sound effects · none yet</span></div>
 			{/if}
 			<!-- Playhead -->
 			<b class="head" style:left={`${headTime * scale}px`}></b>
 		</div>
 
-		{#if rows === 'all' && clips[focus]}
-			<!-- The selected clip's speed ramp, under the clip (inside the scrolling content, so it stays with it) -->
-			<div class="spd">
-				<div class="ramp" style:left={`${starts[focus] * scale}px`} style:width={`${Math.max(60, lengths[focus] * scale - 2)}px`}>
-					{#key clips[focus].id}
-						<SpeedLane height={80} points={clips[focus].speed} phase={focus === index ? Math.min(1, Math.max(0, phase)) : null} onchange={(points) => onspeed(focus, points)} {locked} />
-					{/key}
-				</div>
-			</div>
-		{/if}
 		</div>
 		</div>
 	</div>
@@ -434,11 +438,11 @@
 	.lbs { display: flex; width: 12px; flex: none; flex-direction: column; gap: 3px; color: var(--color-ink-3); }
 	.frame:has(.lbs) { gap: 4px; }
 	.lbs span { display: flex; align-items: center; justify-content: center; overflow: hidden; letter-spacing: 0.06em; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
-	/* Lane heights (operator, Look fix 7): picture 120, each sound lane 80, speed 80 at the bottom. */
+	/* Lane heights (operator, Look fix 7): picture 120, each sound lane 80. The speed lane went to the Modify window; its
+	   room is kept for two audio lanes, the score and sound effects, drawn empty until they have something (operator). */
 	.l-pic { height: 120px; }
 	.l-rul { height: 18px; }
 	.l-wav { height: 80px; }
-	.l-spd { height: 80px; }
 	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.content { position: relative; }
 	.lanes { position: relative; display: flex; flex-direction: column; gap: 3px; }
@@ -484,7 +488,5 @@
 	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
 	/* The playhead: 1px, in the timecode's amber, as see-through as its tab (operator 2026-11-28). */
 	.head { position: absolute; top: 0; bottom: -2px; z-index: 5; width: 1px; margin-left: -0.5px; background: var(--color-amber); opacity: 0.7; pointer-events: none; }
-	.spd { position: relative; min-height: 80px; margin-top: 3px; }
-	.ramp { position: absolute; top: 0; }
 	@media (prefers-reduced-motion: reduce) { .clip.settle, .clip::after, .edge::after { transition: none; } }
 </style>

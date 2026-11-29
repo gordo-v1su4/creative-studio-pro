@@ -24,7 +24,7 @@
 	import { attachCanvas, estimateBankBytes, getResidentBudget, loadBank, loadClipBlob, loadClipMetadata, pinBank, stripUrl, unpinBank } from '$lib/media/gpu/clipBanks';
 	import { stripFrameStyle, stripIndex } from '$lib/media/strips';
 	import { canOpenUnread, readTimes, unreadTimes } from '$lib/media/timeline-open';
-	import { fractionAtProgram, isFlat, normalizeSpeed, programElapsed, rateAt } from '$lib/media/speed-curve';
+	import { clampSpeed, fractionAtProgram, isFlat, normalizeSpeed, programElapsed, rateAt } from '$lib/media/speed-curve';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import Timeline, { type TimelineClip } from '$lib/ui/timeline/Timeline.svelte';
 	import { acceptAll, type TrimSuggestion } from '$lib/domain/trim-suggest';
@@ -33,7 +33,8 @@
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import Pick from '$lib/ui/controls/Pick.svelte';
 	import { cutKey, framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
-	import { cutFps, dropPicked, moveRun, pickEntries, splitEntry, splitPoint, wholeFrame, type Picking } from '$lib/domain/cut-edits';
+	import { cutFps, dropPicked, joinRamps, layRamp, moveRun, pickedRun, pickEntries, splitEntry, splitPoint, wholeFrame, type Picking } from '$lib/domain/cut-edits';
+	import ModifyWindow from '$lib/ui/cut/ModifyWindow.svelte';
 	import { canRedo, canUndo, emptyHistory, record, redo, redoLabel, undo, undoLabel } from '$lib/domain/undo-history';
 	import { shotCardFacts } from '$lib/domain/shot-card';
 	import { pickFor } from '$lib/domain/takes';
@@ -278,6 +279,7 @@
 	let looping = $state(false);
 	/** The entries a loop plays, in cut order; null when no loop is on. */
 	function loopOrder(): number[] | null {
+		if (modify && modifyAt.length) return modifyAt;
 		if (!looping || !clips.length) return null;
 		const picked = new Set(picking.picked);
 		const at = clips.flatMap((clip, i) => (picked.has(clip.id) ? [i] : []));
@@ -797,21 +799,11 @@
 		startClip(0);
 	}
 
-	function speed(i: number, points: SpeedPoint[]) {
-		if (frozen) return;
-		// A drag on the speed lane sends many changes: one undo step per gesture (a pause of a second starts another).
-		if (performance.now() - lastSpeedAt > 1000) remember('speed');
-		lastSpeedAt = performance.now();
-		clips[i] = { ...clips[i], speed: isFlat(points) ? undefined : normalizeSpeed(points) };
-		scheduleSave();
-	}
-
 	// --- Undo (V1S-558): what the entries were before each edit to the open cut, kept while it and its version stay
 	// open. The player is remounted for each cut and version, so another one (or a reload) starts with none. Nothing
 	// is recorded on a locked or read-only cut, or for a selection; lock and unlock are never part of it.
 	let history = $state.raw(emptyHistory<Clip[]>());
 	let trimBefore: Clip[] | null = null;
-	let lastSpeedAt = -Infinity;
 	const undoable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
 	const snapshot = () => clips.map((clip) => ({ ...clip }));
 
@@ -883,6 +875,87 @@
 		scheduleSave();
 	}
 
+	// --- The Modify window (V1S-561): a double-click on an entry opens it for that entry, or for the picked run it is in
+	// (side-by-side entries only). While it is open the picture loops them with the curve applied as it is drawn; the
+	// curve runs across the run and each entry keeps its own piece of it. Keep is one undo step; Cancel puts them back.
+	type Modify = { ids: string[]; before: Clip[]; curve: SpeedPoint[] | undefined; note: string };
+	let modify = $state.raw<Modify | null>(null);
+	const modifyAt = $derived(modify ? modify.ids.map((id) => clips.findIndex((clip) => clip.id === id)).filter((at) => at >= 0) : []);
+	const modifySpans = $derived(modifyAt.map((at) => clips[at].out - clips[at].in));
+	const modifyMarks = $derived.by(() => {
+		const total = modifySpans.reduce((sum, span) => sum + span, 0);
+		let run = 0;
+		return modifySpans.slice(0, -1).map((span) => (run += span) / Math.max(1e-6, total));
+	});
+	/** Where the playhead is through the run's curve, 0..1. */
+	const modifyPhase = $derived.by(() => {
+		const k = modifyAt.indexOf(index);
+		if (k < 0 || !current) return null;
+		const total = modifySpans.reduce((sum, span) => sum + span, 0);
+		const before = modifySpans.slice(0, k).reduce((sum, span) => sum + span, 0);
+		return Math.min(1, Math.max(0, (before + playhead - current.in) / Math.max(1e-6, total)));
+	});
+	const modifyTime = $derived.by(() => {
+		if (!modifyAt.length) return '';
+		const from = starts[modifyAt[0]] ?? 0;
+		const length = modifyAt.reduce((sum, at) => sum + (lengths[at] ?? 0), 0);
+		return `${frameTimecode(Math.max(0, programTime - from), editFps)} / ${frameTimecode(length, editFps)}`;
+	});
+
+	function openModify(i: number, pickedBefore: string[]) {
+		const clip = clips[i];
+		if (!clip || modify) return;
+		if (frozen || readOnly || matchPreview) { say(frozen ? 'A locked cut can’t be ramped' : 'This cut can’t be changed here'); return; }
+		let run = [i];
+		let note = '';
+		if (pickedBefore.length > 1 && pickedBefore.includes(clip.id)) {
+			const block = pickedRun(clips.map((entry) => entry.id), pickedBefore);
+			if (block) {
+				run = Array.from({ length: block.count }, (_, n) => block.from + n);
+				picking = { ...picking, picked: pickedBefore, selected: clip.id };
+			} else note = 'Only side-by-side picked entries share a ramp: this is the one you double-clicked';
+		}
+		const list = run.map((at) => clips[at]);
+		const curve = list.length === 1 ? (isFlat(clip.speed) ? undefined : normalizeSpeed(clip.speed)) : joinRamps(list.map((entry) => entry.speed), list.map((entry) => entry.out - entry.in));
+		modify = { ids: list.map((entry) => entry.id), before: snapshot(), curve, note };
+		seekProgram(starts[run[0]]);
+		paused = false;
+		lastTick = performance.now();
+		syncAudio();
+	}
+
+	/** Lay the curve across the open run, each entry its own piece. */
+	function applyRun(curve: SpeedPoint[] | undefined) {
+		const pieces = modifyAt.length === 1 ? [curve] : layRamp(curve, modifySpans);
+		modifyAt.forEach((at, k) => { clips[at] = { ...clips[at], speed: pieces[k] && !isFlat(pieces[k]) ? pieces[k] : undefined }; });
+	}
+
+	function modifyCurve(points: SpeedPoint[]) {
+		if (!modify) return;
+		const curve = isFlat(points) ? undefined : normalizeSpeed(points);
+		modify = { ...modify, curve };
+		applyRun(curve);
+	}
+
+	function keepModify() {
+		if (!modify) return;
+		const { before, curve } = modify;
+		// Kept here, an older ramp above 3× comes into 1×–3×.
+		const kept = curve ? clampSpeed(curve) : undefined;
+		applyRun(kept && !isFlat(kept) ? kept : undefined);
+		modify = null;
+		if (JSON.stringify(entriesOf(before)) === JSON.stringify(entriesOf(clips))) return;
+		remember('speed', before);
+		scheduleSave();
+	}
+
+	function cancelModify() {
+		if (!modify) return;
+		const was = new Map(modify.before.map((clip) => [clip.id, clip.speed]));
+		clips = clips.map((clip) => (was.has(clip.id) ? { ...clip, speed: was.get(clip.id) } : clip));
+		modify = null;
+	}
+
 	/** Step whole frames, pausing; crossing a clip edge continues into the neighbouring clip. */
 	function step(frames: number) {
 		if (!current) return;
@@ -939,6 +1012,12 @@
 		if (event.defaultPrevented || target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
 		const action = cutKey(event);
 		if (action?.type === 'toggle-play') { event.preventDefault(); togglePause(); return; }
+		// The Modify window holds the keys while it is open: Esc throws it away, Enter keeps it.
+		if (modify) {
+			if (event.key === 'Escape') { event.preventDefault(); cancelModify(); }
+			else if (event.key === 'Enter') { event.preventDefault(); keepModify(); }
+			return;
+		}
 		if (action?.type === 'drop') { if (source.kind === 'cut') { event.preventDefault(); dropPickedEntries(); } return; }
 		if (action?.type === 'loop') { event.preventDefault(); toggleLoop(); return; }
 		if (action?.type === 'split') { if (source.kind === 'cut') { event.preventDefault(); splitAtPlayhead(); } return; }
@@ -1163,6 +1242,12 @@
 	<button type="button" class="ib" onclick={() => startClip(index + 1)} disabled={clips.length < 2} aria-label="Next clip" title="Next clip (↓)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="currentColor"><rect x="8.9" y="2" width="1.6" height="8" /><path d="M1.5 2v8L8 6z" /></svg></button>
 {/snippet}
 
+{#snippet modifyWindow()}
+	{#if modify}
+		<ModifyWindow titles={modifyAt.map((at) => `${at + 1} · ${clips[at].title}`)} curve={modify.curve} marks={modifyMarks} phase={modifyPhase} {paused} time={modifyTime} note={modify.note} ontoggle={togglePause} onchange={modifyCurve} onkeep={keepModify} oncancel={cancelModify} />
+	{/if}
+{/snippet}
+
 {#if inline}
 	<!-- A step of the Cut stage: header, picture, transport and lanes in the work area (slice 7). -->
 	<div class={['inline', lanes === 'edit' && 'edit', cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
@@ -1190,6 +1275,7 @@
 			</div>
 		</div>
 		<div class="deck">
+		{#if modify && lanes === 'edit'}{@render modifyWindow()}{/if}
 		<div class="transport" role="group" aria-label="Transport">
 			{@render transportKeys()}
 			{#if lanes === 'edit' && source.kind === 'cut'}
@@ -1222,7 +1308,7 @@
 		{#if lanes === 'edit'}
 			<div class="lanes">
 				{#if clips.length}
-					<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
+					<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onmodify={openModify} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
 				{:else}
 					<div class="empty"></div>
 				{/if}
@@ -1231,7 +1317,7 @@
 			<div class="mix">
 				<div class="mrow">
 					<div class="mh"><span class="cp">Picture</span></div>
-					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" />{/if}</div>
+					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" />{/if}</div>
 				</div>
 				{@render below?.({ time: programTime, total, seek: seekProgram, clips: laneClips })}
 			</div>
@@ -1397,9 +1483,10 @@
 			{/if}
 		</div>
 
-		<div class="mt-4 rounded-[3px] border border-nr-line-soft bg-nr-deep p-3">
+		<div class="relative mt-4 rounded-[3px] border border-nr-line-soft bg-nr-deep p-3">
+			{#if modify}{@render modifyWindow()}{/if}
 			{#if clips.length}
-				<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
+				<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onmodify={openModify} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
 			{:else}
 				<div class="h-[170px]"></div>
 			{/if}
@@ -1450,7 +1537,7 @@
 
 		<div class="hints mt-2" aria-label="Keys">
 			{#each keyHints as [keys, what] (keys)}<span><kbd>{keys}</kbd>{what}</span>{/each}
-			<span class="mouse">drag a clip edge to trim · drag a clip to move it · speed lane: click to add, double-click to remove</span>
+			<span class="mouse">drag a clip edge to trim · drag a clip to move it · double-click a clip to change its speed</span>
 		</div>
 		{#if error}<p class="mt-1 font-mono text-[10px] text-nr-danger-text">{error}</p>{/if}
 		{#if skipped.length}<p class="mt-1 font-mono text-[10px] text-nr-mark-dim">Not analysed: {skipped.join(' · ')}</p>{/if}
@@ -1517,13 +1604,13 @@
 	 * (--deck-room); then it narrows, centred, and the spare width shows as black bars at the left and right.
 	 * Spare height never sits above or below the picture: it goes to the deck, under the lanes.
 	 */
-	/* Header 36 + deck margins 20 + transport 38 + lanes 311 (picture, scrub, take sound, speed); a song lane adds 83. */
-	.inline.edit { --deck-room: 410px; container-type: size; }
-	.inline.edit.sung { --deck-room: 493px; }
+	/* Header 36 + deck margins 20 + transport 38 + lanes 406 (ruler, picture, take sound, score, sound effects, and its padding). The
+	   score and sound-effects lanes are always there, empty until they have sound (operator), so a song adds nothing. */
+	.inline.edit { --deck-room: 505px; container-type: size; }
 	.inline.edit .picture { flex: none; min-height: 0; margin: 2px 14px 0; padding: 0; border-radius: 6px; background: #000; }
 	.inline.edit .pin { height: auto; width: max(212px, min(100%, calc((100cqh - var(--deck-room)) * 16 / 9))); }
 	/* The deck: transport and lanes on one flat graphite surface, no top highlight or depth (operator). */
-	.inline .deck { display: flex; min-height: 0; flex-direction: column; }
+	.inline .deck { position: relative; display: flex; min-height: 0; flex-direction: column; }
 	.inline.edit .deck { flex: 1; margin: 8px 14px 12px; border-radius: 8px; background: oklch(.145 .002 70); }
 	.inline .transport { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 10px 2px; }
 	.inline.edit .transport { gap: 3px; padding: 8px 10px 4px; }
