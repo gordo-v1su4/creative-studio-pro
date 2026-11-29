@@ -540,12 +540,15 @@
 	const NO_PICKS: Picking = { picked: [], anchor: null, selected: null };
 	let picking = $state<Picking>(NO_PICKS);
 
-	/** A click on an entry: a plain click picks it and puts the playhead at its start, paused (Space plays). */
+	/**
+	 * A click on an entry (plain, Shift or Cmd/Ctrl) picks and always puts the playhead at that entry's start, never
+	 * where the click landed. Paused stays paused there; playing carries on from there (operator, 2026-11-28).
+	 */
 	function pickClip(i: number, mode: 'only' | 'run' | 'toggle') {
 		const id = clips[i]?.id;
 		if (!id) return;
 		picking = pickEntries(picking, clips.map((clip) => clip.id), id, mode);
-		if (mode === 'only') seekProgram(starts[i]);
+		seekProgram(starts[i]);
 	}
 
 	/** Delete or Backspace: drop the picked entries from the cut, keeping at least one. */
