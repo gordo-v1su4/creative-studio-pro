@@ -1,0 +1,81 @@
+{
+	"_source": "live, 2026-11-29",
+	"_command": "project list --limit 50",
+	"reply": {
+		"cursor": null,
+		"has_more": false,
+		"items": [
+			{
+				"capabilities": {
+					"approve_join_requests": true,
+					"archive_project": true,
+					"change_access_level": true,
+					"change_member_roles": true,
+					"copy_inside_project": true,
+					"copy_outside_project": true,
+					"create_element": true,
+					"download": true,
+					"edit_on_canvas": true,
+					"edit_others_element": true,
+					"edit_project_settings": true,
+					"generate_content": true,
+					"generate_on_canvas": true,
+					"invite_members": true,
+					"like": true,
+					"manage_role_permissions": true,
+					"members_ban": true,
+					"members_cancel_invite": true,
+					"members_view": true,
+					"move_inside_project": true,
+					"move_outside_project": true,
+					"personal_usage_statistics": true,
+					"project_usage_statistics": true,
+					"remove_members": true,
+					"remove_others_content": true,
+					"remove_others_element": true,
+					"remove_project": true,
+					"view_settings": true
+				},
+				"id": "00000000-0000-4000-8000-000000000001",
+				"name": "Name 1",
+				"workspace_id": "00000000-0000-4000-8000-000000000002"
+			},
+			{
+				"capabilities": {
+					"approve_join_requests": true,
+					"archive_project": true,
+					"change_access_level": true,
+					"change_member_roles": true,
+					"copy_inside_project": true,
+					"copy_outside_project": true,
+					"create_element": true,
+					"download": true,
+					"edit_on_canvas": true,
+					"edit_others_element": true,
+					"edit_project_settings": true,
+					"generate_content": true,
+					"generate_on_canvas": true,
+					"invite_members": true,
+					"like": true,
+					"manage_role_permissions": true,
+					"members_ban": true,
+					"members_cancel_invite": true,
+					"members_view": true,
+					"move_inside_project": true,
+					"move_outside_project": true,
+					"personal_usage_statistics": true,
+					"project_usage_statistics": true,
+					"remove_members": true,
+					"remove_others_content": true,
+					"remove_others_element": true,
+					"remove_project": true,
+					"view_settings": true
+				},
+				"id": "00000000-0000-4000-8000-000000000003",
+				"name": "Name 2",
+				"workspace_id": "00000000-0000-4000-8000-000000000002"
+			}
+		],
+		"workspace_id": "00000000-0000-4000-8000-000000000002"
+	}
+}

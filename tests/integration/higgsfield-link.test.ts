@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
 import { createHiggsfieldProjects, linkHiggsfieldProject, lookUpHiggsfieldProject } from '../../src/lib/server/higgsfield-projects';
-import type { CliRunner } from '../../src/lib/server/higgsfield';
+import { fakeHiggsfieldCli, projectListReply } from '../helpers/higgsfield-cli-fake';
 import type { Project } from '../../src/lib/domain/schemas';
 
 const roots: string[] = [];
@@ -25,15 +25,13 @@ const projects: Record<string, Project> = {
 	tr130: { project_id: 'tr130', series: { season: 1, episode_number: 2, scenes: [] }, production: { cards: [], assets: [take('j3', 'higgsfield'), take('j1', 'higgsfield')] } } as unknown as Project
 };
 
-function fakeCli(): CliRunner & { calls: string[][] } {
-	const calls: string[][] = [];
-	const run = (async (args: string[]) => {
-		calls.push(args);
-		if (args.join(' ') !== 'project list --limit 50') throw new Error(`unexpected call: ${args.join(' ')}`);
-		return { items: [{ id: 'p-new', name: 'New project' }, { id: 'p-blr', name: 'Bloodrush' }, { id: 'p-test', name: 'CSP Test' }], has_more: false, cursor: null };
-	}) as CliRunner & { calls: string[][] };
-	run.calls = calls;
-	return run;
+function fakeCli() {
+	return fakeHiggsfieldCli({
+		'project list': (args) => {
+			if (args.join(' ') !== 'project list --limit 50') throw new Error(`unexpected call: ${args.join(' ')}`);
+			return projectListReply([{ id: 'p-new', name: 'New project' }, { id: 'p-blr', name: 'Bloodrush' }, { id: 'p-test', name: 'CSP Test' }]);
+		}
+	});
 }
 
 async function setup() {

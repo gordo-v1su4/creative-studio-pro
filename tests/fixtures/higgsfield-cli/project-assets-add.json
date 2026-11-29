@@ -1,0 +1,18 @@
+{
+	"_source": "binary strings + 9b1fc3d; not yet seen live",
+	"_command": "project assets add <project-id> --type job --source <job-id> --folder <folder-id>",
+	"_notes": "CLI 1.2.2 answers an asset add with the same api.ProjectFolderActionResults as a folder create (func(ctx, string, api.AssetReference, string) (*api.ProjectFolderActionResults, error)). 9b1fc3d reads all_succeeded and each result's status and error only. item_id is from the binary's tags (item_id,omitempty). The operation and status values are guesses until a live reply replaces this file.",
+	"_optional": ["results[].item_id", "results[].error"],
+	"reply": {
+		"all_succeeded": true,
+		"project_root_id": "00000000-0000-4000-8000-000000000005",
+		"results": [
+			{
+				"operation": "add",
+				"status": "succeeded",
+				"item_id": "00000000-0000-4000-8000-000000000201",
+				"error": null
+			}
+		]
+	}
+}

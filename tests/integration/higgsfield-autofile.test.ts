@@ -10,6 +10,7 @@ import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
 import { createHiggsfieldProjects } from '../../src/lib/server/higgsfield-projects';
 import { fileAfterLanding, filingStatus } from '../../src/lib/server/higgsfield-autofile';
 import type { CliRunner } from '../../src/lib/server/higgsfield';
+import { assetAddReply, fakeHiggsfieldCli, folderCreateReply, folderListReply } from '../helpers/higgsfield-cli-fake';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -22,15 +23,17 @@ function fakeHiggsfield() {
 	const state = { failing: false, hold: null as Promise<void> | null, calls: [] as string[][], attached: new Map<string, string>(), folders: new Map<string, string>(), parents: new Map<string, string>() };
 	let next = 0;
 	const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
+	const parentOf = (args: string[]) => (args.includes('--parent') ? flag(args, '--parent') : 'root');
+	const cli = fakeHiggsfieldCli({
+		'project folders create': (args) => { const id = `f${++next}`; state.folders.set(id, flag(args, '--name')); state.parents.set(id, parentOf(args)); return folderCreateReply({ folder_id: null }); },
+		'project folders list': (args) => folderListReply([...state.folders].filter(([id]) => state.parents.get(id) === parentOf(args)).map(([id, name]) => ({ id, name, parent_id: parentOf(args) }))),
+		'project assets add': (args) => { state.attached.set(flag(args, '--source'), state.folders.get(flag(args, '--folder'))!); return assetAddReply(); }
+	});
 	const run: CliRunner = async (args) => {
 		state.calls.push(args);
 		if (state.hold) await state.hold;
 		if (state.failing) throw new Error('Higgsfield CLI: spawn higgsfield ENOENT');
-		const parent = args.includes('--parent') ? flag(args, '--parent') : 'root';
-		if (args[1] === 'folders' && args[2] === 'create') { const id = `f${++next}`; state.folders.set(id, flag(args, '--name')); state.parents.set(id, parent); return { all_succeeded: true, results: [{ operation: 'create', status: 'succeeded' }] }; }
-		if (args[1] === 'folders' && args[2] === 'list') return { items: [...state.folders].filter(([id]) => state.parents.get(id) === parent).map(([id, name]) => ({ id, name })), has_more: false };
-		if (args[1] === 'assets' && args[2] === 'add') { state.attached.set(flag(args, '--source'), state.folders.get(flag(args, '--folder'))!); return { all_succeeded: true, results: [{ status: 'succeeded' }] }; }
-		throw new Error(`forbidden call: ${args.join(' ')}`);
+		return cli(args);
 	};
 	return { run, state };
 }

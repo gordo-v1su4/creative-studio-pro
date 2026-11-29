@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
 import { createHiggsfieldProjects } from '../../src/lib/server/higgsfield-projects';
 import { fileShowTakes, previewFiling } from '../../src/lib/server/higgsfield-filing';
-import type { CliRunner } from '../../src/lib/server/higgsfield';
+import { assetAddReply, fakeHiggsfieldCli, folderCreateReply, folderListReply, projectListReply } from '../helpers/higgsfield-cli-fake';
 import type { Project } from '../../src/lib/domain/schemas';
 
 const roots: string[] = [];
@@ -18,35 +18,32 @@ const ALLOWED = ['project list', 'project folders list', 'project folders create
 function fakeHiggsfield() {
 	const folders = new Map<string, { name: string; parent: string }>();
 	const attached = new Map<string, string>();
-	const calls: string[][] = [];
 	const failOnce = new Set<string>();
 	/** How the real CLI answers a folder create: action results, with or without an id we can read. */
 	const reply = { createNamesId: true, createLost: false };
 	let next = 0;
 	const flag = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
-	const run: CliRunner = async (args) => {
-		calls.push(args);
-		const verb = args.slice(0, args[1] === 'list' ? 2 : 3).join(' ');
-		if (verb === 'project list') return { items: [{ id: PROJECT, name: 'Bloodrush' }], has_more: false, cursor: null };
-		if (verb === 'project folders list') {
+	const run = fakeHiggsfieldCli({
+		'project list': () => projectListReply([{ id: PROJECT, name: 'Bloodrush' }]),
+		'project folders list': (args) => {
 			const parent = flag(args, '--parent') ?? args[3];
-			return { items: [...folders].filter(([, f]) => f.parent === parent).map(([id, f]) => ({ id, name: f.name, parent_id: f.parent })), has_more: false, cursor: null };
-		}
-		if (verb === 'project folders create') {
+			return folderListReply([...folders].filter(([, f]) => f.parent === parent).map(([id, f]) => ({ id, name: f.name, parent_id: f.parent })));
+		},
+		'project folders create': (args) => {
 			const id = `f${++next}`;
 			if (!reply.createLost) folders.set(id, { name: flag(args, '--name')!, parent: flag(args, '--parent') ?? args[3] });
-			return { all_succeeded: true, project_root_id: PROJECT, results: [{ operation: 'create', status: 'succeeded', ...(reply.createNamesId ? { folder_id: id } : {}) }] };
-		}
-		if (verb === 'project assets add') {
+			return folderCreateReply({ folder_id: reply.createNamesId ? id : null });
+		},
+		'project assets add': (args) => {
 			expect(flag(args, '--type')).toBe('job');
 			const job = flag(args, '--source')!, folder = flag(args, '--folder')!;
 			if (failOnce.delete(job)) throw new Error('Higgsfield CLI: temporary failure');
 			if (!folders.has(folder)) throw new Error('Higgsfield CLI: folder not found');
 			attached.set(job, folder);
-			return { all_succeeded: true, project_root_id: PROJECT, results: [{ operation: 'add', status: 'succeeded' }] };
+			return assetAddReply();
 		}
-		throw new Error(`forbidden call: ${args.join(' ')}`);
-	};
+	});
+	const calls = run.calls;
 	/** A folder's path from the project root, by names. */
 	const pathOf = (id: string): string => { const f = folders.get(id); return f ? (f.parent === PROJECT ? f.name : `${pathOf(f.parent)}/${f.name}`) : '(gone)'; };
 	const where = () => Object.fromEntries([...attached].map(([job, folder]) => [job, pathOf(folder)]));

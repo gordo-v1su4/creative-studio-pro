@@ -1,0 +1,6 @@
+{
+	"_source": "binary strings + src/lib/server/higgsfield.ts; not yet seen live",
+	"_command": "generate cost <job-type> --prompt @<file> ...",
+	"_notes": "The app reads credits only. Not captured: no generate call is run to make fixtures.",
+	"reply": { "credits": 0 }
+}
