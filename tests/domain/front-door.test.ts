@@ -16,16 +16,16 @@ test('the working title is the first sentence, cut at a word, without its full s
 
 test('one sentence and nothing else starts from the idea: the Agent drafts the brief', () => {
 	expect(doorStart({ text: "It's a vampire thing in a video store at night." })).toEqual({
-		ok: true, way: 'idea', path: 'have_idea', title: "It's a vampire thing in a video store at night", text: "It's a vampire thing in a video store at night.", then: 'draft_brief'
+		way: 'idea', path: 'have_idea', title: "It's a vampire thing in a video store at night", text: "It's a vampire thing in a video store at night.", then: 'draft_brief'
 	});
 });
 
 test('asking for a pitch, or saying nothing at all, starts with three loglines', () => {
-	expect(doorStart({ text: 'Pitch me three loglines.' })).toEqual({ ok: true, way: 'pitch', path: 'need_idea', title: 'Untitled project', text: '', then: 'pitch' });
+	expect(doorStart({ text: 'Pitch me three loglines.' })).toEqual({ way: 'pitch', path: 'need_idea', title: 'Untitled project', text: '', then: 'pitch' });
 	expect(doorStart({ text: 'Surprise me.' })).toMatchObject({ way: 'pitch', text: '' });
 	expect(doorStart({ text: '' })).toMatchObject({ way: 'pitch', path: 'need_idea', title: 'Untitled project' });
 	// A direction given with the ask is what the pitches grow from.
-	expect(doorStart({ text: 'Something like a heist, but quiet.', pitch: true })).toEqual({ ok: true, way: 'pitch', path: 'need_idea', title: 'Something like a heist, but quiet', text: 'Something like a heist, but quiet.', then: 'pitch' });
+	expect(doorStart({ text: 'Something like a heist, but quiet.', pitch: true })).toEqual({ way: 'pitch', path: 'need_idea', title: 'Something like a heist, but quiet', text: 'Something like a heist, but quiet.', then: 'pitch' });
 	expect(doorStart({ text: 'pitch me three: a lighthouse keeper who never sleeps' })).toMatchObject({ way: 'pitch', text: 'a lighthouse keeper who never sleeps' });
 	// The word alone does not make it an ask.
 	expect(doorStart({ text: 'Pitch black night in a lighthouse.' })).toMatchObject({ way: 'idea', text: 'Pitch black night in a lighthouse.' });
@@ -33,17 +33,17 @@ test('asking for a pitch, or saying nothing at all, starts with three loglines',
 
 test('a Notion series or a pasted story starts from the story', () => {
 	expect(doorStart({ text: "Here's my Notion series. Make the trailer.", notion: 'https://www.notion.so/Blood-Rush-0123456789abcdef0123456789abcdef' })).toEqual({
-		ok: true, way: 'story', path: 'have_story', title: 'Blood Rush', text: '', notion_root: 'https://www.notion.so/Blood-Rush-0123456789abcdef0123456789abcdef', then: 'draft_brief'
+		way: 'story', path: 'have_story', title: 'Blood Rush', text: '', notion_root: 'https://www.notion.so/Blood-Rush-0123456789abcdef0123456789abcdef', then: 'draft_brief'
 	});
 	expect(doorStart({ text: '', seriesId: 'series-1', seriesTitle: 'Blood Rush' })).toMatchObject({ way: 'story', path: 'have_story', title: 'Blood Rush', series_id: 'series-1' });
 	// A link pasted into the sentence is found.
 	expect(doorStart({ text: 'Make the trailer from https://www.notion.so/Blood-Rush-0123456789abcdef0123456789abcdef please' })).toMatchObject({ way: 'story', notion_root: 'https://www.notion.so/Blood-Rush-0123456789abcdef0123456789abcdef' });
 	// Text files from a show folder are the story.
-	expect(doorStart({ text: 'This folder is the whole show.', story: 'ACT ONE\nKai walks.' })).toEqual({ ok: true, way: 'story', path: 'have_story', title: 'This folder is the whole show', text: 'ACT ONE\nKai walks.', then: 'draft_brief' });
+	expect(doorStart({ text: 'This folder is the whole show.', story: 'ACT ONE\nKai walks.' })).toEqual({ way: 'story', path: 'have_story', title: 'This folder is the whole show', text: 'ACT ONE\nKai walks.', then: 'draft_brief' });
 });
 
 test('media with no words still starts a project; the sentence can come later', () => {
-	expect(doorStart({ text: '', media: 8 })).toEqual({ ok: true, way: 'idea', path: 'have_idea', title: 'Untitled project', text: 'Made from 8 dropped files.', then: 'draft_brief' });
+	expect(doorStart({ text: '', media: 8 })).toEqual({ way: 'idea', path: 'have_idea', title: 'Untitled project', text: 'Made from 8 dropped files.', then: 'draft_brief' });
 	expect(doorStart({ text: 'Cut it to this song.', song: 'theme.mp3' })).toMatchObject({ way: 'idea', path: 'have_idea', title: 'Cut it to this song' });
 });
 
@@ -54,7 +54,19 @@ test('what is held reads as one short line per kind', () => {
 
 test('the examples come in two groups, and the second group asks for a pitch', () => {
 	expect(DOOR_EXAMPLES.map((group) => group.title)).toEqual(['You have something', 'You have nothing yet']);
-	expect(DOOR_EXAMPLES[1].phrases.every((phrase) => doorStart({ text: phrase, pitch: true }).ok)).toBe(true);
+	expect(DOOR_EXAMPLES[1].phrases.every((phrase) => doorStart({ text: phrase, pitch: true }).way === 'pitch')).toBe(true);
 	expect(DOOR_EXAMPLES[0].pitch).toBe(false);
 	expect(DOOR_EXAMPLES[1].pitch).toBe(true);
+});
+
+test('a stray % in a typed Notion link does not throw; the raw segment names it', () => {
+	expect(() => doorStart({ text: 'https://notion.so/x%' })).not.toThrow();
+	expect(doorStart({ text: 'https://www.notion.so/Blood%-Rush' })).toMatchObject({ way: 'story', title: 'Blood% Rush', notion_root: 'https://www.notion.so/Blood%-Rush' });
+	expect(doorStart({ text: 'https://www.notion.so/Late%20Fees-0123456789abcdef0123456789abcdef' })).toMatchObject({ title: 'Late Fees' });
+});
+
+test('a song with no words says it was made from the song, not from no files', () => {
+	expect(doorStart({ text: '', song: 'theme.mp3' })).toMatchObject({ way: 'idea', text: 'Made from a dropped song.' });
+	expect(doorStart({ text: '', media: 3, song: 'theme.mp3' })).toMatchObject({ way: 'idea', text: 'Made from 3 dropped files and a song.' });
+	expect(doorStart({ text: '', media: 1 })).toMatchObject({ text: 'Made from 1 dropped file.' });
 });

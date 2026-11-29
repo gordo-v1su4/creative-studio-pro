@@ -53,4 +53,38 @@ describe('one answer for several drift items', () => {
 		expect(batchable(items).map((one) => one.name)).not.toContain('Lucian Vale');
 		expect(batchable([item('prop', 'Ghost', { found: { prep: [], review_room: null } })])).toEqual([]);
 	});
+
+	test('"every" and "each" mean all of them, whatever the kind word', () => {
+		expect(keys('add every location')).toEqual(['location:pool', 'location:campus gym', 'location:video haven']);
+		expect(keys('add each character')).toEqual(['character:malachi jackson', 'character:the pledge']);
+	});
+
+	test('mixed kinds count per kind: "the character and location" is one of each', () => {
+		const pair = [item('character', 'Kai'), item('location', 'Pool')];
+		expect(batchAnswer('add the character and location', pair)).toMatchObject({ ok: true, keys: ['character:kai', 'location:pool'] });
+		const wrong = batchAnswer('add the character and location', [...pair, item('character', 'Mara')]);
+		expect(wrong).toMatchObject({ ok: false });
+		if (wrong && !wrong.ok) expect(wrong.message).toContain('2 characters');
+	});
+
+	test('zero is a refusal, and hyphenated counts are one count', () => {
+		for (const text of ['add zero', 'add 0', 'add all zero locations']) {
+			const zero = batchAnswer(text, items);
+			expect(zero).toMatchObject({ ok: false });
+			if (zero && !zero.ok) expect(zero.message).toContain('Nothing was written');
+		}
+		const many = Array.from({ length: 21 }, (_, i) => item('prop', `Prop ${i}`));
+		expect(batchAnswer('add all twenty-one', many)).toMatchObject({ ok: true });
+		expect(batchAnswer('add all twenty one props', many)).toMatchObject({ ok: true });
+		expect(batchAnswer('add all twenty-two', many)).toMatchObject({ ok: false });
+	});
+
+	test('the refusal names each kind in the right number', () => {
+		const one = batchAnswer('add both characters and locations', [item('location', 'Pool')]);
+		if (one && !one.ok) expect(one.message).toStartWith('There is 1 location to add to Notion, not 2.');
+		else throw new Error('expected a refusal');
+		const mixed = batchAnswer('add all four', [item('character', 'Kai'), item('location', 'Pool'), item('location', 'Gym')]);
+		if (mixed && !mixed.ok) expect(mixed.message).toStartWith('There are 3 characters and locations to add to Notion, not 4.');
+		else throw new Error('expected a refusal');
+	});
 });

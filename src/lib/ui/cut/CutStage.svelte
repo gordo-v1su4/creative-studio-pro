@@ -9,7 +9,7 @@
 	import type { Project } from '$lib/domain/schemas';
 	import type { WorkspaceTab } from '$lib/domain/stages';
 	import { cutsOf } from '$lib/domain/cuts';
-	import { cutBar, openCutOf, shownVersion, stepBlocked, stepOfTab } from '$lib/domain/cut-stage';
+	import { cutBar, openCutOf, shownVersion, stepBlocked, stepOfTab, versionRows } from '$lib/domain/cut-stage';
 	import SequencePlayer from '$lib/ui/SequencePlayer.svelte';
 	import ScorePromptPanel from '$lib/ui/ScorePromptPanel.svelte';
 	import SoundStep from './SoundStep.svelte';
@@ -34,9 +34,11 @@
 	const step = $derived(stepOfTab(tab));
 	const cuts = $derived(cutsOf(project.production));
 	const cut = $derived(openCutOf(cuts, cutView.cutId));
-	const version = $derived(cut ? shownVersion(cut, cutView.version, step) : null);
-	const blocked = $derived(cut ? stepBlocked(cut, version, step) : null);
-	const facts = $derived(cut && version !== null ? cutBar(cut, version, step) : '');
+	/** Built once per change and shared, so the shown version, the blocker and the facts read one snapshot. */
+	const rows = $derived(cut ? versionRows(cut) : []);
+	const version = $derived(cut ? shownVersion(cut, cutView.version, step, rows) : null);
+	const blocked = $derived(cut ? stepBlocked(cut, version, step, rows) : null);
+	const facts = $derived(cut && version !== null ? cutBar(cut, version, step, rows) : '');
 	let locking = $state(false);
 	/** The cut player, so Lock can write its last edit first. */
 	let player = $state<ReturnType<typeof SequencePlayer>>();

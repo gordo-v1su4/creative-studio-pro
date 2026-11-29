@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { fade, fly } from 'svelte/transition';
 	import { quintOut } from 'svelte/easing';
-	import { STAGES, stageIndex, stageName, nextStageId, legalActions } from '$lib/domain/gates';
+	import { STAGES, stageIndex, stageName, nextStageId, legalActions, isInterviewStage } from '$lib/domain/gates';
 	import type { Project } from '$lib/domain/schemas';
 	import { ui } from '$lib/ui/app-state.svelte';
 
@@ -86,7 +86,7 @@
 	{/each}
 </div>
 
-{#if (project.stage.id === 'S0' || project.stage.id === 'S1') && project.interview.status !== 'PASSED'}
+{#if isInterviewStage(project.stage.id) && project.interview.status !== 'PASSED'}
 	<section class="mt-3 rounded-sm border border-border-default bg-surface-raised-2 p-2.5" aria-labelledby="interview-heading">
 		<div class="flex items-center justify-between gap-2">
 			<h3 id="interview-heading" class="meta-label">S1 Agent interview</h3>

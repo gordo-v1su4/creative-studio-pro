@@ -51,4 +51,13 @@ describe('an undersized picture', () => {
 		const items = driftItems(input([prep('location', 'Mara’s dorm room', null, pic), prep('location', "Mara's dorm room", null, pic)]));
 		expect(items.filter((item) => item.type === 'picture_too_small')).toHaveLength(1);
 	});
+
+	test('two projects with a small picture under one name are two items, each named as Notion would write it', () => {
+		const pic = picture(1200, 800, 'k');
+		const items = driftItems(input([prep('location', 'Mara’s dorm room', null, pic), { ...prep('location', 'Mara’s dorm room', null, pic), project_id: 'p-tr130', project_title: 'TR130' }]));
+		const small = items.filter((item) => item.type === 'picture_too_small');
+		expect(small.map((item) => item.picture?.project_id)).toEqual(['p-tr110', 'p-tr130']);
+		expect(small.map((item) => item.name)).toEqual(["Mara's dorm room", "Mara's dorm room"]);
+		expect(new Set(small.map((item) => item.key)).size).toBe(2);
+	});
 });

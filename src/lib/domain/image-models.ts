@@ -35,18 +35,19 @@ const HIGH_FREQUENCY: Array<[RegExp, string]> = [
 ];
 export const WORDING_26 = 'ChatGPT Image 2.6 comes back splotchy with high-frequency wording, worst with a reference attached. Write none of these, not even softened: "grungy", "dirt", "lots of detail", "micro detail", "micro contrast", "razor texture", "grain" of any weight (film grain, grainy shadows) or "hyper-detailed". Say what the surface is and how the light falls on it instead (worn varnish on the floor, scuffs along the baseline), and keep the finish clean: smooth film tonality, low contrast, lifted blacks, soft highlight roll-off.';
 
+/** Everything a prompt says outside its AVOID: lines (those name things to avoid, not things to say). */
+export const saidOutsideAvoid = (prompt: string): string => prompt.split('\n').filter((line) => !/^\s*\**AVOID\**\s*:/i.test(line)).join('\n');
+
 export function highFrequencyWords(prompt: string): string[] {
-	const said = prompt.split('\n').filter((line) => !/^\s*\**AVOID\**\s*:/i.test(line)).join('\n');
+	const said = saidOutsideAvoid(prompt);
 	return HIGH_FREQUENCY.filter(([pattern]) => pattern.test(said)).map(([, label]) => label);
 }
 
 /** Scenecraft's fixed finish lines, reworded for 2.6: the same film look without grain or micro-contrast language. */
 export function soften26(prompt: string): string {
 	return prompt
-		.replace(/heavy fine grain across the entire frame and heaviest in the lifted shadows/g, 'smooth even tonality across the whole frame')
-		.replace(/Heavy fine grain across the entire frame and heaviest in the lifted shadows/g, 'Smooth even tonality across the whole frame')
+		.replace(/heavy fine grain across the entire frame and heaviest in the lifted shadows/gi, (found: string) => (found.startsWith('H') ? 'Smooth even tonality across the whole frame' : 'smooth even tonality across the whole frame'))
 		.replace(/(high|High) micro contrast with razor texture in/g, (_, h: string) => `${h === 'High' ? 'N' : 'n'}atural true-scale texture in`)
 		.replace(/ and grainy\b/gi, '')
-		.replace(/\bgrainy (shadows?)/g, '$1')
-		.replace(/\bGrainy (s)(hadows?)/g, (_, s: string, rest: string) => `${s.toUpperCase()}${rest}`);
+		.replace(/\bgrainy (shadows?)/gi, (found: string, shadows: string) => (/^[A-Z]/.test(found) ? `${shadows[0].toUpperCase()}${shadows.slice(1)}` : shadows));
 }

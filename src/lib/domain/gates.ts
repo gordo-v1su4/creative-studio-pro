@@ -39,13 +39,18 @@ export function nextStageId(id: StageId): StageId | null {
 	return STAGES[index + 1].id;
 }
 
+/** The interview window (decision 3): it opens at S0 intake and runs through the S1 interview. */
+export function isInterviewStage(id: StageId): boolean {
+	return id === 'S0' || id === 'S1';
+}
+
 /**
  * Legal actions per stage state (EXPERIENCE.md state table). Generation stays
  * blocked before gates pass; only the operator sees Force advance.
  */
 export function legalActions(project: Project): string[] {
 	// The interview no longer waits for a locked brief (decision 3): the brief is drafted and approved as a story plan level.
-	if ((project.stage.id === 'S0' || project.stage.id === 'S1') && project.interview.status !== 'PASSED') {
+	if (isInterviewStage(project.stage.id) && project.interview.status !== 'PASSED') {
 		return project.brief_state.versions.length ? ['Open the Agent', 'Answer questions'] : ['Draft the brief', 'Open the Agent'];
 	}
 	switch (project.stage.state) {
@@ -111,7 +116,11 @@ export function applyForceAdvance(
 	};
 }
 
-/** Whether the current brief version carries the older owner lock. Nothing waits on it any more; a locked version is still kept as it was. */
+/**
+ * Whether the current brief version carries the older owner lock. Stage gates no longer require it (decision 3), but
+ * the version stays immutable once locked: saveBrief refuses to redraft it after interview evidence is recorded, and
+ * it cannot be locked twice.
+ */
 export function isCurrentBriefLocked(project: Project): boolean {
 	const current = project.brief_state.versions.at(-1);
 	if (!current || project.brief_state.current_version !== current.version) return false;
@@ -173,7 +182,7 @@ export function applyBriefLock(
 	if (isCurrentBriefLocked(project)) {
 		throw new Error('The current brief is already locked');
 	}
-	const preInterview = project.interview.status !== 'PASSED' && (project.stage.id === 'S0' || project.stage.id === 'S1');
+	const preInterview = project.interview.status !== 'PASSED' && isInterviewStage(project.stage.id);
 	const legacyPostInterview = project.interview.status === 'PASSED' && project.stage.id === 'S2';
 	if (!preInterview && !legacyPostInterview) {
 		throw new Error('Brief lock is unavailable at the current stage');

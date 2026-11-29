@@ -33,6 +33,11 @@ describe('what a file name says', () => {
 		expect(formFromName('Mara_sheet.png')).toBe('sheet');
 		expect(formFromName('mara-portrait.png')).toBe('headshot');
 		expect(formFromName('IMG_2231.jpeg')).toBe('still');
+		// Camel case and attached digits still say what the picture is.
+		expect(formFromName('Mara_HeadShot.png')).toBe('headshot');
+		expect(formFromName('Mara_CloseUp.png')).toBe('headshot');
+		expect(formFromName('Mara_Sheet1.png')).toBe('sheet');
+		expect(formFromName('Surface_wide.png')).toBe('still');
 	});
 });
 
@@ -154,6 +159,15 @@ describe('found in the story', () => {
 	test('nothing already on the list is offered', () => {
 		expect(found.some((entry) => /kai|mara|video haven/i.test(entry.name))).toBe(false);
 		expect(foundInStory(scenes, [...ENTRIES, entry('location', 'Rooftop'), entry('character', 'The Customer')]).map((entry) => entry.name)).toEqual(['Campus quad', 'Students']);
+	});
+	test('one subject named two ways across scenes is offered once, as first named', () => {
+		const variants = [
+			{ page_id: 'v1', title: 'Opening', number: 1, location: 'Video Haven', characters: ['Kai Hoodie', 'The customer'] },
+			{ page_id: 'v2', title: 'Later', number: 12, location: 'Video Haven Expansion', characters: ['Kai', 'The Pledge'] }
+		];
+		expect(foundInStory(variants, []).map((entry) => entry.name)).toEqual(['Video Haven', 'Kai Hoodie', 'The customer', 'The Pledge']);
+		const reversed = variants.map((scene, i) => ({ ...scene, number: 20 - i }));
+		expect(foundInStory(reversed, []).map((entry) => entry.name)).toEqual(['Video Haven Expansion', 'Kai', 'The Pledge', 'The customer']);
 	});
 	test("props the Agent read out of the story are added, unless they are listed", () => {
 		const more = foundInStory(scenes, ENTRIES, [{ kind: 'prop', name: 'Landline phone', scene: 'The late shift' }, { kind: 'prop', name: 'red vial', scene: 'Roof' }, { kind: 'location', name: 'rooftop', scene: 'Roof' }]);

@@ -67,6 +67,10 @@ describe('render plans', () => {
 			{ title: 'C', take: { name: 'c.mp4', width: 1280, height: 720 } }
 		])).toEqual([{ title: 'A', name: 'a.mp4', why: 'rendered at 480p; a 1080p take is a new render' }, { title: 'C', name: 'c.mp4', why: '1280×720, under 1080' }]);
 	});
+	test('any resolution under 1080p is a draft, not only the two the providers offer today', () => {
+		const rendered = (resolution: string) => ({ title: resolution, take: { name: `${resolution}.mp4`, generation: { provider: 'higgsfield', model: 's', resolution, prompt: 'p' } } });
+		expect(draftTakes([rendered('540p'), rendered('720p'), rendered('1080p'), rendered('4K')]).map((one) => one.title)).toEqual(['540p', '720p']);
+	});
 });
 
 const hasFfmpeg = Bun.spawnSync(['ffmpeg', '-version']).exitCode === 0;

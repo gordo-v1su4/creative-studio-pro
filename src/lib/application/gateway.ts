@@ -29,7 +29,7 @@ import {
 	setTakeTagsCommandSchema,
 	linkDraftJobsCommandSchema
 } from '$lib/domain/schemas';
-import { applyForceAdvance, applyInterviewRound, evaluateInterviewRound, applyBriefLock, isCurrentBriefLocked } from '$lib/domain/gates';
+import { applyForceAdvance, applyInterviewRound, evaluateInterviewRound, applyBriefLock, isCurrentBriefLocked, isInterviewStage } from '$lib/domain/gates';
 import { applyProjectModelChoice, applyProjectModelLock } from '$lib/domain/model-provider';
 import { uuid7ish, randomSeedHex } from '$lib/domain/ids';
 import { DEFAULT_ROSTER_COUNT, selectRoster } from '$lib/domain/roster';
@@ -311,17 +311,11 @@ export class ProjectCommandGateway {
 	 */
 	async approveStoryLevel(projectId: string, expectedVersion: number, input: { level: StoryLevel; show_code?: string; project_code?: string }, syncedReviewRoom?: Project['review_room']): Promise<CommandOutcome<Project>> {
 		if (!STORY_LEVELS.includes(input.level)) return invalid(`Unknown story plan level: ${String(input.level)}`);
-		let refusal: string | null = null;
-		try {
-			const project = await this.store.updateProject(projectId, expectedVersion, (current) => {
-				// Only the approval's own refusals are the operator's to fix; anything else it throws is a fault.
-				try { return { ...applyLevelApproval(current, input.level, new Date().toISOString(), input), ...(syncedReviewRoom ? { review_room: syncedReviewRoom } : {}) }; }
-				catch (cause) { if (cause instanceof LevelRefusal) refusal = cause.message; throw cause; }
-			}, 'project.story_level_approved.v1');
-			return { ok: true, data: project };
-		} catch (e) {
-			return refusal ? invalid(refusal) : this.storeError(e);
-		}
+		return this.updateRefusable(projectId, expectedVersion, 'project.story_level_approved.v1', (current, refuse) => {
+			// Only the approval's own refusals are the operator's to fix; anything else it throws is a fault.
+			try { return { ...applyLevelApproval(current, input.level, new Date().toISOString(), input), ...(syncedReviewRoom ? { review_room: syncedReviewRoom } : {}) }; }
+			catch (cause) { if (cause instanceof LevelRefusal) refuse(cause.message); throw cause; }
+		});
 	}
 
 	async setPick(raw: unknown): Promise<CommandOutcome<Project>> {
@@ -604,16 +598,10 @@ export class ProjectCommandGateway {
 		const parsed = pickPitchCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'Invalid pick');
 		const { round, index } = parsed.data;
-		let refusal: string | null = null;
-		try {
-			const project = await this.store.updateProject(projectId, expectedVersion, (current) => {
-				if (!current.trailer_house?.rounds[round]?.pitches[index]) { refusal = 'That pitch is not on record'; throw new Error(refusal); }
-				return applyPitchPick(current, round, index, new Date().toISOString());
-			}, 'project.pitch_picked.v1');
-			return { ok: true, data: project };
-		} catch (e) {
-			return refusal ? invalid(refusal) : this.storeError(e);
-		}
+		return this.updateRefusable(projectId, expectedVersion, 'project.pitch_picked.v1', (current, refuse) => {
+			if (!current.trailer_house?.rounds[round]?.pitches[index]) return refuse('That pitch is not on record');
+			return applyPitchPick(current, round, index, new Date().toISOString());
+		});
 	}
 
 	async changeGroups(raw: unknown): Promise<CommandOutcome<Project>> {
@@ -646,15 +634,29 @@ export class ProjectCommandGateway {
 	private async updateBoard(
 		command: { project_id: string; expected_version: number },
 		apply: (production: Project['production']) => TakeResult,
-		eventType: Extract<LedgerEventType, `project.take_${string}` | `project.beat_${string}` | 'project.spine_rewired.v1' | `project.generation_${string}` | 'project.finalize_sent.v1' | 'project.group_changed.v1' | 'project.shot_references_set.v1'>
+		eventType: Extract<LedgerEventType, `project.take_${string}` | `project.beat_${string}` | 'project.spine_rewired.v1' | `project.generation_${string}` | 'project.group_changed.v1' | 'project.shot_references_set.v1'>
+	): Promise<CommandOutcome<Project>> {
+		return this.updateRefusable(command.project_id, command.expected_version, eventType, (current, refuse) => {
+			const result = apply(current.production);
+			if (!result.ok) return refuse(result.message);
+			return { ...current, production: { ...result.production, updated_at: new Date().toISOString() } };
+		});
+	}
+
+	/**
+	 * One project change through the store. What the change refuses with `refuse` is the operator's to fix and comes
+	 * back as INVALID_COMMAND; anything else it throws, or the store throws, is a fault.
+	 */
+	private async updateRefusable(
+		projectId: string,
+		expectedVersion: number,
+		eventType: LedgerEventType,
+		apply: (current: Project, refuse: (message: string) => never) => Project
 	): Promise<CommandOutcome<Project>> {
 		let refusal: string | null = null;
+		const refuse = (message: string): never => { refusal = message; throw new Error(message); };
 		try {
-			const project = await this.store.updateProject(command.project_id, command.expected_version, (current) => {
-				const result = apply(current.production);
-				if (!result.ok) { refusal = result.message; throw new Error(result.message); }
-				return { ...current, production: { ...result.production, updated_at: new Date().toISOString() } };
-			}, eventType);
+			const project = await this.store.updateProject(projectId, expectedVersion, (current) => apply(current, refuse), eventType);
 			return { ok: true, data: project };
 		} catch (e) {
 			return refusal ? invalid(refusal) : this.storeError(e);
@@ -706,7 +708,7 @@ export class ProjectCommandGateway {
 				(current) => {
 					// The brief is a story plan level now: it can be redrafted at any time, before or after the interview.
 					// Only a version carrying the older owner lock, with interview evidence recorded against it, stays as it was.
-					const preInterview = current.interview.rounds.length === 0 && (current.stage.id === 'S0' || current.stage.id === 'S1');
+					const preInterview = current.interview.rounds.length === 0 && isInterviewStage(current.stage.id);
 					if (isCurrentBriefLocked(current) && !preInterview) {
 						throw new Error('The locked brief is immutable');
 					}
@@ -1104,18 +1106,12 @@ export class ProjectCommandGateway {
 		apply: (production: Project['production'], now: string) => TakeResult,
 		eventType: Extract<LedgerEventType, `project.cut_${string}`>
 	): Promise<CommandOutcome<Project>> {
-		let refusal: string | null = null;
-		try {
-			const project = await this.store.updateProject(command.project_id, command.expected_version, (current) => {
-				const now = new Date().toISOString();
-				const result = apply(current.production, now);
-				if (!result.ok) { refusal = result.message; throw new Error(result.message); }
-				return { ...current, production: { ...result.production, updated_at: now } };
-			}, eventType);
-			return { ok: true, data: project };
-		} catch (e) {
-			return refusal ? invalid(refusal) : this.storeError(e);
-		}
+		return this.updateRefusable(command.project_id, command.expected_version, eventType, (current, refuse) => {
+			const now = new Date().toISOString();
+			const result = apply(current.production, now);
+			if (!result.ok) return refuse(result.message);
+			return { ...current, production: { ...result.production, updated_at: now } };
+		});
 	}
 
 	private storeError(e: unknown): CommandFailure {

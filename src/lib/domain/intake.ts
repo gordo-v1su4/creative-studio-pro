@@ -1,7 +1,7 @@
-import { placeName, prepAspect, squash, type PrepEntry, type PrepKind, type PrepScene } from './prep';
-import { INTAKE_FORMS, type Found, type IntakeImage, type IntakePlacement } from './intake-schema';
+import { placeName, prepAspect, squash, type PrepEntry, type PrepKind, type PrepScene, type PrepState } from './prep';
+import { FOUND_KINDS, INTAKE_FORMS, type Found, type IntakeImage, type IntakePlacement } from './intake-schema';
 
-export { INTAKE_FORMS, INTAKE_KINDS, foundSchema, intakeImageSchema, intakePlacementSchema } from './intake-schema';
+export { FOUND_KINDS, INTAKE_FORMS, INTAKE_KINDS, foundSchema, intakeImageSchema, intakePlacementSchema } from './intake-schema';
 export type { Found, IntakeImage, IntakePlacement } from './intake-schema';
 
 /**
@@ -13,7 +13,13 @@ export type { Found, IntakeImage, IntakePlacement } from './intake-schema';
  */
 
 type Form = IntakePlacement['form'];
-const PREP_KINDS: PrepKind[] = ['character', 'location', 'prop'];
+const PREP_KINDS: readonly PrepKind[] = FOUND_KINDS;
+/** A first name this short or shorter is too common to place by ("Al", "Jo"). */
+const MIN_FIRST_NAME = 3;
+/** The longest name or reason the Agent or the operator can give a placement (the schema's cap). */
+const NAME_MAX = 200;
+/** How far a sheet's shape can be from the house shape and still be in the house format. */
+const ASPECT_TOLERANCE = 0.03;
 const unplaced = (why: string, form: Form = 'still', by: IntakePlacement['by'] = null): IntakePlacement => ({ kind: 'unplaced', key: null, name: '', form, why, by });
 const on = (entry: PrepEntry, form: Form, why: string, by: IntakePlacement['by']): IntakePlacement => ({ kind: entry.kind, key: entry.key, name: entry.name, form, why, by });
 
@@ -23,10 +29,12 @@ const words = (text: string) => text.replace(/([a-z])([A-Z])/g, '$1 $2').toLower
 /** `Kai "Hoodie" Santana` → Kai. */
 const firstName = (name: string) => name.replace(/"[^"]*"\s*/g, '').trim().split(/\s+/)[0] ?? '';
 
+/** Read on the squashed name, so `HeadShot`, `close-up` and `Sheet1` count; "face" only as a whole word ("Surface"). */
 export function formFromName(fileName: string): Form {
-	const found = words(baseName(fileName));
-	if (found.includes('sheet')) return 'sheet';
-	return found.some((word) => ['headshot', 'portrait', 'face', 'closeup'].includes(word)) ? 'headshot' : 'still';
+	const base = baseName(fileName);
+	const squashed = squash(base);
+	if (squashed.includes('sheet')) return 'sheet';
+	return /headshot|portrait|closeup/.test(squashed) || words(base).includes('face') ? 'headshot' : 'still';
 }
 
 /** How much of a file name names this reference: the length of the match, 0 for none. */
@@ -38,8 +46,13 @@ function nameMatch(fileName: string, entry: PrepEntry): number {
 	if (words(entry.name).length > 1 && squash(base).includes(full)) return full.length;
 	if (found.includes(full)) return full.length;
 	const first = squash(firstName(entry.name));
-	return entry.kind === 'character' && first.length >= 3 && found.includes(first) ? first.length : 0;
+	return entry.kind === 'character' && first.length >= MIN_FIRST_NAME && found.includes(first) ? first.length : 0;
 }
+
+/** The name a match was found by: a character's first name when only that matched, else the whole name. */
+const matchedName = (match: { entry: PrepEntry; size: number }) => (match.entry.kind === 'character' && match.size < squash(match.entry.name).length ? firstName(match.entry.name) : match.entry.name);
+/** The best match's name holds the other's ("Video Haven interior" holds "Video Haven"), so they are not two names. */
+const holds = (best: PrepEntry, other: { entry: PrepEntry; size: number }) => squash(best.name).includes(squash(matchedName(other)));
 
 /** Where a file name alone puts an image: on the one reference it names, else nowhere. */
 export function placeByName(fileName: string, entries: PrepEntry[]): IntakePlacement {
@@ -48,7 +61,7 @@ export function placeByName(fileName: string, entries: PrepEntry[]): IntakePlace
 	if (!matches.length) return unplaced('', form);
 	const [best, ...rest] = matches;
 	// "Video Haven interior" beats "Video Haven"; two different names in one file name decide nothing.
-	if (rest.some((other) => !squash(best.entry.name).includes(squash(other.entry.kind === 'character' && other.size < squash(other.entry.name).length ? firstName(other.entry.name) : other.entry.name)))) return unplaced(`The file name names ${matches.map((match) => match.entry.name).join(' and ')}`, form);
+	if (rest.some((other) => !holds(best.entry, other))) return unplaced(`The file name names ${matches.map((match) => match.entry.name).join(' and ')}`, form);
 	return on(best.entry, form, 'Named in the file name', 'name');
 }
 
@@ -56,7 +69,7 @@ export function placeByName(fileName: string, entries: PrepEntry[]): IntakePlace
 export function houseFormat(kind: PrepKind, width: number | null, height: number | null): boolean {
 	if (!width || !height) return false;
 	const [w, h] = prepAspect(kind).split(':').map(Number);
-	return Math.abs(width / height / (w / h) - 1) <= 0.03;
+	return Math.abs(width / height / (w / h) - 1) <= ASPECT_TOLERANCE;
 }
 
 export type AcceptStep =
@@ -79,7 +92,7 @@ function entryNamed(name: string, entries: PrepEntry[], kind?: PrepKind): PrepEn
 	const said = squash(name);
 	if (!said) return null;
 	const pool = kind ? entries.filter((entry) => entry.kind === kind) : entries;
-	return pool.find((entry) => squash(entry.name) === said) ?? pool.find((entry) => entry.kind === 'character' && said.length >= 3 && squash(firstName(entry.name)) === said) ?? null;
+	return pool.find((entry) => squash(entry.name) === said) ?? pool.find((entry) => entry.kind === 'character' && said.length >= MIN_FIRST_NAME && squash(firstName(entry.name)) === said) ?? null;
 }
 
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -103,15 +116,19 @@ export function placeFromAgent(answer: unknown, images: IntakeImage[], entries: 
 		const form = INTAKE_FORMS.find((entry) => entry === said.form) ?? image.placement.form;
 		if (image.placement.by === 'name') { next[index] = { ...image, placement: { ...image.placement, form: image.placement.form === 'still' ? form : image.placement.form } }; continue; }
 		const kind = PREP_KINDS.find((entry) => entry === said.kind) ?? null;
-		const name = text(said.name, 200);
-		const why = text(said.why, 200);
+		const name = text(said.name, NAME_MAX);
+		const why = text(said.why, NAME_MAX);
 		const known = entryNamed(name, entries, kind ?? undefined) ?? entryNamed(name, entries);
-		const placement: IntakePlacement = known ? on(known, form, why, 'agent')
-			: kind && name ? { kind, key: null, name, form, why, by: 'agent' }
-			: unplaced(why || (kind === 'character' ? 'A person, but the picture does not say who' : 'The Agent could not tell what this is'), form, 'agent');
-		next[index] = { ...image, placement };
+		next[index] = { ...image, placement: agentPlacement(known, kind, name, form, why) };
 	}
 	return next;
+}
+
+/** Where the Agent's row puts an image: on a known reference, a new one it named, or nowhere, saying why. */
+function agentPlacement(known: PrepEntry | null, kind: PrepKind | null, name: string, form: Form, why: string): IntakePlacement {
+	if (known) return on(known, form, why, 'agent');
+	if (kind && name) return { kind, key: null, name, form, why, by: 'agent' };
+	return unplaced(why || (kind === 'character' ? 'A person, but the picture does not say who' : 'The Agent could not tell what this is'), form, 'agent');
 }
 
 export type PlaceTarget = { key: string } | { kind: PrepKind; name?: string } | { kind: 'unplaced' };
@@ -124,7 +141,7 @@ export function placeOn(image: IntakeImage, target: PlaceTarget, entries: PrepEn
 		return entry ? { ...image, placement: on(entry, form, '', 'operator') } : image;
 	}
 	if (target.kind === 'unplaced') return { ...image, placement: unplaced('', form, 'operator') };
-	const name = (target.name ?? '').trim().slice(0, 200) || baseName(image.name).slice(0, 200);
+	const name = (target.name ?? '').trim().slice(0, NAME_MAX) || baseName(image.name).slice(0, NAME_MAX);
 	const known = entryNamed(name, entries, target.kind);
 	return { ...image, placement: known ? on(known, form, '', 'operator') : { kind: target.kind, key: null, name, form, why: '', by: 'operator' } };
 }
@@ -146,15 +163,23 @@ export function foundInStory(scenes: Array<Pick<PrepScene, 'title' | 'number' | 
 		if (!squash(name) || entryNamed(name, entries, kind)) return;
 		if (kind === 'character' && entries.some((entry) => entry.kind === 'character' && squash(firstName(entry.name)) === squash(firstName(name)))) return;
 		if (kind === 'location' && entries.some((entry) => entry.kind === 'location' && squash(name).startsWith(squash(entry.name)))) return;
-		if (found.some((entry) => entry.kind === kind && squash(entry.name) === squash(name))) return;
+		// One subject named two ways across scenes ("Kai Hoodie" and "Kai", "Video Haven" and "Video Haven Expansion")
+		// is offered once, as first named. Whole words only, so "The customer" and "The Pledge" stay two.
+		if (found.some((entry) => entry.kind === kind && wordPrefix(entry.name, name))) return;
 		found.push({ kind, name, scene });
 	};
-	for (const scene of scenes.toSorted((a, b) => a.number - b.number)) {
+	for (const scene of [...scenes].sort((a, b) => a.number - b.number)) {
 		add('location', placeName(scene.location), scene.title);
 		for (const name of scene.characters) add('character', name, scene.title);
 	}
 	for (const entry of more) add(entry.kind, entry.name, entry.scene);
 	return found;
+}
+
+/** One name's words start the other's, or they are the same name. */
+function wordPrefix(a: string, b: string): boolean {
+	const [short, long] = [words(a), words(b)].sort((x, y) => x.length - y.length);
+	return short.length > 0 && short.every((word, i) => long[i] === word);
 }
 
 export type ReferenceStatus = 'approved' | 'awaiting' | 'missing' | 'progress';
@@ -163,7 +188,9 @@ export interface ReferenceFacts { kind: PrepKind; sources: number; made: boolean
 /** How a reference reads on the board: one state line, its status word's colour, and a short note for the handle line. */
 export function referenceState(facts: ReferenceFacts): { line: string; status: ReferenceStatus; note: string } {
 	const waiting = facts.pending ? `${facts.pending} ${facts.pending === 1 ? 'image' : 'images'} to accept` : '';
-	const note = facts.spec ? 'spec written' : facts.sources || facts.made || facts.existing ? '' : 'made from its spec';
+	let note = 'made from its spec';
+	if (facts.spec) note = 'spec written';
+	else if (facts.sources || facts.made || facts.existing) note = '';
 	const state = (line: string, status: ReferenceStatus) => ({ line: waiting ? `${line} · ${waiting}` : line, status, note });
 	if (facts.making) return state(facts.kind === 'location' ? 'Making the pack' : 'Making the sheet', 'progress');
 	if (facts.made) return state(facts.kind === 'location' ? 'Location pack' : 'Sheet · house format', 'approved');
@@ -176,7 +203,12 @@ export function referenceState(facts: ReferenceFacts): { line: string; status: R
 	return waiting ? { line: waiting, status: 'awaiting', note } : { line: 'No image yet', status: 'missing', note };
 }
 
-interface Listed { entry: PrepEntry; state: { sources: Array<{ url: string }>; result: { url: string } | null; job: unknown }; current: { url: string } | null }
+/** A Prep list row: its entry, the parts of its stored state read here (`PrepState`), and its current picture. */
+interface Listed {
+	entry: PrepEntry;
+	state: { sources: Array<Pick<PrepState['sources'][number], 'url'>>; result: Pick<NonNullable<PrepState['result']>, 'url'> | null; job: PrepState['job'] };
+	current: { url: string } | null;
+}
 
 /** The cast for the top of the dock: each character that has a picture, by first name; waiting until a sheet exists. */
 export function castOf(items: Listed[]): Array<{ key: string; name: string; url: string; waiting: boolean }> {
