@@ -343,7 +343,7 @@
 				: cutView ? cutShots(project.production, activeGroup.slice(CUT_VIEW.length)) : project.production.cards.filter((card) => groupOf(card) === activeGroup)).map((card) => ({ id: card.card_id, card }))
 			: Array.from({ length: 6 }, (_, order) => ({ id: `story-placeholder-${order}`, card: null }));
 		const chain = spineOf(project.production).chain.map((card) => card.card_id);
-		const lined = canvasLook.lined ? linedShots(project) : [];
+		const lined = linedShots(project);
 		const storyNodes: Node[] = cardRecords.map(({ id, card }, index) => {
 			const savedNode = asm ? asmPlace(id) : cutView ? undefined : saved?.nodes.find((n) => n.node_id === id);
 			const takes = card ? takesFor(project.production, card.card_id, true) : [];
@@ -355,7 +355,7 @@
 				position: lined.includes(id) ? linedPlace(lined.indexOf(id)) : { x: savedNode?.x ?? 760 + (index % 5) * 260, y: savedNode?.y ?? Math.floor(index / 5) * 300 },
 				data: {
 					card, order: index, spineIndex: spineIndex < 0 ? null : spineIndex, takes, pickId: pick?.asset_id ?? null,
-					flip: canvasLook.snake && lined.includes(id) && Math.floor(lined.indexOf(id) / LINED_COLUMNS) % 2 === 1,
+					flip: lined.includes(id) && Math.floor(lined.indexOf(id) / LINED_COLUMNS) % 2 === 1,
 					code: card ? shotCodeOf(project, card) : null,
 					slate: card && isMissingShot(project.production, card) ? { src: slateUrl(project.project_id, card.card_id), assetId: slateAssetId(card.card_id) } : null,
 					onPick: (takeId: string) => card && pickTake(card.card_id, takeId),
@@ -491,15 +491,6 @@
 	let moveMenuOpen = $state(false);
 	let addMenuButton = $state<HTMLButtonElement>();
 	let moveMenuButton = $state<HTMLButtonElement>();
-	/** Look fix 6 (#72): the canvas's new choices, tried on TR130 as URL switches until the operator picks. */
-	const canvasLook = $derived({
-		node: page.url.searchParams.get('node') ?? 'lift',
-		link: page.url.searchParams.get('link') ?? 'light',
-		sel: page.url.searchParams.get('sel') ?? 'fill',
-		/** order=lined: a group's shots laid out in story order and linked one to the next (preview only: nothing is saved). */
-		lined: ['lined', 'snake'].includes(page.url.searchParams.get('order') ?? ''),
-		snake: page.url.searchParams.get('order') === 'snake'
-	});
 	/** The shots of the group on show, in story order: the spine's order first, shots off the spine after. */
 	function linedShots(project: Project): string[] {
 		if (isBoardView(activeGroup) || project.production.cards.length === 0) return [];
@@ -507,11 +498,13 @@
 		const { chain, offSpine } = spineOf(project.production);
 		return [...chain, ...offSpine].map((card) => card.card_id).filter((id) => inGroup.has(id));
 	}
+	/** A group's shots are laid out in story order, four to a row, and linked one to the next (Look fix 6, operator
+	 *  2026-11-28: "already lined up and then connected from the one to the next"). The rows snake: every other row runs
+	 *  right to left, so the link at a row's end drops straight down instead of crossing the board. */
 	const LINED_COLUMNS = 4;
-	/** Rows read left to right; order=snake turns every other row round, so the link at a row's end drops straight down. */
 	const linedPlace = (index: number) => {
 		const row = Math.floor(index / LINED_COLUMNS);
-		const col = canvasLook.snake && row % 2 ? LINED_COLUMNS - 1 - (index % LINED_COLUMNS) : index % LINED_COLUMNS;
+		const col = row % 2 ? LINED_COLUMNS - 1 - (index % LINED_COLUMNS) : index % LINED_COLUMNS;
 		return { x: 760 + col * 320, y: row * 290 };
 	};
 	function renameAssembly() {
@@ -540,9 +533,9 @@
 				return { id: `${source}->${id}`, source, target: id, animated: true, deletable: false };
 			})];
 		}
-		// order=lined (preview): one link from each shot to the next in story order, not editable.
-		const lined = canvasLook.lined ? linedShots(project) : [];
-		if (lined.length > 1) return lined.slice(1).map((to, i) => ({ id: `${lined[i]}->${to}`, type: 'spine', source: lined[i], target: to, selectable: false, deletable: false, reconnectable: false }));
+		// A group's board: one link from each shot to the next in story order (linedShots), drawn, not edited here.
+		const lined = linedShots(project);
+		if (lined.length > 1) return [...voiceEdges.map((edge) => ({ ...edge, deletable: false })), ...lined.slice(1).map((to, i) => ({ id: `${lined[i]}->${to}`, type: 'spine', source: lined[i], target: to, selectable: false, deletable: false, reconnectable: false }))];
 		// Spine links are the editable connectors: drag an end to rehook, drop it on empty canvas or press Delete to unhook.
 		const storyEdges = linksOf(project.production).map(({ from, to }) => {
 			const source = from === SEED ? project.seed.seed_id : from;
@@ -1314,8 +1307,8 @@
 	async function persistLayout() {
 		// A cut view lays shots out in play order for the moment; their places in their own groups stay as saved.
 		if (!activeProject || isBoardView(activeGroup)) return;
-		// The lined-up preview (Look fix 6, ?order=lined) never saves its places over the saved ones.
-		if (canvasLook.lined) return;
+		// Shots laid out in story order keep the places saved for them; only places of their own are written.
+		const lined = new Set(linedShots(activeProject));
 		savingLayout = true;
 		try {
 			const next: CanvasLayout = {
@@ -1329,8 +1322,8 @@
 						node_id: n.id,
 						type,
 						lane: previous?.lane ?? (type === 'voice' ? 'voices' : type === 'story_card' ? 'storyboard' : 'seeds'),
-						x: n.position.x,
-						y: n.position.y,
+						x: lined.has(n.id) && previous ? previous.x : n.position.x,
+						y: lined.has(n.id) && previous ? previous.y : n.position.y,
 						width: previous?.width ?? 320,
 						height: previous?.height ?? (type === 'voice' ? 280 : 400)
 					};
@@ -1747,7 +1740,7 @@
 				</div>
 			{:else if activeProject && canvasOpen}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="board relative h-full" data-node={canvasLook.node} data-link={canvasLook.link} data-sel={canvasLook.sel} ondragover={boardDragOver} ondrop={boardDrop}>
+				<div class="board relative h-full" ondragover={boardDragOver} ondrop={boardDrop}>
 					<SvelteFlow
 						bind:nodes
 						bind:edges
@@ -1757,7 +1750,7 @@
 						minZoom={0.25}
 						maxZoom={4}
 						fitView={false}
-						nodesConnectable={(activeProject?.production.cards.length ?? 0) > 0}
+						nodesConnectable={(activeProject?.production.cards.length ?? 0) > 0 && linedShots(activeProject!).length === 0}
 						isValidConnection={validSpineConnection}
 						onconnect={onSpineConnect}
 						onreconnect={onSpineReconnect}
@@ -2128,25 +2121,15 @@
 
 	/* Seed and voice cards (Main): their chips, buttons and log are tone, never outlined. */
 	.board :global(.svelte-flow__node .chip), .board :global(.svelte-flow__node .btn), .board :global(.svelte-flow__node pre) { border-width: 0; border-radius: 5px; background: var(--color-control); }
-	/* Switch node= : how a shot sits on the board. lift (default): a tile that comes off the ground, a diagonal from a lighter
-	   graphite top-left to dark, with a 1px top highlight; selected, the same diagonal lighter. bare: the grid's card, no tile.
-	   With a tile the card inside keeps no fill of its own, so there is one shape. */
-	.board[data-node='lift'] :global(.svelte-flow__node .node) { background: linear-gradient(135deg, oklch(.25 .004 70), oklch(.13 .003 70) 70%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .07); transition: background 140ms ease; }
-	.board[data-node='lift'] :global(.svelte-flow__node:hover .node) { background: linear-gradient(135deg, oklch(.29 .004 70), oklch(.15 .003 70) 70%); }
-	.board[data-node='lift'] :global(.svelte-flow__node.selected .node) { background: linear-gradient(135deg, oklch(.38 .005 70), oklch(.2 .004 70) 75%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .12); }
-	.board[data-node='lift'] :global(.svelte-flow__node .node .shot) { background: none; }
-	.board[data-node='bare'] :global(.svelte-flow__node .node) { background: none; }
-	/* Switch link= (operator: "much bigger", "really hard to see"): light (a lighter graphite, 3px, default), purple
-	   (the Agent's purple, 3px), flow (light, with a slow travelling dash), tone (a soft 7px band). */
-	.board[data-link='light'] :global(.svelte-flow__edge-path) { stroke: oklch(.48 .004 70); stroke-width: 3; }
-	.board[data-link='purple'] :global(.svelte-flow__edge-path) { stroke: oklch(.68 .14 290 / .85); stroke-width: 3; }
-	.board[data-link='flow'] :global(.svelte-flow__edge-path) { stroke: oklch(.48 .004 70); stroke-width: 3; stroke-dasharray: 10 8; animation: link-flow 900ms linear infinite; }
-	.board[data-link='tone'] :global(.svelte-flow__edge-path) { stroke: oklch(.34 .004 70 / .9); stroke-width: 7; }
-	@keyframes link-flow { to { stroke-dashoffset: -18; } }
-	.board :global(.svelte-flow__edge.selected .svelte-flow__edge-path) { stroke: oklch(.6 .004 70); }
-	/* Switch sel= : fill (the selected shot takes the graphite fill, as in the grid), dim (and the rest step back while something is selected). */
-	.board[data-sel='dim']:has(:global(.svelte-flow__node.selected)) :global(.svelte-flow__node:not(.selected)) { opacity: .5; transition: opacity 160ms ease; }
-	.board[data-sel='dim']:has(:global(.svelte-flow__node.selected)) :global(.svelte-flow__edge-path) { opacity: .5; }
+	/* Shots lift off the ground (operator, 2026-11-28): a graphite diagonal, lighter top-left to dark, with a 1px top
+	   highlight; hovered a little lighter, selected lighter again, never white. The card inside keeps no fill of its own. */
+	.board :global(.svelte-flow__node .node) { background: linear-gradient(135deg, oklch(.25 .004 70), oklch(.13 .003 70) 70%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .07); transition: background 140ms ease; }
+	.board :global(.svelte-flow__node:hover .node) { background: linear-gradient(135deg, oklch(.29 .004 70), oklch(.15 .003 70) 70%); }
+	.board :global(.svelte-flow__node.selected .node) { background: linear-gradient(135deg, oklch(.38 .005 70), oklch(.2 .004 70) 75%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .12); }
+	.board :global(.svelte-flow__node .node .shot) { background: none; }
+	/* Links are the Agent's purple at 3px (operator picked, 2026-11-28: "much bigger", "really hard to see"). */
+	.board :global(.svelte-flow__edge-path) { stroke: oklch(.68 .14 290 / .85); stroke-width: 3; stroke-linecap: round; }
+	.board :global(.svelte-flow__edge.selected .svelte-flow__edge-path) { stroke: oklch(.78 .12 290); }
 	.rail { overflow: hidden; }
 	.rail-resize { position: absolute; top: 0; right: -3px; bottom: 0; z-index: 30; width: 7px; cursor: col-resize; touch-action: none; }
 	.rail-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background 120ms ease; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { BaseEdge, EdgeLabel, EdgeReconnectAnchor, getBezierPath, useSvelteFlow, type EdgeProps } from '@xyflow/svelte';
 
 	/**
@@ -9,11 +10,30 @@
 	let { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, markerEnd, style }: EdgeProps = $props();
 	let [path, labelX, labelY] = $derived(getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }));
 	let reconnecting = $state(false);
+	/** An id safe inside url(#…): edge ids carry "->". */
+	/** Look fix 6 switch, until the operator picks; one purple, toned down: grade=in (see-through to solid), dark (dark to
+	 *  light), soft (the light purple a selected link has, easing a little darker). */
+	let grade = $derived(page.url.searchParams.get('grade') ?? 'in');
+	const STOPS: Record<string, [string, string]> = {
+		in: ['oklch(.62 .09 290 / .15)', 'oklch(.62 .09 290 / .9)'],
+		dark: ['oklch(.34 .07 290)', 'oklch(.62 .09 290)'],
+		soft: ['oklch(.74 .08 290)', 'oklch(.52 .08 290)']
+	};
+	let stops = $derived(STOPS[grade] ?? STOPS.in);
+	let gradient = $derived(`spine-${id.replace(/[^\w-]/g, '_')}`);
 	const flow = useSvelteFlow();
 </script>
 
+<!-- The link is the Agent's purple, graded along its length so the direction of play reads at a glance
+     (Look fix 6, operator: "make a gradient of them… a little cooler"; purple to pink was tried and not liked). -->
+<defs>
+	<linearGradient id={gradient} gradientUnits="userSpaceOnUse" x1={sourceX} y1={sourceY} x2={targetX} y2={targetY}>
+		<stop offset="0" stop-color={stops[0]} />
+		<stop offset="1" stop-color={stops[1]} />
+	</linearGradient>
+</defs>
 {#if !reconnecting}
-	<BaseEdge {path} {markerEnd} {style} interactionWidth={24} />
+	<BaseEdge {path} {markerEnd} style={`${style ?? ''};stroke:url(#${gradient})`} interactionWidth={24} />
 {/if}
 {#if selected && !reconnecting}
 	<EdgeLabel x={labelX} y={labelY} transparent selectEdgeOnClick={false}>

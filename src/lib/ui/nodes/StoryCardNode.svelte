@@ -47,7 +47,7 @@
 		code?: string | null;
 		/** A missing shot (no take yet) plays as this text card (V1S-495). */
 		slate?: { src: string; assetId: string } | null;
-		/** On a row laid out right to left (the lined-up preview's snake), links come in on the right and leave on the left. */
+		/** On a row laid out right to left (a group board snakes), links come in on the right and leave on the left. */
 		flip?: boolean;
 	};
 
