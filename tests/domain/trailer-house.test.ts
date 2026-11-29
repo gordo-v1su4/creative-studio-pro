@@ -15,7 +15,7 @@ describe('Trailer House', () => {
 
 	test('the repo master prompt fills every target field and keeps the parsed headers', () => {
 		const file = readFileSync('prompts/trailer-house.md', 'utf8');
-		const format = (file: string) => readFileSync(`.agents/skills/seedance-higgsfield/${file}`, 'utf8');
+		const format = (file: string) => readFileSync(`.agents/skills/seedance-teaser-trailer/references/${file}`, 'utf8');
 		// Seedance 2.0: Higgsfield's plain-prose shots with the shot structure up top.
 		const v20 = fillMasterPrompt(file, { model: 'seedance-2.0', seconds: 15, aspect: '9:16' }, format('format-2-0.md'));
 		expect(v20).not.toContain('{{');

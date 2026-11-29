@@ -16,7 +16,6 @@ const ruleIds = [...new Set([...app.matchAll(/(?:push\(|rule: )'([a-z-]+)'/g)].m
 const promptOf = (file: string) => readFileSync(file, 'utf8').split(/^---\s*$/m)[1];
 
 const promptSkills: Array<{ skill: string; target: LintTarget }> = [
-	{ skill: 'seedance-higgsfield', target: 'seedance' },
 	{ skill: 'nano-banana-pro', target: 'nano_banana' },
 	{ skill: 'seedance-teaser-trailer', target: 'seedance' },
 ];
@@ -26,7 +25,7 @@ describe.each(promptSkills)('the $skill skill', ({ skill, target }) => {
 
 	test('carries a byte-identical copy of the linter and its runner (vault sync-skills.ts)', () => {
 		expect(readFileSync(join(dir, 'scripts', 'prompt-lint.ts'), 'utf8')).toBe(app);
-		expect(readFileSync(join(dir, 'scripts', 'lint-prompt.ts'), 'utf8')).toBe(readFileSync(join(skills, 'seedance-higgsfield', 'scripts', 'lint-prompt.ts'), 'utf8'));
+		expect(readFileSync(join(dir, 'scripts', 'lint-prompt.ts'), 'utf8')).toBe(readFileSync(join(skills, 'nano-banana-pro', 'scripts', 'lint-prompt.ts'), 'utf8'));
 	});
 
 	test('documents every rule the linter can raise', () => {
@@ -46,15 +45,9 @@ describe.each(promptSkills)('the $skill skill', ({ skill, target }) => {
 });
 
 test('both Seedance formats carry the same naming rules', () => {
-	const naming = (file: string) => readFileSync(join(skills, 'seedance-higgsfield', file), 'utf8').split('Naming rules')[1];
+	const naming = (file: string) => readFileSync(join(skills, 'seedance-teaser-trailer', 'references', file), 'utf8').split('Naming rules')[1];
 	expect(naming('format-2-0.md')).toBeDefined();
 	expect(naming('format-2-0.md')).toBe(naming('format-2-5.md'));
-});
-
-test('the teaser skill carries the Seedance formats unchanged (vault sync-skills.ts)', () => {
-	for (const file of ['format-2-0.md', 'format-2-5.md']) {
-		expect(readFileSync(join(skills, 'seedance-teaser-trailer', 'references', file), 'utf8')).toBe(readFileSync(join(skills, 'seedance-higgsfield', file), 'utf8'));
-	}
 });
 
 test('the lint-rules reference is the same in every prompt skill', () => {
@@ -69,7 +62,7 @@ test.skipIf(!existsSync(join(vault, '10-Infrastructure', 'Agent Skills')))('this
 });
 
 test('every prompt skill says when it was last updated (YYYY-MM-DD)', () => {
-	for (const skill of ['seedance-higgsfield', 'nano-banana-pro', 'seedance-teaser-trailer']) {
+	for (const { skill } of promptSkills) {
 		expect(readFileSync(join(skills, skill, 'SKILL.md'), 'utf8'), skill).toMatch(/^Updated: \d{4}-\d{2}-\d{2}$/m);
 	}
 });

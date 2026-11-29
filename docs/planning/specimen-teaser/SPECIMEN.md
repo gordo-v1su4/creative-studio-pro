@@ -291,7 +291,7 @@ AVOID: text, logos, 3D render, creature mask, tail, horns, glowing eyes, airbrus
 
 ## 3. The 30 s extension (Seedance 2.5)
 
-The prompt is in `specimen_30s_seedance25.txt`, written in the house 2.5 format (`.agents/skills/seedance-higgsfield/format-2-5.md`). A single 30 s prompt works because 2.5 takes 4–30 s. Ghost's craft rules carry over: transformations happen behind steam or a cut, bodies separate after contact, sound is tied to visible causes, no music, and it ends mid-motion. It passes the linter with 0 errors and 0 warnings.
+The prompt is in `specimen_30s_seedance25.txt`, written in the house 2.5 format (`.agents/skills/seedance-higgsfield/format-2-5.md`). A single 30 s prompt works because 2.5 takes 4–30 s. Ghost's craft rules carry over: transformations happen behind steam or a cut, bodies separate after contact, sound is tied to visible causes, no music, and it ends mid-motion. It passes the linter with 0 errors and 0 warnings. (Retired 2026-11-28 and removed everywhere: the `seedance-higgsfield` skill named here no longer exists; video prompts use Ghost.)
 
 Beats: Weigh Station (0–5 s) → out of sight, steam and glasses (5–10 s) → game night, the hit and the half eye (10–17 s) → sideline, the coach's one line (17–24 s) → the line, Full in a three-point stance (24–30 s) → title.
 
