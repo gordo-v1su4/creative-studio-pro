@@ -80,7 +80,9 @@ test('a group made with G is named Group N, the first N not taken', () => {
 test('files dropped anywhere else in Prep are sorted into references; video is not a reference', () => {
 	expect(dropMeaning({ kind: 'files' }, { kind: 'intake' }, context)).toEqual({ kind: 'sort' });
 	expect(dropMeaning({ kind: 'files', media: ['image', 'image'] }, { kind: 'reference-kind', refKind: 'prop' }, context)).toEqual({ kind: 'sort' });
-	expect(dropMeaning({ kind: 'files', media: ['video'] }, { kind: 'intake' }, context)).toEqual({ kind: 'nothing', why: 'A reference takes pictures, not video' });
+	expect(dropMeaning({ kind: 'files', media: ['video'] }, { kind: 'intake' }, context)).toEqual({ kind: 'nothing', why: 'Only pictures can be dropped in Prep' });
+	expect(dropMeaning({ kind: 'files', media: ['video'] }, { kind: 'reference-kind', refKind: 'prop' }, context)).toEqual({ kind: 'nothing', why: 'Only pictures can be dropped in Prep' });
+	expect(dropMeaning({ kind: 'files', media: ['video'] }, { kind: 'reference', referenceId: 'kai' }, context)).toEqual({ kind: 'nothing', why: 'A reference takes pictures, not video' });
 	expect(dropMeaning({ kind: 'shots', cardIds: ['a'] }, { kind: 'intake' }, context).kind).toBe('nothing');
 	expect(dropLabel({ kind: 'sort' }, {})).toBe('Drop to sort into references');
 });

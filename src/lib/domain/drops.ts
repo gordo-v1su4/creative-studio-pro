@@ -7,6 +7,8 @@
  * means nothing, with a line saying why.
  */
 
+import type { PrepKind } from './prep';
+
 export type Media = 'image' | 'video' | 'other';
 
 export type Dragged =
@@ -27,7 +29,7 @@ export type DropTarget =
 	| { kind: 'selection'; at: number }
 	| { kind: 'reference'; referenceId: string }
 	/** One of Prep's columns: characters, locations or props. */
-	| { kind: 'reference-kind'; refKind: 'character' | 'location' | 'prop' }
+	| { kind: 'reference-kind'; refKind: PrepKind }
 	/** Prep's open space and its tray of unsorted images. */
 	| { kind: 'intake' };
 
@@ -39,7 +41,7 @@ export type DropMeaning =
 	| { kind: 'source-image'; referenceId: string; imageIds?: string[] }
 	/** New pictures in Prep: each is given a proposed place for the operator to accept. */
 	| { kind: 'sort' }
-	| { kind: 'place'; refKind: 'character' | 'location' | 'prop'; imageIds: string[] }
+	| { kind: 'place'; refKind: PrepKind; imageIds: string[] }
 	| { kind: 'unplace'; imageIds: string[] }
 	| { kind: 'nothing'; why: string };
 
@@ -62,7 +64,7 @@ export function dropMeaning(dragged: Dragged, target: DropTarget, context: DropC
 			case 'group': return { kind: 'new-shots', groupId: target.groupId };
 			case 'reference': return known && !known.includes('image') ? nothing('A reference takes pictures, not video') : { kind: 'source-image', referenceId: target.referenceId };
 			case 'reference-kind':
-			case 'intake': return known && !known.includes('image') ? nothing('A reference takes pictures, not video') : { kind: 'sort' };
+			case 'intake': return known && !known.includes('image') ? nothing('Only pictures can be dropped in Prep') : { kind: 'sort' };
 			case 'selection': return nothing('Add files as shots first, then gather them');
 		}
 	}

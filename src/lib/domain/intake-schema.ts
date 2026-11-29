@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 /** The stored shape of Prep intake (kept apart from `intake.ts` so `prep.ts` can hold it in the Prep file). */
 
-export const INTAKE_KINDS = ['character', 'location', 'prop', 'unplaced'] as const;
+/** The kinds of reference Prep holds; an intake image can also be not placed yet. */
+export const FOUND_KINDS = ['character', 'location', 'prop'] as const;
+export const INTAKE_KINDS = [...FOUND_KINDS, 'unplaced'] as const;
 /** What sort of picture it is: one face, a finished multi-panel sheet, or anything else. */
 export const INTAKE_FORMS = ['headshot', 'sheet', 'still'] as const;
 
@@ -32,5 +34,5 @@ export const intakeImageSchema = z.object({
 });
 export type IntakeImage = z.infer<typeof intakeImageSchema>;
 
-export const foundSchema = z.object({ kind: z.enum(['character', 'location', 'prop']), name: z.string().trim().min(1).max(200), scene: z.string().max(200).default('') });
+export const foundSchema = z.object({ kind: z.enum(FOUND_KINDS), name: z.string().trim().min(1).max(200), scene: z.string().max(200).default('') });
 export type Found = z.infer<typeof foundSchema>;
