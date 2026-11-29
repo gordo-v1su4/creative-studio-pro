@@ -183,12 +183,32 @@ The kept span of a take, from its in-point to its out-point.
 _Avoid_: Clip range, cut points (in prose)
 
 **Speed ramp**:
-A curve over a trim that speeds parts of a take up; never slower than real time.
+A curve over a trim, or across a run of entries, that speeds parts of a take up, to at most three times; never slower than real time.
 _Avoid_: Retime, time remap, speed curve (in prose)
 
 **Locked cut**:
 A cut whose picture is frozen for sound; it can no longer be trimmed, ramped or reordered.
 _Avoid_: Final cut, frozen cut, published cut
+
+**Entry**:
+One place in a cut where a take plays, with its own trim and speed ramp; the same take can be in a cut more than once.
+_Avoid_: Clip (in prose), shot (a shot is on the board)
+
+**Picked entries**:
+The entries clicked on a cut's timeline to act on together (loop, move, drop); shift-click picks a run, Cmd/Ctrl-click adds or removes one.
+_Avoid_: Selection (that is the board's), selected clips
+
+**Split**:
+Cutting one entry in two at the playhead; both halves play the same take, one ending and the other starting where the playhead stood.
+_Avoid_: Razor, blade, cut (a cut is the whole edit)
+
+**Loop**:
+Playing the picked entries, or the entry under the playhead, over and over until it is turned off.
+_Avoid_: Repeat, cycle
+
+**Modify window**:
+The pop-up a double-click on an entry opens, for that entry or the picked run, to change them up close: it loops them and holds their speed ramp, which can run across the whole run; Keep brings the change back to the cut. More kinds of change may join it later.
+_Avoid_: Entry room, clip editor, inspector, edit view, cut view (that is the board's)
 
 **Score**:
 The project's song: the music the Agent's first cut is made to. The Agent chooses the shots, their order and how many beats each holds; code puts every cut on a beat.
