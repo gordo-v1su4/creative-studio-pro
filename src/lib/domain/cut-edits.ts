@@ -4,11 +4,14 @@
  */
 import { fitSpeed, isFlat, normalizeSpeed, programElapsed, rateAt, simplifySpeed, type SpeedPoint } from '../media/speed-curve';
 
-/** The cut's frame rate: the rate most of its takes report, 24 when they report none. */
+/** The cut's frame rate when no take reports one (spec: Cut editing tools). */
+export const DEFAULT_FPS = 24;
+
+/** The cut's frame rate: the rate most of its takes report, DEFAULT_FPS when they report none. */
 export function cutFps(rates: Array<number | undefined>): number {
 	const counts = new Map<number, number>();
 	for (const rate of rates) if (rate && Number.isFinite(rate) && rate > 0) counts.set(rate, (counts.get(rate) ?? 0) + 1);
-	let best = 24;
+	let best = DEFAULT_FPS;
 	let most = 0;
 	for (const [rate, count] of counts) if (count > most) { best = rate; most = count; }
 	return best;
@@ -123,8 +126,14 @@ export function pickEntries(state: Picking, ids: string[], clicked: string, mode
 	if (mode === 'toggle') {
 		const had = state.picked.includes(clicked);
 		const picked = inCut(had ? state.picked.filter((id) => id !== clicked) : [...state.picked, clicked]);
-		const selected = had ? (state.selected !== clicked && state.selected && picked.includes(state.selected) ? state.selected : picked.at(-1) ?? null) : clicked;
-		return { picked, anchor: had ? selected : clicked, selected };
+		// Removing one keeps the selection when it is still picked, else falls to the last picked; adding selects it.
+		// The anchor follows the selection either way, so a later Shift-run starts from a picked entry.
+		let selected: string | null = clicked;
+		if (had) {
+			const keep = state.selected !== null && state.selected !== clicked && picked.includes(state.selected);
+			selected = keep ? state.selected : picked.at(-1) ?? null;
+		}
+		return { picked, anchor: selected, selected };
 	}
 	return { picked: [clicked], anchor: clicked, selected: clicked };
 }

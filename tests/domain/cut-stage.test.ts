@@ -35,6 +35,15 @@ describe('versions in the outline', () => {
 		expect(rows[2].length).toBeCloseTo(7);
 	});
 
+	test('a locked cut whose version has no record reads as locked, never as Editing, and stops Sound', () => {
+		const odd = cut({ version: 3, locked: true });
+		const rows = versionRows(odd);
+		expect(rows[0]).toMatchObject({ version: 3, editing: false, locked: true, record: null });
+		expect(versionLabel(rows[0])).toBe('Locked');
+		expect(cutBar(odd, 3, 'picture')).toContain('picture locked · read-only');
+		expect(stepBlocked(odd, 3, 'sound')).toContain('v3 is locked but not recorded');
+	});
+
 	test('a locked current version is listed once, as locked', () => {
 		const locked = cut({ version: 2, locked: true, versions: cut().versions });
 		expect(versionRows(locked).map((row) => [row.version, versionLabel(row)])).toEqual([[2, 'Locked · mixed · exported'], [1, 'Locked']]);

@@ -25,8 +25,8 @@
 	const step = $derived(stepOfTab(tab));
 	const cuts = $derived(project ? cutsOf(project.production) : []);
 	const open = $derived(openCutOf(cuts, cutView.cutId));
-	const shown = $derived(open ? shownVersion(open, cutView.version, step) : null);
 	const rows = $derived(open ? versionRows(open) : []);
+	const shown = $derived(open ? shownVersion(open, cutView.version, step, rows) : null);
 	const entries = $derived.by(() => {
 		if (!project || !open || shown === null) return [];
 		return (cutVersionEntries(open, shown) ?? []).map((entry, i) => {

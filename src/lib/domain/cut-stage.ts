@@ -11,8 +11,11 @@ import { cutLength } from './cuts';
 
 export type CutStep = 'picture' | 'sound' | 'export';
 
+/** The step a Cut view is; every view but Sound and Export (Cuts) is Picture. */
 export function stepOfTab(tab: WorkspaceTab): CutStep {
-	return tab === 'sound' ? 'sound' : tab === 'export' ? 'export' : 'picture';
+	if (tab === 'sound') return 'sound';
+	if (tab === 'export') return 'export';
+	return 'picture';
 }
 
 export type VersionRow = {
@@ -26,17 +29,25 @@ export type VersionRow = {
 	/** Seconds, as the ramps play it. */
 	length: number;
 	lockedAt: string | null;
-	/** The recorded locked version, for its sound; null while editing. */
+	/** The recorded locked version, for its sound; null while editing, or for a locked version with no record. */
 	record: CutVersion | null;
 };
 
-/** The cut's versions, newest first: the one being edited (when it is not locked), then every locked one. */
+/**
+ * The cut's versions, newest first: the one being edited (when it is not locked), then every locked one. A locked
+ * cut whose version has no record (state that should not happen) still reads as locked, with no record.
+ * The helpers below take these rows once built, so one change builds them once.
+ */
 export function versionRows(cut: Cut): VersionRow[] {
 	const locked = [...(cut.versions ?? [])].sort((a, b) => b.version - a.version).map((v): VersionRow => ({
 		version: v.version, editing: false, locked: true, mixed: !!v.sound?.mix, exported: !!v.sound?.export,
 		entries: v.entries.length, length: cutLength(v), lockedAt: v.locked_at, record: v
 	}));
 	if (cut.locked && locked.some((row) => row.version === cut.version)) return locked;
+	if (cut.locked) {
+		const unrecorded: VersionRow = { version: cut.version, editing: false, locked: true, mixed: false, exported: false, entries: cut.entries.length, length: cutLength(cut), lockedAt: cut.locked_at ?? null, record: null };
+		return [unrecorded, ...locked];
+	}
 	const editing: VersionRow = { version: cut.version, editing: true, locked: false, mixed: false, exported: false, entries: cut.entries.length, length: cutLength(cut), lockedAt: null, record: null };
 	return [editing, ...locked.filter((row) => row.version !== cut.version)];
 }
@@ -52,18 +63,18 @@ export function openCutOf(cuts: readonly Cut[], chosen: string | null): Cut | nu
 }
 
 /** The version a step shows. Picture: the chosen one, else the current. Sound and Export: a locked one, or none. */
-export function shownVersion(cut: Cut, chosen: number | null, step: CutStep): number | null {
-	const rows = versionRows(cut);
+export function shownVersion(cut: Cut, chosen: number | null, step: CutStep, rows = versionRows(cut)): number | null {
 	if (step === 'picture') return rows.some((row) => row.version === chosen) ? chosen : cut.version;
 	const locked = rows.filter((row) => row.locked);
 	return locked.find((row) => row.version === chosen)?.version ?? locked[0]?.version ?? null;
 }
 
 /** Why a step cannot work on what it shows, or null. */
-export function stepBlocked(cut: Cut, version: number | null, step: CutStep): string | null {
+export function stepBlocked(cut: Cut, version: number | null, step: CutStep, rows = versionRows(cut)): string | null {
 	if (step === 'picture') return null;
-	const row = versionRows(cut).find((entry) => entry.version === version && entry.locked);
+	const row = rows.find((entry) => entry.version === version && entry.locked);
 	if (!row) return `Nothing of ${cut.name} is locked yet. Lock v${cut.version} in Picture to lay sound against it.`;
+	if (!row.record) return `v${row.version} is locked but not recorded, so there is no exact picture to lay sound against.`;
 	if (step === 'export' && !row.mixed) return `v${row.version} has no mix yet. Build it in Sound first.`;
 	return null;
 }
@@ -71,8 +82,8 @@ export function stepBlocked(cut: Cut, version: number | null, step: CutStep): st
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 /** The header's line of facts for the version a step shows. */
-export function cutBar(cut: Cut, version: number, step: CutStep): string {
-	const row = versionRows(cut).find((entry) => entry.version === version);
+export function cutBar(cut: Cut, version: number, step: CutStep, rows = versionRows(cut)): string {
+	const row = rows.find((entry) => entry.version === version);
 	if (!row) return '';
 	const length = `${row.length.toFixed(1)}s`;
 	if (step === 'picture') return `${row.entries} ${row.entries === 1 ? 'entry' : 'entries'} · ${length} · ${row.editing ? 'edits save to this cut' : 'picture locked · read-only'}`;
@@ -83,9 +94,9 @@ export function cutBar(cut: Cut, version: number, step: CutStep): string {
 }
 
 /** The Next line while the Cut stage shows: what the version on screen waits on. */
-export function cutNext(cut: Cut | null, version: number | null, step: CutStep): string {
+export function cutNext(cut: Cut | null, version: number | null, step: CutStep, rows = cut ? versionRows(cut) : []): string {
 	if (!cut) return 'No cuts yet · push a selection from Shots';
-	const row = versionRows(cut).find((entry) => entry.version === version);
+	const row = rows.find((entry) => entry.version === version);
 	if (!row || row.editing) return `Lock v${cut.version} to lay sound against it`;
 	if (!row.mixed) return step === 'sound' ? `Build the mix of v${row.version}` : `Build the mix of v${row.version} in Sound`;
 	if (!row.exported) return `Export v${row.version}`;
