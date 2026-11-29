@@ -67,7 +67,10 @@ jobs:
           llm_use_anthropic: 'false'
           llm_protocol: openai
           llm_extra_body: '{"thinking":{"type":"enabled"}}'
-          llm_reasoning_effort: max
+          llm_reasoning_effort: low
+          effort: low
+          # Hard stop at 1M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
+          max_tokens_budget: '1000000'
           review_concurrency: '2'
           sticky_summary: 'true'
           base_ref: ${{ steps.context.outputs.base_ref }}
@@ -85,7 +88,10 @@ jobs:
           llm_use_anthropic: 'false'
           llm_protocol: openai
           llm_extra_body: '{"thinking":{"type":"enabled"}}'
-          llm_reasoning_effort: max
+          llm_reasoning_effort: low
+          effort: low
+          # Hard stop at 1M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
+          max_tokens_budget: '1000000'
           review_concurrency: '2'
           sticky_summary: 'true'
           # The primary attempt already uploaded this run's diagnostic artifacts.
