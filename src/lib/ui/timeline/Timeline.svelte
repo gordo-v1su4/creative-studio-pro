@@ -46,6 +46,8 @@
 		locked = false,
 		beats = [],
 		song = null,
+		songName = '',
+		songOn = true,
 		zoom = $bindable(1),
 		zoomMax = $bindable(1),
 		showZoom = true,
@@ -71,6 +73,10 @@
 		beats?: number[];
 		/** The attached song's peaks: drawn as the main audio lane under the clips, from the cut's start. */
 		song?: number[] | null;
+		/** The song's name, shown on its lane. */
+		songName?: string;
+		/** Whether the song is heard (the player's Song key). */
+		songOn?: boolean;
 		/** 1 = the whole cut fits the view; above 1 the track is that many views wide. Bindable, for zoom keys drawn elsewhere. */
 		zoom?: number;
 		/** The most the track may be zoomed, written here for zoom keys drawn elsewhere. */
@@ -95,6 +101,8 @@
 	let host = $state<HTMLDivElement>();
 	let scroller = $state<HTMLDivElement>();
 	let width = $state(900);
+	/** How far the lanes are scrolled, so the sound lanes' names stay at the view's left edge. */
+	let scrollX = $state(0);
 	let zoomTouched = false;
 	type Gesture =
 		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[] }
@@ -248,7 +256,7 @@
 			</div>
 		{/if}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div bind:this={scroller} class="scroller" onwheel={wheel}>
+		<div bind:this={scroller} class="scroller" onwheel={wheel} onscroll={() => (scrollX = scroller?.scrollLeft ?? 0)}>
 		<div class="content" style:width={`${Math.max(width, total * scale)}px`}>
 		<div bind:this={host} class="lanes">
 			<!-- Picture: one block per clip, as long as it plays -->
@@ -298,6 +306,7 @@
 			{#if rows === 'all' && heard}
 				<!-- Each take's own sound, under its clip, through its ramp -->
 				<div class="wav">
+					<span class="say" style:left={`${scrollX + 6}px`}>Take sound · plays with its picture</span>
 					{#each clips as clip, i (clip.id)}
 						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color="oklch(.393 .004 70)" /></div>{/if}
 					{/each}
@@ -311,6 +320,7 @@
 			{#if rows === 'all' && song}
 				<!-- The song, straight through from the cut's start; its beats are the faint ticks -->
 				<div class="wav" aria-label="Song waveform">
+					<span class="say" style:left={`${scrollX + 6}px`}>Song{songName ? ` · ${songName}` : ''} · {songOn ? 'plays over the take sound' : 'off'}</span>
 					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="oklch(.393 .004 70)" /></div>
 					<div class="played" style:width={`${programTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="oklch(.708 .0049 70)" /></div></div>
 					{#each beats.filter((b) => b <= total) as b, i (i)}<i class="beat" style:left={`${b * scale}px`}></i>{/each}
@@ -325,7 +335,7 @@
 			<div class="spd">
 				<div class="ramp" style:left={`${starts[focus] * scale}px`} style:width={`${Math.max(60, lengths[focus] * scale - 2)}px`}>
 					{#key clips[focus].id}
-						<SpeedLane points={clips[focus].speed} phase={focus === index ? Math.min(1, Math.max(0, phase)) : null} onchange={(points) => onspeed(focus, points)} {locked} />
+						<SpeedLane height={80} points={clips[focus].speed} phase={focus === index ? Math.min(1, Math.max(0, phase)) : null} onchange={(points) => onspeed(focus, points)} {locked} />
 					{/key}
 				</div>
 			</div>
@@ -344,14 +354,15 @@
 	.lbs { display: flex; width: 12px; flex: none; flex-direction: column; gap: 3px; color: var(--color-ink-3); }
 	.frame:has(.lbs) { gap: 4px; }
 	.lbs span { display: flex; align-items: center; justify-content: center; overflow: hidden; letter-spacing: 0.06em; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
-	.l-pic { height: 40px; }
-	.l-trk { height: 8px; }
-	.l-wav { height: 22px; }
-	.l-spd { height: 48px; }
+	/* Lanes about twice their old height (operator, Look fix 7): picture 80, each sound lane 40, speed 80. */
+	.l-pic { height: 80px; }
+	.l-trk { height: 3px; }
+	.l-wav { height: 40px; }
+	.l-spd { height: 80px; }
 	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.content { position: relative; }
 	.lanes { position: relative; display: flex; flex-direction: column; gap: 3px; }
-	.pic { position: relative; height: 40px; }
+	.pic { position: relative; height: 80px; }
 	.clip { position: absolute; top: 0; bottom: 0; z-index: 1; overflow: hidden; border-radius: 2px; background: var(--color-raised); cursor: grab; }
 	.clip:active { cursor: grabbing; }
 	.clip .strip { position: absolute; inset: 0; opacity: 0.55; pointer-events: none; }
@@ -376,14 +387,18 @@
 	.edge-out::after { right: 0; }
 	.edge:hover::after { opacity: 1; }
 	.drop { position: absolute; top: -3px; bottom: -3px; z-index: 4; width: 2px; margin-left: -1px; background: var(--color-ink); pointer-events: none; }
-	.trk { position: relative; height: 8px; background: oklch(.241 .004 70); cursor: ew-resize; touch-action: none; }
-	.trk i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, oklch(.319 .004 70), var(--color-graphite-400)); pointer-events: none; }
-	.wav { position: relative; height: 22px; overflow: hidden; pointer-events: none; }
+	/* The progress bar is a 3px line now (it was an 8px band); it still takes a press 6px above and below. */
+	.trk { position: relative; height: 3px; border-radius: 2px; background: oklch(.235 .002 70); cursor: ew-resize; touch-action: none; }
+	.trk::before { content: ''; position: absolute; inset: -6px 0; }
+	.trk i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--color-graphite-400); pointer-events: none; }
+	.wav { position: relative; height: 40px; overflow: hidden; border-radius: 2px; background: oklch(.155 .002 70); pointer-events: none; }
+	/* What a sound lane is and where it goes, held at the view's left edge. */
+	.say { position: absolute; top: 3px; z-index: 2; border-radius: 3px; background: #000000a6; padding: 1px 5px; color: var(--color-ink-3); font: 9.5px/1.3 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
 	.beat { position: absolute; top: 0; bottom: 0; width: 1px; background: #ffffff26; }
 	.head { position: absolute; top: -2px; bottom: -2px; z-index: 5; width: 3px; margin-left: -1px; background: oklch(.952 .004 70); pointer-events: none; }
-	.spd { position: relative; min-height: 48px; margin-top: 3px; }
+	.spd { position: relative; min-height: 80px; margin-top: 3px; }
 	.ramp { position: absolute; top: 0; }
 	@media (prefers-reduced-motion: reduce) { .clip.settle, .edge::after { transition: none; } }
 </style>
