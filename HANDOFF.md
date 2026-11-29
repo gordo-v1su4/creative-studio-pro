@@ -1,5 +1,8 @@
 # HANDOFF — Creative Studio Pro S1/S2 + Creative Room Providers
 
+> The S1/S2 runtime record. For where the current work stands, read
+> `docs/planning/ux-designs/ux-streamline-2026-11-23/HANDOFF.md`.
+
 Last updated: 2026-08-22. Companion repo: `gordo-v1su4/raycast-pro-bridge`.
 
 ## What this branch is

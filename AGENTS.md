@@ -61,7 +61,9 @@ needs no ticket; anything built from a spec does (below).
    ticket is for real slices. Tickets that touch the same files run one after
    another; only separate files run in parallel, each in its own worktree
    (`/to-tickets` names each ticket's likely files). It reviews each diff before
-   merging, and the operator reviews the finished lot together at the end. In a
+   merging (`CODING_STANDARDS.md` holds the review rules), removes the session's
+   worktree once its branch is merged, and the operator reviews the finished lot
+   together at the end. In a
    turn the operator started, it opens the next unblocked work; in a turn a
    session's report started (the app refuses to start sessions there), it ends
    with one question offering to.
@@ -69,10 +71,16 @@ needs no ticket; anything built from a spec does (below).
    ticket (`/implement` itself starts only when the operator types it). It
    comments on both trackers when it starts and at every stopping point, and
    closes both with the commit hash when done, ticking the ticket in its plan.
+   A ticket that adds a write to an outside service (Higgsfield, Notion, Review
+   Room) tests against replies captured from the real service
+   (`tests/fixtures/`), and its first live run is one item, watched and checked
+   on the service, before any batch.
 5. **A stopping point opens a new thread; it never ends in a question.** When a
    ticket session finishes, runs low on room, or reaches a natural break, it
    writes where it stands on the ticket (both trackers) and hands the rest to
-   a new session. Nothing to do lives only in `HANDOFF.md`: the handoff points
+   a new session. Nothing to do lives only in the handoff
+   (`docs/planning/ux-designs/ux-streamline-2026-11-23/HANDOFF.md`; the root
+   `HANDOFF.md` is the older S1/S2 runtime record): the handoff points
    at open tickets, and the tickets are the to-do list.
 6. **When a spec's last ticket closes, the orchestrator offers `/retro`** in
    that same thread, before it ends, while all the evidence is still there.
