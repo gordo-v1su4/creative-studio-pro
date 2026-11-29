@@ -265,8 +265,35 @@
 		return () => { for (const src of urls) unpinBank(src, MAX_HEIGHT); };
 	});
 
+	/** The clips that play after this one, in play order (a loop's order while one is on), never this one again. */
 	function upcoming() {
-		return Array.from({ length: Math.min(LOOK_AHEAD, clips.length - 1) }, (_, offset) => clips[(index + offset + 1) % clips.length]);
+		const next: Clip[] = [];
+		const seen = new Set([index]);
+		for (let i = following(index); next.length < LOOK_AHEAD && !seen.has(i); i = following(i)) { seen.add(i); next.push(clips[i]); }
+		return next;
+	}
+
+	// --- Loop (V1S-559): plays the picked entries over and over, or with none picked the entry under the playhead. It
+	// stays on until turned off and follows whatever is picked next.
+	let looping = $state(false);
+	/** The entries a loop plays, in cut order; null when no loop is on. */
+	function loopOrder(): number[] | null {
+		if (!looping || !clips.length) return null;
+		const picked = new Set(picking.picked);
+		const at = clips.flatMap((clip, i) => (picked.has(clip.id) ? [i] : []));
+		return at.length ? at : [index];
+	}
+	/** Which clip plays after clip i. */
+	function following(i: number): number {
+		const loop = loopOrder();
+		if (!loop) return (i + 1) % clips.length;
+		const at = loop.indexOf(i);
+		return loop[at < 0 || at === loop.length - 1 ? 0 : at + 1];
+	}
+	function toggleLoop() {
+		looping = !looping;
+		const loop = loopOrder();
+		if (loop && !loop.includes(index)) seekProgram(starts[loop[0]]);
 	}
 
 	/**
@@ -461,8 +488,9 @@
 
 	function advanceClip(nextTime: number) {
 		voices.get(current.id)?.audio.pause();
-		const next = (index + 1) % clips.length;
-		if (next === 0) { startClip(0); return; }
+		const next = following(index);
+		// Back round to the start (of the cut, or of the loop), or a jump past entries a loop leaves out.
+		if (next !== index + 1) { startClip(next); return; }
 		index = next;
 		const clip = clips[next];
 		// Use the pre-armed trim for audio. Video-only shots can carry the fractional tick.
@@ -884,6 +912,7 @@
 		const action = cutKey(event);
 		if (action?.type === 'toggle-play') { event.preventDefault(); togglePause(); return; }
 		if (action?.type === 'drop') { if (source.kind === 'cut') { event.preventDefault(); dropPickedEntries(); } return; }
+		if (action?.type === 'loop') { event.preventDefault(); toggleLoop(); return; }
 		if (action?.type === 'undo' || action?.type === 'redo') { if (source.kind === 'cut') { event.preventDefault(); if (action.type === 'undo') undoEdit(); else redoEdit(); } return; }
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		if (event.key === 'Escape') { if (!inline) close(); }
@@ -1134,6 +1163,9 @@
 		<div class="deck">
 		<div class="transport" role="group" aria-label="Transport">
 			{@render transportKeys()}
+			{#if lanes === 'edit'}
+				<button type="button" class="tg loop" aria-pressed={looping} onclick={toggleLoop} disabled={!clips.length} title={looping ? 'Looping the picked entries, or the entry under the playhead · click to stop (L)' : 'Loop the picked entries, or the entry under the playhead (L)'}>Loop</button>
+			{/if}
 			{#if lanes === 'edit' && source.kind === 'cut'}
 				<span class="ukeys">
 					<button type="button" class="tg" onclick={undoEdit} disabled={!undoable || !canUndo(history)} title={frozen ? 'A locked cut can’t change' : 'Undo (⌘/Ctrl Z)'}>{undoable ? undoLabel(history) : 'Undo'}</button>
@@ -1478,7 +1510,8 @@
 	.inline .tc b { font-weight: 400; color: var(--color-amber); }
 	.inline .zm { min-width: 30px; text-align: center; }
 	.inline .zkeys, .inline .ukeys { display: inline-flex; flex: none; align-items: center; }
-	.inline .ukeys { gap: 1px; margin-left: 6px; }
+	.inline .ukeys { gap: 1px; }
+	.inline .loop { margin-left: 6px; }
 	.inline .lanes { flex: none; padding: 6px 14px 12px; }
 	.inline.edit .lanes { padding: 4px 10px 12px; }
 	.inline .empty { height: 100px; }

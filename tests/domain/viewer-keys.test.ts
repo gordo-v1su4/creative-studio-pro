@@ -81,3 +81,10 @@ test("Cut's player: Cmd or Ctrl+Z undoes, with Shift redoes; Alt or a plain Z do
 	expect(cutKey({ key: 'z', metaKey: true, altKey: true })).toBeNull();
 	expect(cutKey({ key: 'z' })).toBeNull();
 });
+
+test("Cut's player: L turns the loop on and off; with Cmd, Ctrl or Alt it does nothing", () => {
+	expect(cutKey({ key: 'l' })).toEqual({ type: 'loop' });
+	expect(cutKey({ key: 'L' })).toEqual({ type: 'loop' });
+	expect(cutKey({ key: 'l', metaKey: true })).toBeNull();
+	expect(cutKey({ key: 'l', altKey: true })).toBeNull();
+});
