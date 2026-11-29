@@ -1,0 +1,203 @@
+import { folderChain, folderPlan, placeTake, type FolderEpisode, type HiggsfieldFolder, type TakeKind } from '$lib/domain/higgsfield-folders';
+import type { Project } from '$lib/domain/schemas';
+import { episodeCode } from '$lib/domain/shot-codes';
+import type { HiggsfieldProjects } from './higgsfield-projects';
+import type { SeriesRecord, SeriesStore } from './series';
+
+/**
+ * Filing (ADR 0013, GitHub #69 / V1S-547): the one step, "file this show's takes that aren't filed yet". It finds
+ * the show's Higgsfield takes whose job id is not in the filed map, makes the folders they need, attaches each by
+ * its job id, and records each success. Idempotent: a second run files nothing new; a take whose attach failed
+ * stays not filed and is tried again next time. New takes, retries and the back-fill are all this same step.
+ */
+export interface FilingDeps {
+	projects: HiggsfieldProjects;
+	store: SeriesStore;
+	readProject: (id: string) => Promise<Project | null>;
+	/** Every project id in the store, for finding the show's standalone trailers (TR110, TR130). */
+	listProjectIds: () => Promise<string[]>;
+}
+
+const HF_NAME = /hf_\d{8}_\d{6}_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+/**
+ * The Higgsfield job id a take can be filed by, or null. A take rendered by this app carries it (provider
+ * `higgsfield`); a take brought in as a file carries it in its Higgsfield name (`hf_20261122_190222_<job id>.mp4`,
+ * CONTEXT.md). Takes from fal.ai, SwarmUI or plain uploads, and Higgsfield files renamed down to a time, have none.
+ */
+export function higgsfieldJobOf(asset: Project['production']['assets'][number]): string | null {
+	if (asset.job_id && asset.generation?.provider === 'higgsfield') return asset.job_id;
+	if (asset.generation && asset.generation.provider !== 'higgsfield') return null;
+	return (HF_NAME.exec(asset.name) ?? HF_NAME.exec(asset.url))?.[1]?.toLowerCase() ?? null;
+}
+
+export interface FilableTake { job_id: string; kind: TakeKind; episode: string; scene: string | null; project_id: string; name: string }
+
+/** The episode or trailer code a project files under (EP101, TR130), or null when it has none. */
+function projectCode(project: Project): string | null {
+	if (project.review_room?.code) return project.review_room.code;
+	if (project.series) { try { return episodeCode(project.series.season ?? null, project.series.episode_number); } catch { return null; } }
+	return null;
+}
+
+/** Board group id → scene code, from an imported episode's scenes or a trailer's scene folders. */
+function sceneCodes(project: Project): Map<string, string> {
+	const codes = new Map<string, string>();
+	for (const scene of project.series?.scenes ?? []) if (scene.code) codes.set(scene.group_id, scene.code);
+	for (const [groupId, scene] of Object.entries(project.review_room?.scenes ?? {})) codes.set(groupId, scene.code);
+	return codes;
+}
+
+/** The show's projects: its imported episodes, and standalone trailers carrying its show code or series id. */
+async function showProjects(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds'>): Promise<Project[]> {
+	const ids = new Set(Object.values(record.episode_projects));
+	const found: Project[] = [];
+	for (const id of new Set([...ids, ...(await deps.listProjectIds())])) {
+		const project = await deps.readProject(id);
+		if (!project || project.archived_at) continue;
+		const room = project.review_room;
+		const ours = ids.has(id) || (!!room && ((!!record.show_code && room.show_code === record.show_code) || room.reference_series_id === record.series_id));
+		if (ours) found.push(project);
+	}
+	return found;
+}
+
+/** Every Higgsfield take of the show, once per job id, with where it belongs; and the show's episodes for the folder plan. */
+export async function showTakes(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds'>): Promise<{ takes: FilableTake[]; episodes: FolderEpisode[] }> {
+	const takes: FilableTake[] = [];
+	const episodes: FolderEpisode[] = [];
+	const seen = new Set<string>();
+	for (const project of await showProjects(record, deps)) {
+		const code = projectCode(project);
+		if (!code) continue;
+		const scenes = sceneCodes(project);
+		episodes.push({ code, scenes: [...scenes.values()] });
+		for (const asset of project.production.assets) {
+			const job = higgsfieldJobOf(asset);
+			if (!job || seen.has(job)) continue;
+			seen.add(job);
+			const groupId = project.production.cards.find((card) => card.card_id === asset.card_id)?.group_id;
+			const scene = groupId ? scenes.get(groupId) ?? null : null;
+			takes.push({ job_id: job, kind: asset.grid ? 'grid' : scene ? 'shot' : 'montage', episode: code, scene, project_id: project.project_id, name: asset.name });
+		}
+	}
+	return { takes, episodes };
+}
+
+export interface FilingPreview {
+	/** How many takes would be filed, and where (folder path → count), before anything is written. */
+	not_filed: number;
+	folders: Array<{ path: string; takes: number }>;
+	/** Folders this app has not made yet that the run would make. */
+	new_folders: number;
+}
+
+const pathOf = (plan: HiggsfieldFolder[], key: string) => folderChain(plan, key).map((folder) => folder.name).join('/');
+
+/** What a filing run would do. Reads the app's own files only; nothing reaches Higgsfield. */
+export async function previewFiling(record: SeriesRecord, deps: Pick<FilingDeps, 'readProject' | 'listProjectIds'>): Promise<FilingPreview> {
+	const filed = record.higgsfield?.filed ?? {};
+	const known = record.higgsfield?.folders ?? {};
+	const { takes, episodes } = await showTakes(record, deps);
+	const plan = folderPlan(episodes);
+	const pending = takes.filter((take) => !filed[take.job_id]);
+	const counts = new Map<string, number>();
+	const needed = new Set<string>();
+	for (const take of pending) {
+		const key = placeTake(take);
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+		for (const folder of folderChain(plan, key)) if (!known[folder.key]) needed.add(folder.key);
+	}
+	return {
+		not_filed: pending.length,
+		folders: [...counts].map(([key, n]) => ({ path: pathOf(plan, key), takes: n })).sort((a, b) => a.path.localeCompare(b.path)),
+		new_folders: needed.size
+	};
+}
+
+export type FilingOutcome =
+	| { ok: true; record: SeriesRecord; filed: number; folders_made: number; failed: Array<{ job_id: string; error: string }>; not_filed: number }
+	| { ok: false; message: string };
+
+const running = new Map<string, Promise<FilingOutcome>>();
+
+/** File the show's takes that aren't filed yet. One run per show at a time: a second call joins the first. */
+export function fileShowTakes(deps: FilingDeps, seriesId: string): Promise<FilingOutcome> {
+	const current = running.get(seriesId);
+	if (current) return current;
+	const run = fileOnce(deps, seriesId).finally(() => running.delete(seriesId));
+	running.set(seriesId, run);
+	return run;
+}
+
+async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutcome> {
+	const record = await deps.store.read(seriesId);
+	if (!record) return { ok: false, message: 'Series not found' };
+	const link = record.higgsfield;
+	if (!link) return { ok: false, message: 'No Higgsfield project linked' };
+	const projectId = link.project_id;
+	const { takes, episodes } = await showTakes(record, deps);
+	const plan = folderPlan(episodes);
+	const byKey = new Map(plan.map((folder) => [folder.key, folder]));
+	const folders: Record<string, string> = { ...link.folders };
+	const filed: Record<string, string> = {};
+	const failed: Array<{ job_id: string; error: string }> = [];
+	const checked = new Set<string>();
+	const children = new Map<string, Set<string>>();
+	let made = 0;
+
+	const make = async (folder: HiggsfieldFolder) => {
+		folders[folder.key] = await deps.projects.createFolder(projectId, folder.name, folder.parent ? folders[folder.parent] : null);
+		children.get(folder.parent ? folders[folder.parent] : '')?.add(folders[folder.key]);
+		checked.add(folder.key); made++;
+		return folders[folder.key];
+	};
+	/** The folder's id, making it and any missing folder above it. Known ids are trusted until an attach fails. */
+	const ensure = async (key: string) => {
+		for (const folder of folderChain(plan, key)) if (!folders[folder.key]) await make(folder);
+		return folders[key];
+	};
+	/** After a failed attach: look each folder up under its parent, top down, and make again the ones that are gone. */
+	const heal = async (key: string) => {
+		let remade = false;
+		for (const folder of folderChain(plan, key)) {
+			const id = folders[folder.key];
+			if (id && !remade && checked.has(folder.key)) continue;
+			if (id && !remade) {
+				const parentId = folder.parent ? folders[folder.parent] : null;
+				const cacheKey = parentId ?? '';
+				if (!children.has(cacheKey)) children.set(cacheKey, new Set((await deps.projects.listFolders(projectId, parentId)).map((item) => item.id)));
+				if (children.get(cacheKey)!.has(id)) { checked.add(folder.key); continue; }
+			}
+			await make(folder);
+			remade = true;
+		}
+		return folders[key];
+	};
+
+	try {
+		for (const take of takes) {
+			if (link.filed[take.job_id]) continue;
+			const key = placeTake(take);
+			if (!byKey.has(key)) continue;
+			try {
+				const folderId = await ensure(key);
+				try { await deps.projects.attachJob(projectId, take.job_id, folderId); }
+				catch (first) {
+					const healed = await heal(key);
+					if (healed === folderId) throw first;
+					await deps.projects.attachJob(projectId, take.job_id, healed);
+				}
+				filed[take.job_id] = key;
+			} catch (cause) { failed.push({ job_id: take.job_id, error: cause instanceof Error ? cause.message : String(cause) }); }
+		}
+	} finally {
+		// Saved even when a run stops part-way, so made folders and filed takes are never lost. A link changed meanwhile is left alone.
+		await deps.store.update(seriesId, (current) => current.higgsfield?.project_id === projectId
+			? { ...current, higgsfield: { ...current.higgsfield, folders: { ...current.higgsfield.folders, ...folders }, filed: { ...current.higgsfield.filed, ...filed } } }
+			: current);
+	}
+	const saved = (await deps.store.read(seriesId))!;
+	const left = takes.filter((take) => !saved.higgsfield?.filed[take.job_id]).length;
+	return { ok: true, record: saved, filed: Object.keys(filed).length, folders_made: made, failed, not_filed: left };
+}

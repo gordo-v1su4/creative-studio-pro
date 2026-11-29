@@ -83,6 +83,25 @@
 		hf = null; hfPicking = false;
 		hfNote = `Linked to ${done.data.higgsfield?.project_name ?? 'the project'}. ${done.not_filed ? `${takes(done.not_filed)} not filed yet; filing them waits for your word.` : 'Every Higgsfield take is filed.'}`;
 	}
+	// Filing (#69): the not-filed count, then "File now" shows where they go and waits for a yes.
+	type HfPreview = { not_filed: number; folders: Array<{ path: string; takes: number }>; new_folders: number };
+	let hfPreview = $state<HfPreview | null>(null);
+	let hfAsking = $state(false);
+	async function loadPreview() {
+		try {
+			const response = await fetch(`/api/series/${series.series_id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'higgsfield_file_preview' }) });
+			const body = await response.json();
+			hfPreview = body.ok ? (body.preview as HfPreview) : null;
+		} catch { hfPreview = null; }
+	}
+	$effect(() => { if (series.higgsfield?.project_id) void loadPreview(); else hfPreview = null; });
+	async function fileNow() {
+		if (!hfPreview) return;
+		hfAsking = false; hfNote = null;
+		const done = (await post({ action: 'higgsfield_file', expected_not_filed: hfPreview.not_filed }, 'hf-file')) as unknown as { filed: number; folders_made: number; failed: unknown[]; not_filed: number } | null;
+		if (done) hfNote = `Filed ${takes(done.filed)}${done.folders_made ? `, ${done.folders_made} new folder${done.folders_made === 1 ? '' : 's'}` : ''}.${done.not_filed ? ` ${done.not_filed} still not filed; File now tries them again.` : ''}`;
+		await loadPreview();
+	}
 	let confirming = $state(false);
 	async function lock() {
 		confirming = false;
@@ -183,12 +202,23 @@
 		<span class="cap">Higgsfield</span>
 		{#if hfLinked}
 			<span class="linked">{hfLinked.project_name ?? hfLinked.project_id}</span>
-			<span class="state">Linked {new Date(hfLinked.linked_at).toLocaleDateString()}</span>
+			<span class="state">{hfPreview ? (hfPreview.not_filed ? `${takes(hfPreview.not_filed)} not filed` : 'All filed') : `Linked ${new Date(hfLinked.linked_at).toLocaleDateString()}`}</span>
+			{#if hfPreview?.not_filed && !hfAsking}<button type="button" class="key accent" onclick={() => (hfAsking = true)} disabled={!!saving} title="Show where they go first; nothing is written until you say yes">File now</button>{/if}
 		{:else}
 			<span class="state">No Higgsfield project linked</span>
 		{/if}
 		<button type="button" class="key" onclick={() => void findHiggsfield()} disabled={!!saving} title="List your Higgsfield projects and find this show's (reads only)">{saving === 'hf-look' ? 'Looking…' : hfLinked ? 'Change' : 'Find project'}</button>
 	</div>
+	{#if hfAsking && hfPreview}
+		<div class="filing" role="alertdialog" aria-label="File the takes">
+			<p>File {takes(hfPreview.not_filed)} into <b>{hfLinked?.project_name ?? 'the project'}</b>? They are attached by job id; nothing is copied or charged.{hfPreview.new_folders ? ` ${hfPreview.new_folders} folder${hfPreview.new_folders === 1 ? '' : 's'} will be made.` : ''}</p>
+			<ul>{#each hfPreview.folders as folder (folder.path)}<li><span class="path">{folder.path}</span><span class="count">{folder.takes}</span></li>{/each}</ul>
+			<div class="row">
+				<button type="button" class="key accent" onclick={() => void fileNow()} disabled={!!saving}>{saving === 'hf-file' ? 'Filing…' : `File ${hfPreview.not_filed}`}</button>
+				<button type="button" class="key" onclick={() => (hfAsking = false)} disabled={!!saving}>Cancel</button>
+			</div>
+		</div>
+	{/if}
 	{#if hf}
 		{#if hf.suggested && !hfPicking}
 			<div class="row confirm" role="alertdialog" aria-label="Link the Higgsfield project">
@@ -232,7 +262,12 @@
 	.confirm { border: 0; border-radius: 6px; background: var(--color-raised); padding: 8px 10px; color: var(--color-nr-text); font-size: 12px; }
 	.state.locked { color: var(--color-nr-accent); }
 	.linked { color: var(--color-nr-ink); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
-	.confirm b { color: var(--color-nr-ink); font-weight: 400; }
+	.confirm b, .filing b { color: var(--color-nr-ink); font-weight: 400; }
+	.filing { display: grid; gap: 8px; border-radius: 6px; background: var(--color-raised); padding: 8px 10px; color: var(--color-nr-text); font-size: 12px; }
+	.filing ul { display: grid; gap: 2px; width: 100%; max-width: 320px; max-height: 180px; overflow-y: auto; }
+	.filing li { display: flex; justify-content: space-between; gap: 12px; }
+	.filing .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--font-mono); color: var(--color-nr-muted); }
+	.filing .count { font: 11.5px var(--font-mono); color: var(--color-nr-ink); }
 	select.field { appearance: none; height: 22px; padding: 0 24px 0 8px; font: 11.5px var(--font-sans, inherit);
 		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%23a29e97' stroke-width='1.2'/%3E%3C/svg%3E");
 		background-repeat: no-repeat; background-position: right 8px center; }
