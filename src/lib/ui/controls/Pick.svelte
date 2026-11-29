@@ -114,7 +114,7 @@
 <style>
 	.pick { display: inline-flex; min-width: 0; max-width: 280px; align-items: center; gap: 8px; height: 22px; border: 1px solid var(--color-nr-line); border-radius: 2px; background: var(--color-nr-deep); padding: 0 7px 0 8px; color: var(--color-nr-ink); font: 500 11px var(--font-sans); text-align: left; transition: border-color 140ms ease; }
 	.pick.wide { width: 100%; max-width: none; height: 30px; }
-	.pick:hover:not(:disabled), .pick.open, .pick:focus-visible { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); outline: none; }
+	.pick:hover:not(:disabled), .pick.open, .pick:focus-visible { border-color: var(--color-graphite-600); outline: none; }
 	.pick:disabled { opacity: 0.45; }
 	.text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.text.empty { color: var(--color-nr-faint); }

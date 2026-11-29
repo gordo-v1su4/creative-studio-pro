@@ -52,7 +52,7 @@
 	.ref { display: flex; min-width: 0; flex-direction: column; gap: 6px; border-radius: 8px; padding: 6px; cursor: default; user-select: none; transition: background-color 140ms ease-out; }
 	.ref:hover { background: oklch(.2 .0036 70 / .7); }
 	.ref.selected { background: var(--color-selected); }
-	.ref.over { background: var(--color-teal-deep); }
+	.ref.over { background: var(--color-control); }
 	.ref:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	/* Every frame keeps its 16:9 shape at any width and its picture fills it: a sheet a few pixels off 16:9 loses them. */
 	.frame { position: relative; display: flex; width: 100%; aspect-ratio: 16 / 9; align-items: center; justify-content: center; overflow: hidden; border-radius: 5px; background: var(--color-raised); }
@@ -65,5 +65,5 @@
 	.l2 { margin-top: 1px !important; color: var(--color-ink-2); font-size: 12.5px; }
 	.l3 { margin-top: 3px !important; color: var(--color-ink-3); }
 	.ref[data-status='needs'] .l3, .ref[data-status='proposed'] .l3 { color: var(--color-amber); }
-	.ref[data-status='making'] .l3 { color: #7fb2ff; }
+	.ref[data-status='making'] .l3 { color: var(--color-amber); }
 </style>

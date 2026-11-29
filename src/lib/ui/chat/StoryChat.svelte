@@ -76,11 +76,11 @@
 
 <style>
 	.story-chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; height: 100%; min-height: 0; }
-	.log { display: grid; align-content: start; gap: 12px; overflow-y: auto; padding-right: 4px; scrollbar-color: #26262b transparent; }
+	.log { display: grid; align-content: start; gap: 12px; overflow-y: auto; padding-right: 4px; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.hint { color: var(--color-ink-3); font-size: 12px; line-height: 1.6; }
 	.msg { display: grid; gap: 6px; }
 	.msg.user .text { justify-self: end; max-width: 85%; border-radius: 9px; background: var(--color-control); padding: 4px 9px; color: var(--color-ink); }
-	.msg.assistant .text { color: #c8c8ce; }
+	.msg.assistant .text { color: oklch(.835 .004 70); }
 	.text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; }
 	.tool { color: var(--color-ink-3); font-size: 11px; }
 	.tool summary { cursor: pointer; font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }

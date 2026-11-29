@@ -48,13 +48,13 @@
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') onclose(); }} />
 <div class="hf-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) onclose(); }}>
 	<section class="hf-panel" aria-label="Import from Higgsfield">
-		<header class="flex flex-wrap items-center gap-2 border-b border-[#223039] px-4 py-3">
-			<b class="meta-label text-[#59d9cf]">Import from Higgsfield</b>
+		<header class="flex flex-wrap items-center gap-2 border-b border-[oklch(.301_.004_70)] px-4 py-3">
+			<b class="meta-label text-ink-3">Import from Higgsfield</b>
 			<nav class="card-face-nav" aria-label="Kind">
 				<button type="button" class:active={kind === 'video'} onclick={() => (kind = 'video')} aria-pressed={kind === 'video'}>videos</button>
 				<button type="button" class:active={kind === 'image'} onclick={() => (kind = 'image')} aria-pressed={kind === 'image'}>stills</button>
 			</nav>
-			<span class="text-[11px] text-[#668d98]">newest {renders?.length ?? '…'} finished{size < 100 ? '' : ' (the most the CLI gives)'}</span>
+			<span class="text-[11px] text-[oklch(.619_.004_70)]">newest {renders?.length ?? '…'} finished{size < 100 ? '' : ' (the most the CLI gives)'}</span>
 			{#if size < 100}<button type="button" class="agent-mini" onclick={() => (size = 100)} disabled={loading}>show more</button>{/if}
 			<span class="grow"></span>
 			{#if fresh.length}<button type="button" class="agent-mini" onclick={() => (picked = picked.size === fresh.length ? new Set() : new Set(fresh.map((render) => render.job_id)))}>{picked.size === fresh.length ? 'none' : 'all'}</button>{/if}
@@ -62,7 +62,7 @@
 			<button type="button" class="agent-mini" onclick={onclose}>close</button>
 		</header>
 		{#if error}<p class="px-4 py-3 text-[12px] text-gate-failed" role="alert">{error}</p>{/if}
-		{#if loading && !renders}<p class="px-4 py-6 text-[12px] text-[#668d98]">Asking Higgsfield…</p>{/if}
+		{#if loading && !renders}<p class="px-4 py-6 text-[12px] text-[oklch(.619_.004_70)]">Asking Higgsfield…</p>{/if}
 		<ul class="hf-grid" aria-busy={loading}>
 			{#each renders ?? [] as render (render.job_id)}
 				{@const inProject = have.has(render.job_id)}
@@ -76,20 +76,20 @@
 				</li>
 			{/each}
 		</ul>
-		{#if renders && renders.length === 0 && !error}<p class="px-4 py-6 text-[12px] text-[#668d98]">No finished {kind === 'video' ? 'videos' : 'stills'} on this Higgsfield account.</p>{/if}
+		{#if renders && renders.length === 0 && !error}<p class="px-4 py-6 text-[12px] text-[oklch(.619_.004_70)]">No finished {kind === 'video' ? 'videos' : 'stills'} on this Higgsfield account.</p>{/if}
 	</section>
 </div>
 
 <style>
 	.hf-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(5 7 10 / 0.75); padding: 24px; }
-	.hf-panel { display: grid; grid-template-rows: auto auto 1fr; width: min(1100px, 100%); max-height: calc(100vh - 48px); overflow: hidden; border: 1px solid #29434a; background: #0b1114; }
+	.hf-panel { display: grid; grid-template-rows: auto auto 1fr; width: min(1100px, 100%); max-height: calc(100vh - 48px); overflow: hidden; border: 1px solid oklch(.365 .004 70); background: oklch(.173 .004 70); }
 	.hf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; overflow: auto; padding: 12px 16px 16px; }
-	.hf-card { display: grid; gap: 3px; width: 100%; border: 1px solid #223039; background: transparent; padding: 4px; text-align: left; cursor: pointer; }
-	.hf-card:hover { border-color: #31565d; }
-	.hf-card.picked { border-color: #59d9cf; box-shadow: inset 0 0 0 1px #59d9cf; }
+	.hf-card { display: grid; gap: 3px; width: 100%; border: 1px solid oklch(.301 .004 70); background: transparent; padding: 4px; text-align: left; cursor: pointer; }
+	.hf-card:hover { border-color: oklch(.428 .004 70); }
+	.hf-card.picked { border-color: var(--color-graphite-400); box-shadow: inset 0 0 0 1px var(--color-graphite-400); }
 	.hf-card.had { opacity: 0.45; cursor: default; }
-	.hf-card img, .hf-none { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #05080a; }
-	.hf-none { display: grid; place-items: center; color: #668d98; font: 600 9px var(--font-mono); text-transform: uppercase; }
-	.hf-meta { color: #789da7; font: 10px var(--font-mono); }
-	.hf-prompt { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #9fc9cf; font-size: 11px; line-height: 1.35; }
+	.hf-card img, .hf-none { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: oklch(.131 .004 70); }
+	.hf-none { display: grid; place-items: center; color: oklch(.619 .004 70); font: 600 9px var(--font-mono); text-transform: uppercase; }
+	.hf-meta { color: oklch(.672 .004 70); font: 10px var(--font-mono); }
+	.hf-prompt { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: oklch(.808 .004 70); font-size: 11px; line-height: 1.35; }
 </style>

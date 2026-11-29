@@ -16,9 +16,9 @@
 <style>
 	.range {
 		--groove:
-			linear-gradient(90deg, rgba(78, 232, 210, 0) 0%, rgba(78, 232, 210, 0.35) 55%, rgba(74, 184, 255, 0.85) 100%) 0 50% / var(--fill) 1px no-repeat,
-			linear-gradient(90deg, transparent calc(25% - 1px), #262c31 calc(25% - 1px) 25%, transparent 25% calc(50% - 1px), #262c31 calc(50% - 1px) 50%, transparent 50% calc(75% - 1px), #262c31 calc(75% - 1px) 75%, transparent 75%),
-			#0c0e10;
+			linear-gradient(90deg, oklch(.708 .0049 70 / 0) 0%, oklch(.708 .0049 70 / .35) 55%, oklch(.708 .0049 70 / .85) 100%) 0 50% / var(--fill) 1px no-repeat,
+			linear-gradient(90deg, transparent calc(25% - 1px), oklch(.289 .004 70) calc(25% - 1px) 25%, transparent 25% calc(50% - 1px), oklch(.289 .004 70) calc(50% - 1px) 50%, transparent 50% calc(75% - 1px), oklch(.289 .004 70) calc(75% - 1px) 75%, transparent 75%),
+			oklch(.162 .004 70);
 		width: 100%;
 		height: 16px;
 		appearance: none;
@@ -29,30 +29,30 @@
 	.range::-webkit-slider-runnable-track {
 		height: 2px;
 		background: var(--groove);
-		box-shadow: 0 1px 0 #1a1f23;
+		box-shadow: 0 1px 0 oklch(.236 .004 70);
 	}
 	.range::-moz-range-track {
 		height: 2px;
 		background: var(--groove);
-		box-shadow: 0 1px 0 #1a1f23;
+		box-shadow: 0 1px 0 oklch(.236 .004 70);
 	}
 	.range::-webkit-slider-thumb {
 		-webkit-appearance: none;
 		width: 7px;
 		height: 14px;
 		margin-top: -6px;
-		border: 1px solid #4b555c;
+		border: 1px solid oklch(.443 .004 70);
 		border-radius: 1.5px;
-		background: linear-gradient(180deg, #3a4146, #2a3035);
+		background: linear-gradient(180deg, oklch(.371 .004 70), oklch(.305 .004 70));
 		transition: border-color 120ms ease;
 	}
 	.range::-moz-range-thumb {
 		width: 7px;
 		height: 14px;
-		border: 1px solid #4b555c;
+		border: 1px solid oklch(.443 .004 70);
 		border-radius: 1.5px;
-		background: linear-gradient(180deg, #3a4146, #2a3035);
+		background: linear-gradient(180deg, oklch(.371 .004 70), oklch(.305 .004 70));
 	}
-	.range:hover::-webkit-slider-thumb, .range:active::-webkit-slider-thumb, .range:focus-visible::-webkit-slider-thumb { border-color: #7de5dc; }
+	.range:hover::-webkit-slider-thumb, .range:active::-webkit-slider-thumb, .range:focus-visible::-webkit-slider-thumb { border-color: var(--color-graphite-400); }
 	.range:focus-visible { outline: none; }
 </style>

@@ -116,7 +116,7 @@
 	.f input, .f textarea { width: 100%; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-raised); padding: 5px 8px; color: var(--color-ink); font: 12.5px/1.45 var(--font-sans); outline: none; resize: vertical; }
 	.f input { height: 26px; padding-block: 0; }
 	.f input:focus, .f textarea:focus { background: var(--color-control); }
-	.f ::placeholder { color: #52525b; }
+	.f ::placeholder { color: oklch(.442 .004 70); }
 	.acts { display: flex; min-width: 0; align-items: center; gap: 4px; padding-top: 2px; }
 	.why { min-width: 0; flex: 1; overflow: hidden; padding: 0 6px; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font-size: 11.5px; }
 	.why.bad { color: #ff7a6b; }

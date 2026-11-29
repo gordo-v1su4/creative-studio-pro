@@ -55,7 +55,7 @@
 	.take:disabled { cursor: default; }
 	.take img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 	.take .code { position: absolute; bottom: 2px; left: 3px; border-radius: 2px; background: rgb(0 0 0 / 0.72); padding: 0 3px; color: var(--color-ink-2); }
-	.take.pick .code { background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.take.pick .code { background: var(--color-selected); color: var(--color-teal-ink); }
 	.take.excluded img { opacity: 0.25; }
 	.take.excluded .code { text-decoration: line-through; }
 	.take:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }

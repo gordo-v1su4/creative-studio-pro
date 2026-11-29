@@ -49,16 +49,16 @@
 </article>
 
 <style>
-	.scene-node { width: 1120px; display: grid; gap: 10px; padding: 14px 14px 16px; border: 1px solid #29434a; background: #0b1114; color: #cfe3e6; }
-	.scene-node.selected { border-color: #59d9cf; box-shadow: 0 0 0 1px #59d9cf; background: #0d1719; }
+	.scene-node { width: 1120px; display: grid; gap: 10px; padding: 14px 14px 16px; border: 1px solid oklch(.365 .004 70); background: oklch(.173 .004 70); color: oklch(.902 .004 70); }
+	.scene-node.selected { border-color: var(--color-graphite-400); box-shadow: 0 0 0 1px var(--color-graphite-400); background: oklch(.196 .004 70); }
 	header { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-	header b { font-size: 15px; font-weight: 600; color: #e6f4f5; }
-	header small { flex: none; color: #789da7; font: 11px var(--font-mono); }
-	header button { flex: none; border: 1px solid #223039; background: transparent; color: #8fb6bd; padding: 1px 7px; font: 10px var(--font-mono); cursor: pointer; }
-	header button:hover { border-color: #31565d; color: #cfe3e6; }
+	header b { font-size: 15px; font-weight: 600; color: oklch(.957 .004 70); }
+	header small { flex: none; color: oklch(.672 .004 70); font: 11px var(--font-mono); }
+	header button { flex: none; border: 1px solid oklch(.301 .004 70); background: transparent; color: oklch(.750 .004 70); padding: 1px 7px; font: 10px var(--font-mono); cursor: pointer; }
+	header button:hover { border-color: oklch(.428 .004 70); color: oklch(.902 .004 70); }
 	.glimpses { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-	figure { margin: 0; aspect-ratio: 16 / 9; overflow: hidden; background: #05080a; border: 1px solid #172227; }
+	figure { margin: 0; aspect-ratio: 16 / 9; overflow: hidden; background: oklch(.131 .004 70); border: 1px solid oklch(.244 .004 70); }
 	figure :global(canvas), figure img { display: block; width: 100%; height: 100%; object-fit: cover; }
-	.none { display: grid; place-items: center; height: 100%; color: #5b6b70; font: 600 9px var(--font-mono); text-transform: uppercase; }
+	.none { display: grid; place-items: center; height: 100%; color: oklch(.516 .004 70); font: 600 9px var(--font-mono); text-transform: uppercase; }
 	.wide { grid-column: 1 / -1; aspect-ratio: auto; padding: 24px 0; }
 </style>

@@ -138,7 +138,7 @@
 	.asked { margin: 0; color: var(--color-ink); font-size: 12.5px; line-height: 1.45; }
 	.row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 	.change { max-height: 168px; margin: 2px 0 0; overflow-y: auto; border-radius: 6px; background: var(--color-raised); padding: 6px 8px; color: var(--color-ink-2); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-	.change ins { border-radius: 2px; background: var(--color-teal-deep); color: var(--color-teal-ink); text-decoration: none; }
+	.change ins { border-radius: 2px; background: var(--color-selected); color: var(--color-teal-ink); text-decoration: none; }
 	.change del { color: var(--color-ink-3); text-decoration: line-through; }
 	textarea { resize: vertical; border: 0; border-radius: 6px; background: var(--color-raised); padding: 6px 8px; color: var(--color-ink); font: 12px/1.5 var(--font-sans); }
 	textarea:focus-visible, select:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }

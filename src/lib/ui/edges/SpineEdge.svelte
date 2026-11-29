@@ -13,7 +13,7 @@
 </script>
 
 {#if !reconnecting}
-	<BaseEdge {path} {markerEnd} style={selected ? `${style ?? ''};stroke:var(--color-nr-accent);stroke-width:2` : style} interactionWidth={24} />
+	<BaseEdge {path} {markerEnd} style={selected ? `${style ?? ''};stroke:var(--color-graphite-300);stroke-width:2` : style} interactionWidth={24} />
 {/if}
 {#if selected && !reconnecting}
 	<EdgeLabel x={labelX} y={labelY} transparent selectEdgeOnClick={false}>
@@ -26,8 +26,8 @@
 {/if}
 
 <style>
-	:global(.spine-anchor) { border: 1px solid var(--color-nr-accent); border-radius: 50%; background: color-mix(in srgb, var(--color-nr-accent) 14%, transparent); cursor: grab; }
-	:global(.spine-anchor:hover) { background: color-mix(in srgb, var(--color-nr-accent) 30%, transparent); }
-	.unhook { pointer-events: all; border: 1px solid color-mix(in srgb, var(--color-nr-accent) 55%, transparent); border-radius: 2px; background: var(--color-nr-deep); padding: 0 7px; color: var(--color-nr-accent); font: 600 9px/18px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+	:global(.spine-anchor) { border: 1px solid var(--color-graphite-400); border-radius: 50%; background: var(--color-graphite-600); cursor: grab; }
+	:global(.spine-anchor:hover) { background: var(--color-graphite-600); }
+	.unhook { pointer-events: all; border: 1px solid var(--color-graphite-600); border-radius: 2px; background: var(--color-nr-deep); padding: 0 7px; color: var(--color-ink-2); font: 600 9px/18px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
 	.unhook:hover { border-color: var(--color-gate-failed, #ff7b7b); color: var(--color-gate-failed, #ff7b7b); }
 </style>

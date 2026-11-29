@@ -55,7 +55,7 @@
 	.effects { display: flex; flex: none; flex-direction: column; gap: 8px; background: var(--color-panel); padding: 8px 10px; }
 	.acts { display: flex; flex-wrap: wrap; gap: 4px; }
 	.key.agent { background: var(--color-agent-purple-deep); color: #ddd6fe; }
-	.msg { display: flex; flex-direction: column; gap: 4px; color: #c8c8ce; font: 12.5px/1.5 var(--font-sans); }
+	.msg { display: flex; flex-direction: column; gap: 4px; color: oklch(.835 .004 70); font: 12.5px/1.5 var(--font-sans); }
 	.msg p { margin: 0; }
 	.who { color: var(--color-agent-pink); }
 	.prop { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; border-radius: 8px; background: var(--color-agent-surface); padding: 9px 10px; }

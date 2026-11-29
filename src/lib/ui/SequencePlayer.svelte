@@ -1131,11 +1131,11 @@
 	<div class="w-full max-w-[1320px]">
 		<div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-[11px] text-nr-muted">
 			{#if source.kind === 'cut'}
-				<span class="tracking-[.14em] text-nr-accent">CUT</span>
+				<span class="tracking-[.14em] text-ink-3">CUT</span>
 				<span class="text-nr-ink">{cut?.name ?? ''}</span>
 				<span class={frozen ? 'text-nr-mark' : 'text-nr-muted'}>v{shownVersion}{frozen ? ' · locked' : ''}</span>
 			{:else}
-				<span class="tracking-[.14em] text-nr-accent">SEQUENCE</span>
+				<span class="tracking-[.14em] text-ink-3">SEQUENCE</span>
 			{/if}
 			<span>{clips.length ? `${clips.length} ${clips.length === 1 ? "clip" : "clips"} · ${total.toFixed(2)}s` : `loading ${loading}/${expected}`}</span>
 			{#if unread > 0}<span class="text-nr-faint" title="The timeline plays from what the cut already says while each file is read">reading {clips.length - unread}/{clips.length}</span>{/if}
@@ -1179,7 +1179,7 @@
 					<button type="button" class="ctl push" onclick={() => void push()} disabled={pushing || !pushName.trim() || !clips.length}>{pushing ? 'pushing…' : 'push'}</button>
 					<button type="button" class="ctl" onclick={() => (pushName = null)}>cancel</button>
 				{:else}
-					{#if pushed}<span class="text-nr-accent">pushed “{pushed}” · open it in Cuts</span>{/if}
+					{#if pushed}<span class="text-ink-2">pushed “{pushed}” · open it in Cuts</span>{/if}
 					<button type="button" class="ctl push" onclick={() => (pushName = nextCutName(project.production))} disabled={!clips.length} title="Save this selection — order, takes, trims and ramps — as a new cut">push to cut</button>
 				{/if}
 			{/if}
@@ -1222,7 +1222,7 @@
 			<!-- Editing an entry pauses playback, so the panel stays on the entry being edited. -->
 			<section class="entry mt-2" aria-label="Selected entry" onpointerdown={() => { if (!paused) togglePause(); }}>
 				<div class="flex flex-wrap items-center gap-2">
-					<span class="tracking-[.14em] text-nr-accent">ENTRY {index + 1} / {clips.length}</span>
+					<span class="tracking-[.14em] text-ink-3">ENTRY {index + 1} / {clips.length}</span>
 					<b class="text-nr-ink">{current.title}</b>
 					<span class="grow"></span>
 					<span title="The cut's running length, with every trim and ramp">cut length <b class="text-nr-ink">{total.toFixed(2)}s</b></span>
@@ -1274,11 +1274,11 @@
 
 <style>
 	.ctl { border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 8px; color: var(--color-nr-muted); font: 600 9px/20px var(--font-sans); letter-spacing: .12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
-	.ctl:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
+	.ctl:hover:not(:disabled) { border-color: var(--color-graphite-600); color: var(--color-nr-ink); }
 	.ctl:disabled { opacity: .45; }
 	.transport { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; font: 11px var(--font-mono); color: var(--color-nr-muted); }
 	.tkey { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 32px; border: 1px solid var(--color-nr-line); border-radius: 3px; background: transparent; color: var(--color-nr-muted); transition: border-color 140ms ease, color 140ms ease; }
-	.tkey:hover:not(:disabled), .tkey.on { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-accent); }
+	.tkey:hover:not(:disabled), .tkey.on { border-color: var(--color-graphite-600); color: var(--color-ink); }
 	.tkey:disabled { opacity: .35; }
 	.tkey.play { width: 44px; }
 	.readout { flex: none; border: 1px solid var(--color-nr-line-soft); border-radius: 3px; padding: 0 7px; color: var(--color-nr-muted); line-height: 22px; }
@@ -1299,7 +1299,7 @@
 	.hints kbd { border: 1px solid var(--color-nr-line); border-bottom-width: 2px; border-radius: 2px; padding: 0 4px; color: var(--color-nr-muted); font: 500 9px/14px var(--font-mono); white-space: pre; }
 	.hints .mouse { opacity: .8; }
 	.ctl.suggest { border-color: var(--color-nr-mark-line); color: var(--color-nr-mark); }
-	.ctl.push { border-color: var(--color-nr-accent-deep); color: var(--color-nr-accent); }
+	.ctl.push { border-color: var(--color-graphite-700); color: var(--color-ink); }
 	.source-details summary { cursor: pointer; color: var(--color-nr-faint); }
 	.source-details summary:hover { color: var(--color-nr-muted); }
 	.source-details .prompt { max-height: 96px; overflow: auto; }
@@ -1308,7 +1308,7 @@
 	.source dt { color: var(--color-nr-faint); text-transform: uppercase; }
 	.source dd { margin: 0; color: var(--color-nr-muted); overflow-wrap: anywhere; }
 	.source .prompt { max-height: 3.6em; overflow-y: auto; }
-	.name { width: 160px; border: 1px solid var(--color-nr-accent-deep); background: var(--color-nr-surface); padding: 2px 6px; color: var(--color-nr-ink); outline: none; border-radius: 2px; }
+	.name { width: 160px; border: 1px solid var(--color-graphite-700); background: var(--color-nr-surface); padding: 2px 6px; color: var(--color-nr-ink); outline: none; border-radius: 2px; }
 
 	/* The inline steps of the Cut stage (look B, DESIGN.md). */
 	.inline { display: flex; height: 100%; min-height: 0; flex-direction: column; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
@@ -1367,7 +1367,7 @@
 	.entry-details .row { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 6px 0; }
 	.sug { display: flex; flex-direction: column; gap: 3px; padding: 2px 0 4px; }
 	.sug .line { display: flex; min-width: 0; gap: 6px; padding: 0 6px; white-space: nowrap; }
-	.sug .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #c8c8ce; }
+	.sug .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: oklch(.835 .004 70); }
 	.sug .row { padding-top: 0 !important; }
 	.key.busy { opacity: 0.5; }
 	.file { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }

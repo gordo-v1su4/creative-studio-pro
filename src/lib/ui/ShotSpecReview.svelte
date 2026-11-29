@@ -150,9 +150,9 @@
 	.shot { display: grid; gap: 4px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: var(--color-nr-deep); padding: 6px 8px; }
 	.shot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 	.shot-head b { color: var(--color-nr-ink); font-size: 12px; font-weight: 600; }
-	select, input, textarea { border: 1px solid var(--color-nr-line); border-radius: 2px; background: #0b0d11; padding: 2px 6px; color: var(--color-nr-ink); font: 12px var(--font-sans); outline: none; appearance: none; }
+	select, input, textarea { border: 1px solid var(--color-nr-line); border-radius: 2px; background: oklch(.159 .004 70); padding: 2px 6px; color: var(--color-nr-ink); font: 12px var(--font-sans); outline: none; appearance: none; }
 	select { padding-right: 8px; cursor: pointer; }
-	select:focus, input:focus, textarea:focus { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); }
+	select:focus, input:focus, textarea:focus { border-color: var(--color-graphite-600); }
 	.small { width: 160px; }
 	.secs { width: 52px; font-family: var(--font-mono); }
 	textarea { width: 100%; resize: vertical; line-height: 1.5; }
@@ -163,17 +163,17 @@
 	.link { border: 0; background: transparent; padding: 0; color: var(--color-nr-text); font-size: 11.5px; text-align: left; }
 	.link:hover { color: var(--color-nr-ink); }
 	.chip { border: 1px solid var(--color-nr-line); border-radius: 2px; padding: 0 6px; font: 10px/16px var(--font-mono); }
-	.chip.ok { border-color: color-mix(in srgb, var(--color-nr-accent) 40%, transparent); color: var(--color-nr-accent); }
+	.chip.ok { border-color: var(--color-graphite-600); color: var(--color-nr-accent); }
 	.chip.bad { border-color: var(--color-nr-danger-line); color: var(--color-nr-danger-text); }
 	.ideas { width: 100%; display: grid; gap: 6px; }
 	.idea { display: grid; gap: 3px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 6px 8px; }
-	.idea.pick { border-color: color-mix(in srgb, var(--color-nr-accent) 40%, transparent); background: color-mix(in srgb, var(--color-nr-accent) 5%, transparent); }
+	.idea.pick { border-color: var(--color-graphite-600); background: var(--color-graphite-600); }
 	.pitch { color: var(--color-nr-ink); font-size: 12px; }
 	.action { color: var(--color-nr-text); font-size: 11.5px; line-height: 1.5; }
 	.reason { width: 100%; color: var(--color-nr-danger-text); font-size: 11px; }
-	.prompt { width: 100%; max-height: 260px; overflow: auto; margin: 0; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: #0b0d11; padding: 8px; color: var(--color-nr-text); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
+	.prompt { width: 100%; max-height: 260px; overflow: auto; margin: 0; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: oklch(.159 .004 70); padding: 8px; color: var(--color-nr-text); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
 	.key { display: inline-flex; align-items: center; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 10px; color: var(--color-nr-muted); font: 600 9px/24px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
-	.key:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
-	.key.on { border-color: color-mix(in srgb, var(--color-nr-accent) 45%, transparent); color: var(--color-nr-accent); }
+	.key:hover:not(:disabled) { border-color: var(--color-graphite-600); color: var(--color-nr-ink); }
+	.key.on { border-color: var(--color-graphite-600); color: var(--color-ink); }
 	.key:disabled { opacity: 0.5; }
 </style>

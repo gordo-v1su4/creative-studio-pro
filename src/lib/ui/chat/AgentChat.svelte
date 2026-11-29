@@ -360,11 +360,11 @@
 	.modes { display: flex; align-items: center; gap: 1px; margin: 0 -4px; }
 	.modes .tg[aria-pressed='true'] { background: var(--color-control); color: var(--color-ink); }
 
-	.agent-transcript { scrollbar-color: #26262b transparent; }
+	.agent-transcript { scrollbar-color: oklch(.271 .004 70) transparent; }
 	.agent-thinking, .who { margin: 0; color: var(--color-ink-3); }
 	.who { display: block; margin-bottom: 3px; color: #8f86b8; }
 
-	.agent-message { color: #c8c8ce; line-height: 1.5; }
+	.agent-message { color: oklch(.835 .004 70); line-height: 1.5; }
 	.agent-user { border-radius: 9px; background: var(--color-control); padding: 4px 9px; color: var(--color-ink); }
 	.agent-question { display: block; color: var(--color-ink); font-weight: 400; }
 

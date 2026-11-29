@@ -135,7 +135,7 @@
 {/if}
 
 <style>
-	.drift { display: flex; flex: none; flex-direction: column; max-height: 46vh; overflow-y: auto; padding: 8px 10px 2px; color: #c8c8ce; font: 12.5px/1.5 var(--font-sans); scrollbar-color: #26262b transparent; }
+	.drift { display: flex; flex: none; flex-direction: column; max-height: 46vh; overflow-y: auto; padding: 8px 10px 2px; color: oklch(.835 .004 70); font: 12.5px/1.5 var(--font-sans); scrollbar-color: oklch(.271 .004 70) transparent; }
 	.who { display: block; margin-bottom: 3px; color: #8f86b8; }
 	.lead { margin: 0 0 4px; }
 	.kind { display: flex; align-items: baseline; gap: 4px; margin: 8px 0 2px; color: var(--color-ink-3); }

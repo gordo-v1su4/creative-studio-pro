@@ -67,7 +67,7 @@
 		<header class="flex h-12 shrink-0 items-center border-b border-border-default bg-surface-base px-4 max-sm:px-3">
 			<a href="/watch" class="flex min-w-0 items-center gap-2.5">
 				<span class="block h-2 w-2 shrink-0 rounded-[1px] bg-voice-1 shadow-[0_0_8px_color-mix(in_srgb,var(--color-voice-1)_45%,transparent)]"></span>
-				<span class="truncate whitespace-nowrap text-[12px] font-semibold uppercase tracking-[0.22em] text-[#b8c4c8] max-sm:text-[11px] max-sm:tracking-[0.16em]">Creative Studio Pro</span>
+				<span class="truncate whitespace-nowrap text-[12px] font-semibold uppercase tracking-[0.22em] text-[oklch(.812_.004_70)] max-sm:text-[11px] max-sm:tracking-[0.16em]">Creative Studio Pro</span>
 			</a>
 			<span class="ml-3 text-[11px] uppercase tracking-[0.16em] text-text-dim">Watch</span>
 			{#if !page.data.publicSite}
@@ -85,7 +85,7 @@
 		<header class="flex h-12 shrink-0 items-center border-b border-border-default bg-surface-base px-4 max-sm:px-3">
 			<a href="/" class="flex min-w-0 items-center gap-2.5">
 				<span class="block h-2 w-2 shrink-0 rounded-[1px] bg-voice-1 shadow-[0_0_8px_color-mix(in_srgb,var(--color-voice-1)_45%,transparent)]"></span>
-				<span class="truncate whitespace-nowrap text-[12px] font-semibold uppercase tracking-[0.22em] text-[#b8c4c8] max-sm:text-[11px] max-sm:tracking-[0.16em]">Creative Studio Pro</span>
+				<span class="truncate whitespace-nowrap text-[12px] font-semibold uppercase tracking-[0.22em] text-[oklch(.812_.004_70)] max-sm:text-[11px] max-sm:tracking-[0.16em]">Creative Studio Pro</span>
 			</a>
 			<nav class="ml-6 hidden items-center gap-1 md:flex" aria-label="Primary">
 				{#each navItems as item (item.href)}

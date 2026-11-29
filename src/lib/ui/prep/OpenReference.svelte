@@ -169,7 +169,7 @@
 	.vt:hover .pick::after, .vt.shown .pick::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 45%, #0009); }
 	.vt:hover .act, .vt.shown .act, .vt:focus-within .act { display: flex; }
 	.act button { height: 16px; flex: none; border: 0; border-radius: 3px; padding: 0 4px; background: #000a; color: #fff; font: 9px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
-	.act button:hover:not(:disabled) { background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.act button:hover:not(:disabled) { background: var(--color-control); color: var(--color-ink); }
 	.act button:disabled { opacity: .4; cursor: default; }
 	.add-wrap { flex: 0 0 auto; }
 	.vt.add { display: grid; width: 112px; place-items: center; border: 0; padding: 0; background: oklch(.2 .0036 70 / .7); color: var(--color-ink-2); opacity: 1; cursor: pointer; }

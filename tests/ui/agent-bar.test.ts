@@ -15,8 +15,9 @@ test('the top bar holds a glass Agent bar that reads "Agent · Ask, or hold V to
 	// Plain text at rest, like the stages; a box only on hover (Look fix 1).
 	expect(css).toContain('--agent-glass: transparent;');
 	expect(page).toMatch(/\.agentbar:hover \{ background: oklch\(/);
-	// The purple mark glows only when the Agent has something to say.
-	expect(page).toMatch(/\.agent-mark\.news \{[^}]*box-shadow: 0 0 10px var\(--color-agent-purple\)/);
+	// The purple mark brightens when the Agent has something to say, and never glows (Look fix 3).
+	expect(page).toContain('.agent-mark.news { opacity: 1; }');
+	expect(page).not.toMatch(/\.agent-mark[^{]*\{[^}]*box-shadow/);
 });
 
 test('the chat drops out of the bar as one joined shape and folds back', () => {

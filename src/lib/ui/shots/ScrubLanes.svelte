@@ -80,20 +80,20 @@
 	.frames { display: flex; flex: none; overflow: hidden; border-radius: 3px; background: var(--color-raised); }
 	.frames i { min-width: 0; flex: 1; background-repeat: no-repeat; opacity: 0.8; }
 	.scrub:hover .frames i { opacity: 1; }
-	.track { position: relative; height: 3px; flex: none; background: #1f1f23; transition: height 110ms ease-out, margin 110ms ease-out; }
+	.track { position: relative; height: 3px; flex: none; background: oklch(.241 .004 70); transition: height 110ms ease-out, margin 110ms ease-out; }
 	.scrub:hover .track { height: 8px; margin: -2.5px 0; }
-	.track i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #123a35, #8be0c6); }
+	.track i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, oklch(.319 .004 70), var(--color-graphite-400)); }
 	/* A note from Review Room: an amber rectangle on the bar at its timecode. */
 	.track .note { position: absolute; top: 50%; width: 4px; height: 12px; margin: -6px 0 0 -2px; border: 0; background: var(--color-amber); padding: 0; cursor: pointer; }
 	.track .note.done { opacity: 0.4; }
 	.wave { position: relative; display: flex; height: 22px; flex: none; align-items: center; }
-	.wave svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: #34343b; }
-	.wave svg.played { fill: var(--color-teal); opacity: 0.85; }
+	.wave svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: oklch(.328 .004 70); }
+	.wave svg.played { fill: var(--color-ink-2); opacity: 0.85; }
 	.wave .cp { color: var(--color-ink-3); }
-	.playhead { position: absolute; top: 2px; bottom: 4px; width: 3px; margin-left: -1px; background: #d9f7ef; pointer-events: none; }
+	.playhead { position: absolute; top: 2px; bottom: 4px; width: 3px; margin-left: -1px; background: oklch(.952 .004 70); pointer-events: none; }
 	.at { position: absolute; bottom: calc(100% + 2px); z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 3px; transform: translateX(-50%); pointer-events: none; }
 	/* Under the lanes the timecode sits on top, against the bar, and the frame hangs below it. */
 	.scrub[data-peek='below'] .at { top: calc(100% + 2px); bottom: auto; flex-direction: column-reverse; }
 	.at .peek { display: block; width: 160px; border-radius: 4px; background-color: #000; background-repeat: no-repeat; }
-	.at .code { border-radius: 3px; background: #1f1f24; padding: 1px 5px; color: var(--color-amber); font: 10.5px var(--font-mono); }
+	.at .code { border-radius: 3px; background: oklch(.241 .004 70); padding: 1px 5px; color: var(--color-amber); font: 10.5px var(--font-mono); }
 </style>

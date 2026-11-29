@@ -94,24 +94,24 @@
 	onpointercancel={() => (drag = null)}
 	onkeydown={key}
 >
-	<rect width={W} height={H} fill="#141417" />
+	<rect width={W} height={H} fill="oklch(.193 .004 70)" />
 	{#each [1, 1.5, 2, 2.5, 3, 3.5, 4] as rate (rate)}
-		<line x1="0" x2={W} y1={y(rate)} y2={y(rate)} stroke={rate === 1 ? '#3f3f46' : rate % 1 === 0 ? '#26262b' : '#1c1c20'} stroke-width=".6" />
+		<line x1="0" x2={W} y1={y(rate)} y2={y(rate)} stroke={rate === 1 ? 'oklch(.370 .004 70)' : rate % 1 === 0 ? 'oklch(.271 .004 70)' : 'oklch(.228 .004 70)'} stroke-width=".6" />
 	{/each}
-	<path d={`${path} L${x(1)},${BOTTOM} L${x(0)},${BOTTOM}Z`} fill="#7dd9c812" pointer-events="none" />
-	<path d={path} fill="none" stroke="#7dd9c8" stroke-width="1.2" pointer-events="none" />
+	<path d={`${path} L${x(1)},${BOTTOM} L${x(0)},${BOTTOM}Z`} fill="oklch(.708 .0049 70 / .07)" pointer-events="none" />
+	<path d={path} fill="none" stroke="oklch(.708 .0049 70)" stroke-width="1.2" pointer-events="none" />
 	{#if phase !== null}
-		<rect x={x(phase) - 1} y="0" width="2" height={H} fill="#d9f7ef" opacity=".7" pointer-events="none" />
+		<rect x={x(phase) - 1} y="0" width="2" height={H} fill="oklch(.952 .004 70)" opacity=".7" pointer-events="none" />
 	{/if}
 	{#each curve as point, i (i)}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<g class="cursor-grab" onpointerdown={(event) => down(event, i)} ondblclick={(event) => { event.stopPropagation(); remove(i); }}>
 			<rect x={x(point.x) - 9} y={y(point.rate) - 9} width="18" height="18" fill="transparent" />
-			<rect x={x(point.x) - 2} y={y(point.rate) - 4} width="4" height="8" fill={selected === i ? '#cdf3ea' : '#7dd9c8'} pointer-events="none" />
+			<rect x={x(point.x) - 2} y={y(point.rate) - 4} width="4" height="8" fill={selected === i ? 'oklch(.935 .004 70)' : 'oklch(.708 .0049 70)'} pointer-events="none" />
 		</g>
 	{/each}
 	{#each [1, 2, 3, 4] as rate (rate)}
-		<text x="4" y={y(rate) - 2} fill="#7c7c86" font-size="8" font-family="var(--font-mono)" pointer-events="none">{rate}×</text>
+		<text x="4" y={y(rate) - 2} fill="oklch(.590 .004 70)" font-size="8" font-family="var(--font-mono)" pointer-events="none">{rate}×</text>
 	{/each}
 </svg>
 {#if selected !== null && curve[selected]}

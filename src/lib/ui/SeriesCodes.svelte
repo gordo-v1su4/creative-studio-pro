@@ -164,16 +164,16 @@
 	.grow { flex: 1; }
 	.cap { color: var(--color-nr-dim); font: 600 10px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
 	.code { width: 52px; border: 1px solid var(--color-nr-line); border-radius: 2px; background: var(--color-nr-deep); padding: 3px 6px; color: var(--color-nr-ink); font: 500 12px var(--font-mono); letter-spacing: 0.12em; text-align: center; outline: none; }
-	.code:focus { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); }
+	.code:focus { border-color: var(--color-graphite-600); }
 	.code:disabled { color: var(--color-nr-muted); opacity: 0.8; }
 	.state { color: var(--color-nr-faint); font-size: 11px; }
 	.field { min-width: 0; width: 240px; border: 1px solid var(--color-nr-line); border-radius: 2px; background: var(--color-nr-deep); padding: 3px 8px; color: var(--color-nr-ink); font: 11.5px var(--font-mono); outline: none; }
-	.field:focus { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); }
-	.confirm { border: 1px solid color-mix(in srgb, var(--color-nr-accent) 35%, transparent); border-radius: 2px; padding: 8px 10px; color: var(--color-nr-text); font-size: 12px; }
+	.field:focus { border-color: var(--color-graphite-600); }
+	.confirm { border: 1px solid var(--color-graphite-600); border-radius: 2px; padding: 8px 10px; color: var(--color-nr-text); font-size: 12px; }
 	.state.locked { color: var(--color-nr-accent); }
 	.key { display: inline-flex; align-items: center; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 10px; color: var(--color-nr-muted); font: 600 9px/24px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; transition: border-color 140ms ease, color 140ms ease; }
-	.key:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
-	.key.accent { border-color: color-mix(in srgb, var(--color-nr-accent) 45%, transparent); color: var(--color-nr-accent); }
+	.key:hover:not(:disabled) { border-color: var(--color-graphite-600); color: var(--color-nr-ink); }
+	.key.accent { border-color: var(--color-graphite-600); color: var(--color-nr-accent); }
 	.key:disabled { opacity: 0.4; }
 	.link { border: 0; background: transparent; padding: 0; color: var(--color-nr-accent); font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; }
 	.legend { display: grid; gap: 4px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 10px 12px; font-size: 11.5px; }

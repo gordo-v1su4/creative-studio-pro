@@ -282,6 +282,17 @@ The operator's "ugly opening pop-up" was the dotted canvas with a dashed "Start 
 - **The canvas rail** (layers, groups, assemblies, cuts, bin, its side handle) drops its bluish greys, outlined boxes, teal gradient and the handle's glow: grey type, 24px rows with round corners, the group on show the one filled row, a tonal "+ new".
 - **Cut's track names (PIC, AUD, SPD) read up the side** in a 12px column instead of 24px, to give the lanes the room (operator: "rotate it so it's spelling vertically. So we take up less space"). Done here on the operator's word, in the timeline's label column only (Look fix 7 owns the rest of the timeline).
 
+## 2026-11-28: No teal fills, nothing glows (Look fix 3, #64 / V1S-544)
+
+From the operator on TR130: the old teal and blue-teal fills and buttons were still about, Story was "very blue and like our old look", Prep still blue, and "the teal stuff is getting really glowy… It should never glow."
+
+- **Buttons are graphite.** The go button (`.key.go`: Approve, Push to cut, Lock v1, First cut to score, Save) and `.btn-accent` are a lighter graphite (`--color-graphite-800`) with the 1px top highlight, never a teal fill.
+- **Story and Prep sit on the glow.** Their work column had a blue-black panel (`#0b0d11`); it has no background now, like Shots. The old slate-teal greys across the stages are the graphite greys at the same lightness.
+- **Teal is only quiet text or a small mark:** a status (approved, done, picked, in Review Room), the open or selected thing's code, the current row's ink and tick (Look fix 2), and the focus ring. Story's act headings and its unselected scene codes are grey.
+- **In progress is amber, not blue** (the old `#7fb2ff`), on Story, Prep, Shots and Cut.
+- **Nothing glows:** no coloured box-shadow anywhere on the stages; the Agent's purple mark brightens instead of glowing when it has something to say.
+- **Marks that only show where something goes** (a drop line, a trim handle, played audio, the speed curve) are grey, not teal. A drop target takes the control grey, so the selected row stays the one graphite fill.
+
 ## 2026-11-28: look fixes
 
 - **Hover magnify on the folded list: a single code (operator, 2026-11-28, Look fix 5, #66 / V1S-543).** Folded to codes, the code under the pointer grows (1.4×) and eases back when the pointer leaves, like Notion's side bar or the macOS dock. The dock version, where the two neighbours also grow a little, was tried and not chosen. Only the code is scaled, so no row and no grid column moves. It is always on, with no switch; pointers that can't hover don't get it, and reduced motion keeps it still.
