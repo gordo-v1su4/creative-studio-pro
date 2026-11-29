@@ -280,7 +280,7 @@ The operator's "ugly opening pop-up" was the dotted canvas with a dashed "Start 
 
 - **Cut's list of cuts** takes the scene list's look: grey headings (no teal), the open cut and the version on screen marked by their text (the version's number in the accent), and only the entry on screen filled, so it has one filled row like every menu.
 - **The canvas rail** (layers, groups, assemblies, cuts, bin, its side handle) drops its bluish greys, outlined boxes, teal gradient and the handle's glow: grey type, 24px rows with round corners, the group on show the one filled row, a tonal "+ new".
-- Raised, not done here: Cut's PIC / AUD / SPD track labels turned to read vertically to save room (operator). That is the timeline, Look fix 7's.
+- **Cut's track names (PIC, AUD, SPD) read up the side** in a 12px column instead of 24px, to give the lanes the room (operator: "rotate it so it's spelling vertically. So we take up less space"). Done here on the operator's word, in the timeline's label column only (Look fix 7 owns the rest of the timeline).
 
 ## 2026-11-28: look fixes
 
