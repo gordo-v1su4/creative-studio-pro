@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cutFps, dropPicked, edgeTargets, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, wholeFrame } from '../../src/lib/domain/cut-edits';
+import { cutFps, dropPicked, edgeTargets, inTrimStarts, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, wholeFrame } from '../../src/lib/domain/cut-edits';
 
 describe('cutFps', () => {
 	test('24 when the takes say nothing', () => {
@@ -158,5 +158,22 @@ describe('dropPicked', () => {
 	});
 	test('nothing picked drops nothing', () => {
 		expect(dropPicked(list, []).map((e) => e.id)).toEqual(['a', 'b', 'c', 'd']);
+	});
+});
+
+describe('inTrimStarts', () => {
+	const starts = [0, 2, 5, 9];
+	test('trimming in: the entry’s start follows the edge, its end and every later entry stay put', () => {
+		// Entry 1 was 3s long (2..5); trimmed to 2s its block sits 3..5, leaving a 1s gap before it.
+		expect(inTrimStarts(starts, 1, 3, 2)).toEqual([0, 3, 5, 9]);
+	});
+	test('pulled out past where it started: the entry keeps its start and the later entries make room', () => {
+		expect(inTrimStarts(starts, 1, 3, 4)).toEqual([0, 2, 6, 10]);
+	});
+	test('unchanged length leaves the layout as it was', () => {
+		expect(inTrimStarts(starts, 2, 4, 4)).toEqual(starts);
+	});
+	test('earlier entries never move', () => {
+		expect(inTrimStarts(starts, 3, 2, 0.5).slice(0, 3)).toEqual([0, 2, 5]);
 	});
 });

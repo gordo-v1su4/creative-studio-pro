@@ -18,7 +18,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { isFlat, programElapsed } from '$lib/media/speed-curve';
-	import { edgeTargets, pickedRun, placeEdge, rulerTicks } from '$lib/domain/cut-edits';
+	import { edgeTargets, inTrimStarts, pickedRun, placeEdge, rulerTicks } from '$lib/domain/cut-edits';
 	import Filmstrip from './Filmstrip.svelte';
 	import SpeedLane from './SpeedLane.svelte';
 	import Waveform from './Waveform.svelte';
@@ -128,7 +128,7 @@
 	let scrollX = $state(0);
 	let zoomTouched = false;
 	type Gesture =
-		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[]; origin: number; snaps: number[] }
+		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[]; length: number; origin: number; snaps: number[] }
 		| { kind: 'move'; clip: number; from: number; count: number; startX: number; dx: number; moved: boolean; scale: number; starts: number[] }
 		| { kind: 'seek' };
 	let gesture = $state<Gesture | null>(null);
@@ -183,7 +183,20 @@
 		const x = programTime * scale;
 		if (x < view.scrollLeft || x > view.scrollLeft + view.clientWidth - 24) view.scrollLeft = Math.max(0, x - view.clientWidth * 0.2);
 	});
-	const starts = $derived(gesture && gesture.kind !== 'seek' ? gesture.starts : liveStarts);
+	/**
+	 * Where the blocks sit. Mid-gesture the layout is frozen so blocks don't slide under the pointer; dragging an in-edge
+	 * moves that edge with the pointer and leaves a gap, which closes on release (V1S-557).
+	 */
+	const starts = $derived.by(() => {
+		const g = gesture;
+		if (!g || g.kind === 'seek') return liveStarts;
+		if (g.kind === 'trim' && g.edge === 'in') return inTrimStarts(g.starts, g.clip, g.length, lengths[g.clip]);
+		return g.starts;
+	});
+	/** Where the last block ends: past `total` while an in-trim's gap is open. */
+	const extent = $derived(clips.length ? starts[clips.length - 1] + lengths[clips.length - 1] : 0);
+	/** The playhead as drawn: on the in-edge being dragged, which has moved off the entry's frozen start. */
+	const headTime = $derived(gesture?.kind === 'trim' && gesture.edge === 'in' && index === gesture.clip ? programTime + starts[gesture.clip] - gesture.starts[gesture.clip] : programTime);
 
 	/** Some clip has its own sound to draw. */
 	const heard = $derived(clips.some((clip) => clip.wave));
@@ -234,7 +247,7 @@
 			// Where the edge sits in program time when the drag starts; the pointer moves it one take second per program second.
 			const origin = liveStarts[clip] + (edge === 'out' ? lengths[clip] : 0);
 			const snaps = edgeTargets(liveStarts, lengths, clip, programTime).map((at) => clips[clip][edge] + (at - origin));
-			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts], origin, snaps };
+			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts], length: lengths[clip], origin, snaps };
 		} else {
 			// A picked clip in a side-by-side picked run carries the run; any other clip moves alone and is picked.
 			const run = pickedSet.has(id) ? pickedRun(clips.map((c) => c.id), picked) : null;
@@ -314,7 +327,7 @@
 		{/if}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div bind:this={scroller} class="scroller" onwheel={wheel} onscroll={() => (scrollX = scroller?.scrollLeft ?? 0)}>
-		<div class="content" style:width={`${Math.max(width, total * scale)}px`}>
+		<div class="content" style:width={`${Math.max(width, Math.max(total, extent) * scale)}px`}>
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div bind:this={host} class={['lanes', alt && 'alt']} onpointerdown={lanesDown}>
 			<!-- Frame ruler: press or drag anywhere to scrub. It counts frames, labels sparser as the view zooms out. -->
@@ -325,7 +338,7 @@
 					<i class={['tick', tick.label && 'major']} style:left={`${x}px`}></i>
 					{#if tick.label}<span class="fr" style:left={`${x + 3}px`}>{tick.frame}</span>{/if}
 				{/each}
-				<b class="tab" style:left={`${programTime * scale}px`}></b>
+				<b class="tab" style:left={`${headTime * scale}px`}></b>
 			</div>
 			<!-- Picture: one block per clip, as long as it plays -->
 			<div class="pic">
@@ -334,9 +347,12 @@
 					{@const w = Math.max(6, lengths[i] * scale - 2)}
 					{@const moving = gesture?.kind === 'move' && gesture.moved && inRun(gesture, i)}
 					{@const trimming = gesture?.kind === 'trim' && gesture.clip === i}
-					{#if trimming}
-						<!-- What the trim takes off each end -->
-						<div class="ghost" style:left={`${left - clip.in * scale}px`} style:width={`${clip.in * scale}px`}></div>
+					{#if trimming && gesture?.kind === 'trim' && gesture.edge === 'in'}
+						<!-- What the in-trim takes off, inside the entry's own block: never over the entry before it (V1S-557) -->
+						{@const from = gesture.starts[i] * scale}
+						{#if left > from}<div class="ghost" style:left={`${from}px`} style:width={`${left - from}px`}></div>{/if}
+					{:else if trimming}
+						<!-- The take's media past the out-edge -->
 						<div class="ghost" style:left={`${left + w + 2}px`} style:width={`${(clip.duration - clip.out) * scale}px`}></div>
 					{/if}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -375,7 +391,7 @@
 					{#each clips as clip, i (clip.id)}
 						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE.peak} body={WAVE.body} /></div>{/if}
 					{/each}
-					<div class="played" style:width={`${programTime * scale}px`}>
+					<div class="played" style:width={`${headTime * scale}px`}>
 						{#each clips as clip, i (clip.id)}
 							{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} /></div>{/if}
 						{/each}
@@ -387,11 +403,11 @@
 				<div class="wav" aria-label="Song waveform">
 					<span class="say" style:left={`${scrollX + 6}px`}>Song{songName ? ` · ${songName}` : ''} · {songOn ? 'plays over the take sound' : 'off'}</span>
 					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE.peak} body={WAVE.body} /></div>
-					<div class="played" style:width={`${programTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} /></div></div>
+					<div class="played" style:width={`${headTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} /></div></div>
 				</div>
 			{/if}
 			<!-- Playhead -->
-			<b class="head" style:left={`${programTime * scale}px`}></b>
+			<b class="head" style:left={`${headTime * scale}px`}></b>
 		</div>
 
 		{#if rows === 'all' && clips[focus]}

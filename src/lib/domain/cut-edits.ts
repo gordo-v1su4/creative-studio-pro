@@ -39,6 +39,17 @@ export function placeEdge(seconds: number, { fps, snaps = [], tolerance = 0, fre
 	return best === null ? framed : wholeFrame(best, fps);
 }
 
+/**
+ * Where the entries sit, in program seconds, while entry `clip`'s in-edge is dragged (V1S-557). `before` is its length
+ * when the drag started and `now` its length under the pointer. Trimming in, the edge moves with the pointer: the
+ * entry's end and every later entry stay put, leaving a gap the release closes. Pulled out past where it started there
+ * is no room on the left, so the entry keeps its start and the later entries make room.
+ */
+export function inTrimStarts(starts: number[], clip: number, before: number, now: number): number[] {
+	const shift = now - before;
+	return starts.map((start, i) => (i === clip ? start + Math.max(0, -shift) : i > clip ? start + Math.max(0, shift) : start));
+}
+
 /** The smallest gap between ruler labels, in pixels. */
 const LABEL_PX = 56;
 /** The smallest gap between ruler ticks; a tick per frame once frames are this far apart. */
