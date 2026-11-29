@@ -16,7 +16,7 @@ export type ViewerAction =
 	| { type: 'status'; status: ReviewStatus }
 	| { type: 'close' };
 
-type KeyLike = { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean };
+type KeyLike = { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean };
 
 const STATUS_KEYS: Record<string, ReviewStatus> = { '1': 'awaiting_review', '2': 'in_progress', '3': 'needs_changes', '4': 'approved' };
 
@@ -60,4 +60,36 @@ export function timecode(seconds: number): string {
 	const hundredths = Math.floor(safe * 100 + 1e-6);
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${pad(Math.floor(hundredths / 6000))}:${pad(Math.floor(hundredths / 100) % 60)}.${pad(hundredths % 100)}`;
+}
+
+/** Whole frames played by a time, the way the transport counts when it shows frames. */
+export function framesElapsed(seconds: number, fps: number): number {
+	const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+	return Math.floor(safe * fps + 1e-6);
+}
+
+/** mm:ss:ff, the transport's timecode: minutes, seconds and the frame within the second. */
+export function frameTimecode(seconds: number, fps: number): string {
+	const rate = Math.max(1, Math.round(fps));
+	const frames = framesElapsed(seconds, rate);
+	const pad = (n: number) => String(n).padStart(2, '0');
+	const whole = Math.floor(frames / rate);
+	return `${pad(Math.floor(whole / 60))}:${pad(whole % 60)}:${pad(frames % rate)}`;
+}
+
+export type CutAction = { type: 'toggle-play' } | { type: 'drop' } | { type: 'undo' } | { type: 'redo' } | { type: 'loop' } | { type: 'split' };
+
+/**
+ * Cut's player (spec: Cut editing tools): Space plays and pauses, Delete or Backspace drops the picked entries,
+ * Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z redoes, L loops, S splits at the playhead.
+ */
+export function cutKey(event: KeyLike): CutAction | null {
+	if (event.altKey) return null;
+	const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+	if (event.metaKey || event.ctrlKey) return key === 'z' ? { type: event.shiftKey ? 'redo' : 'undo' } : null;
+	if (key === ' ') return { type: 'toggle-play' };
+	if (key === 'Delete' || key === 'Backspace') return { type: 'drop' };
+	if (key === 'l') return { type: 'loop' };
+	if (key === 's') return { type: 'split' };
+	return null;
 }

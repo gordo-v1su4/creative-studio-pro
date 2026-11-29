@@ -57,3 +57,19 @@ export function wavePath(columns: number[]): string {
 	const bottom = half.map((h, i) => `${i + 1},${1 + h} ${i},${1 + h}`).reverse().join(' ');
 	return `M${top} L${bottom} Z`;
 }
+
+/**
+ * One drawn column of a waveform: `peak` is the loudest sample in [from, to), `body` the RMS of the samples
+ * within `reach` either side of it, so the body stays a lower, steadier envelope even when a column is
+ * narrower than one sample. Drawn as two tones, like SVS Studio (V1S-554).
+ */
+export function waveLevel(peaks: number[], from: number, to: number, reach: number): { peak: number; body: number } {
+	let peak = 0;
+	for (let i = Math.max(0, from); i < Math.min(peaks.length, to); i++) peak = Math.max(peak, peaks[i]);
+	const lo = Math.max(0, from - reach);
+	const hi = Math.min(peaks.length, to + reach);
+	if (hi <= lo) return { peak: 0, body: 0 };
+	let sum = 0;
+	for (let i = lo; i < hi; i++) sum += peaks[i] * peaks[i];
+	return { peak, body: Math.sqrt(sum / (hi - lo)) };
+}

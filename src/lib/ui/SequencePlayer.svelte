@@ -24,7 +24,7 @@
 	import { attachCanvas, estimateBankBytes, getResidentBudget, loadBank, loadClipBlob, loadClipMetadata, pinBank, stripUrl, unpinBank } from '$lib/media/gpu/clipBanks';
 	import { stripFrameStyle, stripIndex } from '$lib/media/strips';
 	import { canOpenUnread, readTimes, unreadTimes } from '$lib/media/timeline-open';
-	import { fractionAtProgram, isFlat, normalizeSpeed, programElapsed, rateAt } from '$lib/media/speed-curve';
+	import { clampSpeed, fractionAtProgram, isFlat, normalizeSpeed, programElapsed, rateAt } from '$lib/media/speed-curve';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import Timeline, { type TimelineClip } from '$lib/ui/timeline/Timeline.svelte';
 	import { acceptAll, type TrimSuggestion } from '$lib/domain/trim-suggest';
@@ -32,7 +32,10 @@
 	import { loadPeaks } from '$lib/media/waveform';
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import Pick from '$lib/ui/controls/Pick.svelte';
-	import { timecode } from '$lib/domain/viewer-keys';
+	import { cutKey, framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
+	import { cutFps, dropPicked, joinRamps, layRamp, moveRun, pickedRun, pickEntries, splitEntry, splitPoint, wholeFrame, type Picking } from '$lib/domain/cut-edits';
+	import ModifyWindow from '$lib/ui/cut/ModifyWindow.svelte';
+	import { canRedo, canUndo, emptyHistory, record, redo, redoLabel, undo, undoLabel } from '$lib/domain/undo-history';
 	import { shotCardFacts } from '$lib/domain/shot-card';
 	import { pickFor } from '$lib/domain/takes';
 
@@ -127,6 +130,15 @@
 	const rate = $derived(current ? rateAt(current.speed, fraction) : 1);
 	/** Frames per second of the playing take (from its decoded frames), for frame stepping. */
 	const fps = $derived(current?.fps || 24);
+	/** The cut's frame rate (24 unless the takes say otherwise): the ruler counts it and trims land on it. */
+	const editFps = $derived(cutFps(clips.map((clip) => clip.fps)));
+	/** The transport shows frames elapsed instead of timecode (clicking it swaps), remembered on this machine. */
+	const READOUT_KEY = 'csp.cut.readout';
+	let showFrames = $state(false);
+	function swapReadout() {
+		showFrames = !showFrames;
+		try { localStorage.setItem(READOUT_KEY, showFrames ? 'frames' : 'timecode'); } catch { /* storage blocked: it holds for this visit */ }
+	}
 	const frameNumber = $derived(current ? Math.floor(playhead * fps + 1e-6) : 0);
 	const frameTotal = $derived(current ? Math.round(current.duration * fps) : 0);
 
@@ -254,8 +266,36 @@
 		return () => { for (const src of urls) unpinBank(src, MAX_HEIGHT); };
 	});
 
+	/** The clips that play after this one, in play order (a loop's order while one is on), never this one again. */
 	function upcoming() {
-		return Array.from({ length: Math.min(LOOK_AHEAD, clips.length - 1) }, (_, offset) => clips[(index + offset + 1) % clips.length]);
+		const next: Clip[] = [];
+		const seen = new Set([index]);
+		for (let i = following(index); next.length < LOOK_AHEAD && !seen.has(i); i = following(i)) { seen.add(i); next.push(clips[i]); }
+		return next;
+	}
+
+	// --- Loop (V1S-559): plays the picked entries over and over, or with none picked the entry under the playhead. It
+	// stays on until turned off and follows whatever is picked next.
+	let looping = $state(false);
+	/** The entries a loop plays, in cut order; null when no loop is on. */
+	function loopOrder(): number[] | null {
+		if (modify && modifyAt.length) return modifyAt;
+		if (!looping || !clips.length) return null;
+		const picked = new Set(picking.picked);
+		const at = clips.flatMap((clip, i) => (picked.has(clip.id) ? [i] : []));
+		return at.length ? at : [index];
+	}
+	/** Which clip plays after clip i. */
+	function following(i: number): number {
+		const loop = loopOrder();
+		if (!loop) return (i + 1) % clips.length;
+		const at = loop.indexOf(i);
+		return loop[at < 0 || at === loop.length - 1 ? 0 : at + 1];
+	}
+	function toggleLoop() {
+		looping = !looping;
+		const loop = loopOrder();
+		if (loop && !loop.includes(index)) seekProgram(starts[loop[0]]);
 	}
 
 	/**
@@ -450,8 +490,9 @@
 
 	function advanceClip(nextTime: number) {
 		voices.get(current.id)?.audio.pause();
-		const next = (index + 1) % clips.length;
-		if (next === 0) { startClip(0); return; }
+		const next = following(index);
+		// Back round to the start (of the cut, or of the loop), or a jump past entries a loop leaves out.
+		if (next !== index + 1) { startClip(next); return; }
 		index = next;
 		const clip = clips[next];
 		// Use the pre-armed trim for audio. Video-only shots can carry the fractional tick.
@@ -502,11 +543,14 @@
 
 	function trim(i: number, edge: 'in' | 'out', seconds: number) {
 		if (frozen) return;
+		trimBefore ??= snapshot();
 		const clip = clips[i];
+		// Edges land on whole frames of the cut (the timeline has already snapped them); the take's own end is the one exception.
+		const frame = 1 / editFps;
 		const value = edge === 'in'
-			? Math.min(Math.max(0, seconds), clip.out - MIN_SPAN)
-			: Math.max(Math.min(clip.duration, seconds), clip.in + MIN_SPAN);
-		clips[i] = { ...clip, [edge]: Math.round(value * 100) / 100 };
+			? Math.min(wholeFrame(Math.max(0, seconds), editFps), Math.floor((clip.out - MIN_SPAN) * editFps + 1e-6) * frame)
+			: Math.min(clip.duration, Math.max(wholeFrame(seconds, editFps), Math.ceil((clip.in + MIN_SPAN) * editFps - 1e-6) * frame));
+		clips[i] = { ...clip, [edge]: Math.round(value * 1e6) / 1e6 };
 		// Show the frame at the edge being trimmed.
 		scrubbing = true;
 		index = i;
@@ -516,6 +560,8 @@
 
 	function trimEnd() {
 		if (frozen) return;
+		if (trimBefore && JSON.stringify(entriesOf(trimBefore)) !== JSON.stringify(entriesOf(clips))) remember('trim', trimBefore);
+		trimBefore = null;
 		scrubbing = false;
 		if (clips[index]) pruneSuggestions(clips[index].id);
 		playhead = clips[index].in;
@@ -523,12 +569,46 @@
 		scheduleSave();
 	}
 
-	function move(from: number, to: number) {
+	// --- Picked entries (V1S-556): kept here, not saved. The player is remounted for each cut and version, so a new
+	// cut or version opens with nothing picked.
+	const NO_PICKS: Picking = { picked: [], anchor: null, selected: null };
+	let picking = $state<Picking>(NO_PICKS);
+
+	/**
+	 * A click on an entry (plain, Shift or Cmd/Ctrl) picks and always puts the playhead at that entry's start, never
+	 * where the click landed. Paused stays paused there; playing carries on from there (operator, 2026-11-28).
+	 */
+	function pickClip(i: number, mode: 'only' | 'run' | 'toggle') {
+		const id = clips[i]?.id;
+		if (!id) return;
+		picking = pickEntries(picking, clips.map((clip) => clip.id), id, mode);
+		seekProgram(starts[i]);
+	}
+
+	/** Delete or Backspace: drop the picked entries from the cut, keeping at least one. */
+	function dropPickedEntries() {
+		if (source.kind !== 'cut' || frozen || readOnly || matchPreview || clips.length < 2 || !picking.picked.length) return;
+		const next = dropPicked(clips, picking.picked);
+		if (next.length === clips.length) return;
+		const kept = new Set(next.map((clip) => clip.id));
+		for (const clip of clips) {
+			if (kept.has(clip.id)) continue;
+			const voice = voices.get(clip.id);
+			if (voice) { releaseVoice(voice); voices.delete(clip.id); }
+		}
+		const first = clips.findIndex((clip) => !kept.has(clip.id));
+		remember('drop');
+		clips = next;
+		picking = NO_PICKS;
+		startClip(Math.min(Math.max(0, first), clips.length - 1));
+		scheduleSave();
+	}
+
+	function move(from: number, to: number, count = 1) {
 		if (frozen) return;
-		const next = [...clips];
-		const [clip] = next.splice(from, 1);
-		next.splice(to, 0, clip);
+		const next = moveRun(clips, from, count, to);
 		const playing = clips[index]?.id;
+		remember('move');
 		clips = next;
 		index = Math.max(0, next.findIndex((c) => c.id === playing));
 		// A cut keeps its order; a selection's order lives in the card badges.
@@ -556,6 +636,7 @@
 			const out = Math.min(clip.out, bank.duration);
 			const voice = voices.get(clip.id);
 			if (voice) { releaseVoice(voice); voices.delete(clip.id); }
+			remember('take');
 			clips[i] = { ...clip, ...metadata, assetId: asset.asset_id, src: asset.url, bank, duration: bank.duration, out, in: Math.max(0, Math.min(clip.in, out - MIN_SPAN)), pending: false };
 			// Suggestions were for the old take.
 			const { [clip.id]: _stale, ...rest } = suggestions;
@@ -572,6 +653,7 @@
 	/** Remove an entry from the cut (the take itself stays on its beat). A cut keeps at least one entry. */
 	function dropEntry(i: number) {
 		if (clips.length < 2) return;
+		remember('drop');
 		const [gone] = clips.splice(i, 1);
 		const voice = voices.get(gone.id);
 		if (voice) { releaseVoice(voice); voices.delete(gone.id); }
@@ -624,6 +706,7 @@
 	function acceptSuggestion(i: number, suggestion: TrimSuggestion) {
 		const clip = clips[i];
 		const next = acceptAll({ in_s: clip.in, out_s: clip.out }, [suggestion]);
+		remember('suggested trim');
 		clips[i] = { ...clip, in: next.in_s, out: next.out_s };
 		dismissSuggestion(clip.id, suggestion);
 		pruneSuggestions(clip.id);
@@ -632,6 +715,7 @@
 	}
 
 	function acceptAllSuggestions() {
+		remember('suggested trims');
 		clips = clips.map((clip) => {
 			const list = suggestions[clip.id];
 			if (!list?.length) return clip;
@@ -702,7 +786,9 @@
 	}
 
 	function keepMatch() {
+		const before = matchPreview?.before;
 		matchPreview = null;
+		if (before) remember('music match', before);
 		scheduleSave();
 	}
 
@@ -713,10 +799,161 @@
 		startClip(0);
 	}
 
-	function speed(i: number, points: SpeedPoint[]) {
-		if (frozen) return;
-		clips[i] = { ...clips[i], speed: isFlat(points) ? undefined : normalizeSpeed(points) };
+	// --- Undo (V1S-558): what the entries were before each edit to the open cut, kept while it and its version stay
+	// open. The player is remounted for each cut and version, so another one (or a reload) starts with none. Nothing
+	// is recorded on a locked or read-only cut, or for a selection; lock and unlock are never part of it.
+	let history = $state.raw(emptyHistory<Clip[]>());
+	let trimBefore: Clip[] | null = null;
+	const undoable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
+	const snapshot = () => clips.map((clip) => ({ ...clip }));
+
+	/** An edit labelled `label` is about to change the entries (from `before`, else as they are now). */
+	function remember(label: string, before: Clip[] = snapshot()) {
+		if (source.kind !== 'cut' || frozen || readOnly) return;
+		history = record(history, label, before);
+	}
+
+	/** Put the entries back as a step held them, keeping what has been read of each take since, and save that. */
+	function restore(list: Clip[]) {
+		const media = new Map(clips.map((clip) => [clip.src, clip]));
+		const next = list.map((clip) => {
+			const now = media.get(clip.src);
+			return now ? { ...clip, bank: now.bank, duration: now.duration, fps: now.fps, hasAudio: now.hasAudio, pending: now.pending } : { ...clip };
+		});
+		const kept = new Set(next.map((clip) => clip.id));
+		for (const [id, voice] of voices) if (!kept.has(id)) { releaseVoice(voice); voices.delete(id); }
+		const playing = clips[index]?.id;
+		clips = next;
+		picking = { ...picking, picked: picking.picked.filter((id) => kept.has(id)), anchor: picking.anchor && kept.has(picking.anchor) ? picking.anchor : null, selected: picking.selected && kept.has(picking.selected) ? picking.selected : null };
+		for (const id of Object.keys(suggestions)) pruneSuggestions(id);
+		const at = next.findIndex((clip) => clip.id === playing);
+		startClip(at >= 0 ? at : Math.min(index, next.length - 1));
 		scheduleSave();
+	}
+
+	function undoEdit() {
+		if (!undoable) return;
+		const step = undo(history, snapshot());
+		if (!step) return;
+		history = step.history;
+		restore(step.entries);
+	}
+
+	function redoEdit() {
+		if (!undoable) return;
+		const step = redo(history, snapshot());
+		if (!step) return;
+		history = step.history;
+		restore(step.entries);
+	}
+
+	// --- Split (V1S-560): the entry under the playhead in two at the playhead, one undo step.
+	const editable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
+	const canSplit = $derived(editable && !!current && splitPoint(current, playhead, editFps) !== null);
+	/** A short word after a refused key, under the deck. */
+	let notice = $state('');
+	let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+	function say(words: string) {
+		notice = words;
+		if (noticeTimer) clearTimeout(noticeTimer);
+		noticeTimer = setTimeout(() => (notice = ''), 2600);
+	}
+
+	function splitAtPlayhead() {
+		if (!editable || !current) { if (frozen) say('A locked cut can’t be split'); return; }
+		const halves = splitEntry(current, playhead, editFps, crypto.randomUUID());
+		if (!halves) { say('Too near the entry’s edge to split (2 frames)'); return; }
+		remember('split');
+		const at = index;
+		clips.splice(at, 1, ...halves);
+		// Its suggested trims now belong to whichever half they fall in.
+		const list = suggestions[halves[0].id];
+		if (list) suggestions = { ...suggestions, [halves[1].id]: list };
+		pruneSuggestions(halves[0].id);
+		pruneSuggestions(halves[1].id);
+		startClip(at + 1);
+		scheduleSave();
+	}
+
+	// --- The Modify window (V1S-561): a double-click on an entry opens it for that entry, or for the picked run it is in
+	// (side-by-side entries only). While it is open the picture loops them with the curve applied as it is drawn; the
+	// curve runs across the run and each entry keeps its own piece of it. Keep is one undo step; Cancel puts them back.
+	type Modify = { ids: string[]; before: Clip[]; curve: SpeedPoint[] | undefined; note: string };
+	let modify = $state.raw<Modify | null>(null);
+	const modifyAt = $derived(modify ? modify.ids.map((id) => clips.findIndex((clip) => clip.id === id)).filter((at) => at >= 0) : []);
+	const modifySpans = $derived(modifyAt.map((at) => clips[at].out - clips[at].in));
+	const modifyMarks = $derived.by(() => {
+		const total = modifySpans.reduce((sum, span) => sum + span, 0);
+		let run = 0;
+		return modifySpans.slice(0, -1).map((span) => (run += span) / Math.max(1e-6, total));
+	});
+	/** Where the playhead is through the run's curve, 0..1. */
+	const modifyPhase = $derived.by(() => {
+		const k = modifyAt.indexOf(index);
+		if (k < 0 || !current) return null;
+		const total = modifySpans.reduce((sum, span) => sum + span, 0);
+		const before = modifySpans.slice(0, k).reduce((sum, span) => sum + span, 0);
+		return Math.min(1, Math.max(0, (before + playhead - current.in) / Math.max(1e-6, total)));
+	});
+	const modifyTime = $derived.by(() => {
+		if (!modifyAt.length) return '';
+		const from = starts[modifyAt[0]] ?? 0;
+		const length = modifyAt.reduce((sum, at) => sum + (lengths[at] ?? 0), 0);
+		return `${frameTimecode(Math.max(0, programTime - from), editFps)} / ${frameTimecode(length, editFps)}`;
+	});
+
+	function openModify(i: number, pickedBefore: string[]) {
+		const clip = clips[i];
+		if (!clip || modify) return;
+		if (frozen || readOnly || matchPreview) { say(frozen ? 'A locked cut can’t be ramped' : 'This cut can’t be changed here'); return; }
+		let run = [i];
+		let note = '';
+		if (pickedBefore.length > 1 && pickedBefore.includes(clip.id)) {
+			const block = pickedRun(clips.map((entry) => entry.id), pickedBefore);
+			if (block) {
+				run = Array.from({ length: block.count }, (_, n) => block.from + n);
+				picking = { ...picking, picked: pickedBefore, selected: clip.id };
+			} else note = 'Only side-by-side picked entries share a ramp: this is the one you double-clicked';
+		}
+		const list = run.map((at) => clips[at]);
+		const curve = list.length === 1 ? (isFlat(clip.speed) ? undefined : normalizeSpeed(clip.speed)) : joinRamps(list.map((entry) => entry.speed), list.map((entry) => entry.out - entry.in));
+		modify = { ids: list.map((entry) => entry.id), before: snapshot(), curve, note };
+		seekProgram(starts[run[0]]);
+		paused = false;
+		lastTick = performance.now();
+		syncAudio();
+	}
+
+	/** Lay the curve across the open run, each entry its own piece. */
+	function applyRun(curve: SpeedPoint[] | undefined) {
+		const pieces = modifyAt.length === 1 ? [curve] : layRamp(curve, modifySpans);
+		modifyAt.forEach((at, k) => { clips[at] = { ...clips[at], speed: pieces[k] && !isFlat(pieces[k]) ? pieces[k] : undefined }; });
+	}
+
+	function modifyCurve(points: SpeedPoint[]) {
+		if (!modify) return;
+		const curve = isFlat(points) ? undefined : normalizeSpeed(points);
+		modify = { ...modify, curve };
+		applyRun(curve);
+	}
+
+	function keepModify() {
+		if (!modify) return;
+		const { before, curve } = modify;
+		// Kept here, an older ramp above 3× comes into 1×–3×.
+		const kept = curve ? clampSpeed(curve) : undefined;
+		applyRun(kept && !isFlat(kept) ? kept : undefined);
+		modify = null;
+		if (JSON.stringify(entriesOf(before)) === JSON.stringify(entriesOf(clips))) return;
+		remember('speed', before);
+		scheduleSave();
+	}
+
+	function cancelModify() {
+		if (!modify) return;
+		const was = new Map(modify.before.map((clip) => [clip.id, clip.speed]));
+		clips = clips.map((clip) => (was.has(clip.id) ? { ...clip, speed: was.get(clip.id) } : clip));
+		modify = null;
 	}
 
 	/** Step whole frames, pausing; crossing a clip edge continues into the neighbouring clip. */
@@ -773,9 +1010,20 @@
 	function key(event: KeyboardEvent) {
 		const target = event.target;
 		if (event.defaultPrevented || target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
+		const action = cutKey(event);
+		if (action?.type === 'toggle-play') { event.preventDefault(); togglePause(); return; }
+		// The Modify window holds the keys while it is open: Esc throws it away, Enter keeps it.
+		if (modify) {
+			if (event.key === 'Escape') { event.preventDefault(); cancelModify(); }
+			else if (event.key === 'Enter') { event.preventDefault(); keepModify(); }
+			return;
+		}
+		if (action?.type === 'drop') { if (source.kind === 'cut') { event.preventDefault(); dropPickedEntries(); } return; }
+		if (action?.type === 'loop') { event.preventDefault(); toggleLoop(); return; }
+		if (action?.type === 'split') { if (source.kind === 'cut') { event.preventDefault(); splitAtPlayhead(); } return; }
+		if (action?.type === 'undo' || action?.type === 'redo') { if (source.kind === 'cut') { event.preventDefault(); if (action.type === 'undo') undoEdit(); else redoEdit(); } return; }
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		if (event.key === 'Escape') { if (!inline) close(); }
-		else if (event.key === ' ') { event.preventDefault(); togglePause(); }
 		else if (event.key === 'ArrowRight') { event.preventDefault(); step(event.shiftKey ? 10 : 1); }
 		else if (event.key === 'ArrowLeft') { event.preventDefault(); step(event.shiftKey ? -10 : -1); }
 		else if (event.key === 'ArrowDown') { event.preventDefault(); startClip(index + 1); }
@@ -893,6 +1141,7 @@
 
 	let resized: ResizeObserver | null = null;
 	onMount(() => {
+		try { showFrames = localStorage.getItem(READOUT_KEY) === 'frames'; } catch { /* storage blocked: timecode */ }
 		let disposed = false;
 		let everyClipRead = () => {};
 		allRead = new Promise<void>((resolve) => (everyClipRead = resolve));
@@ -993,6 +1242,12 @@
 	<button type="button" class="ib" onclick={() => startClip(index + 1)} disabled={clips.length < 2} aria-label="Next clip" title="Next clip (↓)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="currentColor"><rect x="8.9" y="2" width="1.6" height="8" /><path d="M1.5 2v8L8 6z" /></svg></button>
 {/snippet}
 
+{#snippet modifyWindow()}
+	{#if modify}
+		<ModifyWindow titles={modifyAt.map((at) => `${at + 1} · ${clips[at].title}`)} curve={modify.curve} marks={modifyMarks} phase={modifyPhase} {paused} time={modifyTime} note={modify.note} ontoggle={togglePause} onchange={modifyCurve} onkeep={keepModify} oncancel={cancelModify} />
+	{/if}
+{/snippet}
+
 {#if inline}
 	<!-- A step of the Cut stage: header, picture, transport and lanes in the work area (slice 7). -->
 	<div class={['inline', lanes === 'edit' && 'edit', cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
@@ -1020,10 +1275,23 @@
 			</div>
 		</div>
 		<div class="deck">
+		{#if modify && lanes === 'edit'}{@render modifyWindow()}{/if}
 		<div class="transport" role="group" aria-label="Transport">
 			{@render transportKeys()}
+			{#if lanes === 'edit' && source.kind === 'cut'}
+				<button type="button" class="ib cut" onclick={splitAtPlayhead} disabled={!canSplit} aria-label="Split at the playhead" title={frozen ? 'A locked cut can’t be split' : canSplit ? 'Split the entry at the playhead (S)' : 'Split the entry at the playhead (S) · not within 2 frames of its edge'}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="3.6" cy="10.4" r="1.9" /><circle cx="10.4" cy="10.4" r="1.9" /><path d="M4.9 9 10.6 1.6M9.1 9 3.4 1.6" stroke-linecap="round" /></svg></button>
+			{/if}
+			{#if lanes === 'edit'}
+				<button type="button" class="tg loop" aria-pressed={looping} onclick={toggleLoop} disabled={!clips.length} title={looping ? 'Looping the picked entries, or the entry under the playhead · click to stop (L)' : 'Loop the picked entries, or the entry under the playhead (L)'}>Loop</button>
+			{/if}
+			{#if lanes === 'edit' && source.kind === 'cut'}
+				<span class="ukeys">
+					<button type="button" class="tg" onclick={undoEdit} disabled={!undoable || !canUndo(history)} title={frozen ? 'A locked cut can’t change' : 'Undo (⌘/Ctrl Z)'}>{undoable ? undoLabel(history) : 'Undo'}</button>
+					<button type="button" class="tg" onclick={redoEdit} disabled={!undoable || !canRedo(history)} title={frozen ? 'A locked cut can’t change' : 'Redo (⇧ ⌘/Ctrl Z)'}>{undoable ? redoLabel(history) : 'Redo'}</button>
+				</span>
+			{/if}
 			{#if current}<span class="code where">clip {index + 1} / {clips.length} · frame {frameNumber + 1} / {frameTotal}{rate > 1.001 ? ` · ${rate.toFixed(2)}×` : ''}</span>{/if}
-			<span class="tc code"><b>{timecode(programTime)}</b><span>/ {timecode(total)}</span></span>
+			<button type="button" class="tc code" onclick={swapReadout} title={showFrames ? 'Frames elapsed · click for timecode' : 'Timecode (minutes:seconds:frames) · click for frames elapsed'}>{#if showFrames}<b>{framesElapsed(programTime, editFps)}</b><span>/ {framesElapsed(total, editFps)}</span>{:else}<b>{frameTimecode(programTime, editFps)}</b><span>/ {frameTimecode(total, editFps)}</span>{/if}</button>
 			{#if mixUrl}
 				<button type="button" class="tg" aria-pressed={songOn} onclick={() => { songOn = !songOn; syncSong(); }} title="The built mix of this locked version plays in place of the takes' own sound">Mix {songOn ? 'on' : 'off'}</button>
 			{:else if cut?.music}
@@ -1040,7 +1308,7 @@
 		{#if lanes === 'edit'}
 			<div class="lanes">
 				{#if clips.length}
-					<Timeline clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
+					<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onmodify={openModify} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
 				{:else}
 					<div class="empty"></div>
 				{/if}
@@ -1049,13 +1317,14 @@
 			<div class="mix">
 				<div class="mrow">
 					<div class="mh"><span class="cp">Picture</span></div>
-					<div class="ml">{#if clips.length}<Timeline clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} locked rows="picture" />{/if}</div>
+					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" />{/if}</div>
 				</div>
 				{@render below?.({ time: programTime, total, seek: seekProgram, clips: laneClips })}
 			</div>
 		{/if}
 		</div>
 		{#if error}<p class="said bad" role="alert">{error}</p>{/if}
+		{#if notice}<p class="said" role="status">{notice}</p>{/if}
 		{#if skipped.length}<p class="said">Not analysed: {skipped.join(' · ')}</p>{/if}
 	</div>
 
@@ -1214,9 +1483,10 @@
 			{/if}
 		</div>
 
-		<div class="mt-4 rounded-[3px] border border-nr-line-soft bg-nr-deep p-3">
+		<div class="relative mt-4 rounded-[3px] border border-nr-line-soft bg-nr-deep p-3">
+			{#if modify}{@render modifyWindow()}{/if}
 			{#if clips.length}
-				<Timeline clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
+				<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onmodify={openModify} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
 			{:else}
 				<div class="h-[170px]"></div>
 			{/if}
@@ -1267,7 +1537,7 @@
 
 		<div class="hints mt-2" aria-label="Keys">
 			{#each keyHints as [keys, what] (keys)}<span><kbd>{keys}</kbd>{what}</span>{/each}
-			<span class="mouse">drag a clip edge to trim · drag a clip to move it · speed lane: click to add, double-click to remove</span>
+			<span class="mouse">drag a clip edge to trim · drag a clip to move it · double-click a clip to change its speed</span>
 		</div>
 		{#if error}<p class="mt-1 font-mono text-[10px] text-nr-danger-text">{error}</p>{/if}
 		{#if skipped.length}<p class="mt-1 font-mono text-[10px] text-nr-mark-dim">Not analysed: {skipped.join(' · ')}</p>{/if}
@@ -1334,13 +1604,13 @@
 	 * (--deck-room); then it narrows, centred, and the spare width shows as black bars at the left and right.
 	 * Spare height never sits above or below the picture: it goes to the deck, under the lanes.
 	 */
-	/* Header 36 + deck margins 20 + transport 38 + lanes 311 (picture, scrub, take sound, speed); a song lane adds 83. */
-	.inline.edit { --deck-room: 410px; container-type: size; }
-	.inline.edit.sung { --deck-room: 493px; }
+	/* Header 36 + deck margins 20 + transport 38 + lanes 406 (ruler, picture, take sound, score, sound effects, and its padding). The
+	   score and sound-effects lanes are always there, empty until they have sound (operator), so a song adds nothing. */
+	.inline.edit { --deck-room: 505px; container-type: size; }
 	.inline.edit .picture { flex: none; min-height: 0; margin: 2px 14px 0; padding: 0; border-radius: 6px; background: #000; }
 	.inline.edit .pin { height: auto; width: max(212px, min(100%, calc((100cqh - var(--deck-room)) * 16 / 9))); }
 	/* The deck: transport and lanes on one flat graphite surface, no top highlight or depth (operator). */
-	.inline .deck { display: flex; min-height: 0; flex-direction: column; }
+	.inline .deck { position: relative; display: flex; min-height: 0; flex-direction: column; }
 	.inline.edit .deck { flex: 1; margin: 8px 14px 12px; border-radius: 8px; background: oklch(.145 .002 70); }
 	.inline .transport { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 10px 2px; }
 	.inline.edit .transport { gap: 3px; padding: 8px 10px 4px; }
@@ -1354,10 +1624,15 @@
 	.ib:disabled { opacity: 0.4; cursor: default; }
 	.ib:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	.inline .where { padding-left: 8px; }
-	.inline .tc { display: flex; gap: 6px; margin: 0 auto; }
+	.inline .tc { display: flex; gap: 6px; margin: 0 auto; border: 0; border-radius: 3px; background: none; padding: 2px 5px; font-variant-numeric: tabular-nums; cursor: pointer; }
+	.inline .tc:hover { background: oklch(.2 .003 70); }
+	.inline .tc:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	.inline .tc b { font-weight: 400; color: var(--color-amber); }
 	.inline .zm { min-width: 30px; text-align: center; }
-	.inline .zkeys { display: inline-flex; flex: none; align-items: center; }
+	.inline .zkeys, .inline .ukeys { display: inline-flex; flex: none; align-items: center; }
+	.inline .ukeys { gap: 1px; }
+	.inline .loop { margin-left: 6px; }
+	.inline .cut { margin-left: 4px; }
 	.inline .lanes { flex: none; padding: 6px 14px 12px; }
 	.inline.edit .lanes { padding: 4px 10px 12px; }
 	.inline .empty { height: 100px; }
