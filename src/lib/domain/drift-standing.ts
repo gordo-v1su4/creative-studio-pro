@@ -1,6 +1,6 @@
-import { kindOf, sameName, squash, type PrepKind } from './prep';
-import type { DriftNotionRef, DriftSheet } from './drift';
-import { REFERENCE_FOLDERS, referenceCode } from './series-tree';
+import { sameName, squash, type PrepKind } from './prep';
+import { folderOf, notionWithKind, type DriftNotionRef, type DriftSheet } from './drift';
+import { referenceCode } from './series-tree';
 
 /**
  * Where each of a project's Prep references stands (Drift 09, GitHub #37 / V1S-513; ADR 0012), so the operator can
@@ -25,10 +25,9 @@ export interface StandingInput {
 export interface PrepStanding { entries: Array<{ key: string; kind: PrepKind; name: string; standing: Standing }>; only_here: number }
 
 export function prepStanding(input: StandingInput): PrepStanding {
-	const notion = input.notion.flatMap((ref) => { const kind = kindOf(ref.kind); return kind ? [{ ...ref, kind }] : []; });
+	const notion = notionWithKind(input.notion);
 	const sent = new Set(input.sent);
 	const sheetCodes = new Set(input.sheets.flatMap((sheet) => (sheet.code ? [`${sheet.folder_key}|${sheet.code}`] : [])));
-	const folderOf = (kind: PrepKind) => REFERENCE_FOLDERS.find((folder) => kindOf(folder.kind) === kind)!.key;
 	const missing = new Set<string>();
 	const entries = input.prep.map(({ key, kind, name, reference_page_id }) => {
 		const ref = notion.find((one) => one.page_id === reference_page_id) ?? notion.find((one) => one.kind === kind && sameName(one.name, name));

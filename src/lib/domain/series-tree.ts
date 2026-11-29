@@ -11,13 +11,13 @@ export const DELIVERABLES = '_Deliverables';
 export const REFERENCES = '_References';
 /** Reference kind (as Notion's Kind select has it) → its folder key and title under `_References`. */
 export const REFERENCE_FOLDERS = [
-	{ kind: 'Character', key: 'refs:characters', title: 'Characters' },
-	{ kind: 'Location', key: 'refs:locations', title: 'Locations' },
-	{ kind: 'Prop', key: 'refs:props', title: 'Props' }
+	{ kind: 'Character', key: 'refs:characters', title: 'Characters', code: 'CHR' },
+	{ kind: 'Location', key: 'refs:locations', title: 'Locations', code: 'LOC' },
+	{ kind: 'Prop', key: 'refs:props', title: 'Props', code: 'PRP' }
 ] as const;
 export const referenceFolderKey = (kind: string) => REFERENCE_FOLDERS.find((folder) => folder.kind.toLowerCase() === kind.trim().toLowerCase().replace(/s$/, ''))?.key ?? null;
 
-const KIND_CODE: Record<string, string> = { 'refs:characters': 'CHR', 'refs:locations': 'LOC', 'refs:props': 'PRP' };
+const KIND_CODE: Record<string, string> = Object.fromEntries(REFERENCE_FOLDERS.map((folder) => [folder.key, folder.code]));
 /** `BLR_REF_CHR_KAI_HOODIE_SANTANA`: the reference's asset code in Review Room (stable, so a new upload is its next version). */
 export function referenceCode(showCode: string | undefined, folderKey: string, name: string): string {
 	const slug = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'UNNAMED';

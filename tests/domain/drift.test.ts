@@ -256,6 +256,12 @@ describe('a rename in Notion after the code is set (Drift 06)', () => {
 		expect(item.renamed).toMatchObject({ from: "Kai's Sunglasses", sheets: [{ asset_id: 'a-shades', code: 'BLR_REF_PRP_KAI_S_SUNGLASSES' }] });
 	});
 
+	test('a sheet a rename stands for is not offered again under the old spelling Prep still holds', () => {
+		const items = driftItems({ show_code: 'BLR', notion: renamed, prep: [prep('character', 'Lucian Vale')], sheets: [valeSheet] });
+		const holding = items.filter((item) => item.found.review_room?.asset_id === 'a-vale' || item.renamed?.sheets.some((one) => one.asset_id === 'a-vale'));
+		expect(holding.map((item) => item.type)).toEqual(['renamed_in_notion']);
+	});
+
 	test('a page whose name still gives its code is in step', () => {
 		expect(driftItems({ show_code: 'BLR', notion: [{ page_id: 'r-lucian', name: 'Lucian Vale', kind: 'Character' }], prep: [], sheets: [valeSheet] })).toEqual([]);
 	});

@@ -73,8 +73,18 @@ export interface DriftReport {
 export const seriesIdOf = (project: Project) => project.series?.series_id ?? project.production.story_plan?.source?.series_id ?? null;
 
 const KIND_ORDER: Record<PrepKind, number> = { character: 0, location: 1, prop: 2 };
-const FOLDER_KIND: Record<string, PrepKind> = { 'refs:characters': 'character', 'refs:locations': 'location', 'refs:props': 'prop' };
-const folderOf = (kind: PrepKind) => REFERENCE_FOLDERS.find((folder) => kindOf(folder.kind) === kind)!.key;
+/** Each Review Room reference folder's Prep kind, from the registry `series-tree.ts` owns. */
+const FOLDER_KIND: Record<string, PrepKind> = Object.fromEntries(
+	REFERENCE_FOLDERS.flatMap((folder) => { const kind = kindOf(folder.kind); return kind ? [[folder.key, kind] as const] : []; })
+);
+/** The Review Room reference folder a Prep kind's sheets live in. */
+export function folderOf(kind: PrepKind): string {
+	const folder = REFERENCE_FOLDERS.find((entry) => kindOf(entry.kind) === kind);
+	if (!folder) throw new Error(`No reference folder for the Prep kind ${kind}`);
+	return folder.key;
+}
+/** Notion's references with a Prep kind; a reference of any other kind is not compared. */
+export const notionWithKind = (notion: DriftNotionRef[]) => notion.flatMap((ref) => { const kind = kindOf(ref.kind); return kind ? [{ ...ref, kind }] : []; });
 const words = (text: string) => text.toLowerCase().replace(/['‘’ʼ]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** One name's words start the other's (Bryson and Bryson Vane), without being the same name. */
 function nearName(a: string, b: string): boolean {
@@ -112,7 +122,7 @@ function sentName(showCode: string | undefined, folder: string, sheet: { code: s
 }
 
 export function driftItems(input: DriftInput): DriftItem[] {
-	const notion = input.notion.flatMap((ref) => { const kind = kindOf(ref.kind); return kind ? [{ ...ref, kind }] : []; });
+	const notion = notionWithKind(input.notion);
 	const notionPages = new Set(notion.map((ref) => ref.page_id));
 	const codesInUse = new Set(notion.map((ref) => referenceCode(input.show_code, folderOf(ref.kind), ref.name)));
 	const linkFor = (kind: PrepKind, name: string) => { const ref = notion.find((entry) => entry.kind === kind && nearName(entry.name, name)); return ref ? { page_id: ref.page_id, name: ref.name } : null; };
@@ -158,7 +168,8 @@ export function driftItems(input: DriftInput): DriftItem[] {
 	}
 	const items: DriftItem[] = [...renames, ...[...groups].map(([key, group]) => {
 		const codes = new Set(group.spellings.map((spelling) => referenceCode(input.show_code, folderOf(group.kind), spelling)));
-		const sheet = sheets.find((entry) => FOLDER_KIND[entry.folder_key] === group.kind && codes.has(entry.code));
+		// A sheet a rename item already stands for is not offered again under the spelling Prep still holds.
+		const sheet = sheets.find((entry) => !claimed.has(entry.asset_id) && FOLDER_KIND[entry.folder_key] === group.kind && codes.has(entry.code));
 		if (sheet) claimed.add(sheet.asset_id);
 		const name = proposed(group.spellings);
 		const link = linkFor(group.kind, name);
@@ -184,18 +195,19 @@ export function driftItems(input: DriftInput): DriftItem[] {
 	}
 	// Pictures (Drift 08): a Prep sheet under 2048 px on its long edge is its own item, so adding to Notion never waits on it.
 	// A reference whose sheet is already in Review Room (by its code) has no picture to send; an old sheet (Drift 04) is history, not its sheet.
-	const sheetCodes = new Set(input.sheets.flatMap((sheet) => (sheet.code && !sheet.old ? [sheet.code] : [])));
 	const small = new Set<string>();
 	for (const entry of input.prep) {
 		const picture = entry.picture;
 		if (!picture || Math.max(picture.width, picture.height) >= MIN_LONG_EDGE) continue;
-		if (sheetCodes.has(referenceCode(input.show_code, folderOf(entry.kind), entry.name))) continue;
-		const key = `picture:${entry.kind}:${squash(entry.name)}`;
+		if (liveCodes.has(referenceCode(input.show_code, folderOf(entry.kind), entry.name))) continue;
+		// Per project: each project's small picture is its own remake.
+		const key = `picture:${entry.kind}:${entry.project_id}:${squash(entry.name)}`;
 		if (small.has(key)) continue;
 		small.add(key);
 		const page = entry.reference_page_id && notionPages.has(entry.reference_page_id) ? entry.reference_page_id : null;
+		const name = cleanName(entry.name);
 		items.push({
-			key, kind: entry.kind, type: 'picture_too_small', name: entry.name, spellings: [entry.name],
+			key, kind: entry.kind, type: 'picture_too_small', name, spellings: [name],
 			found: { prep: [{ project_id: entry.project_id, project_title: entry.project_title }], review_room: null },
 			missing: ['review_room'], link_to: null, choices: ['remake'],
 			picture: { ...picture, project_id: entry.project_id, reference_page_id: page }
@@ -219,15 +231,15 @@ export function isMarkedOld(metadata: Record<string, unknown>): boolean {
 }
 
 /** The metadata with the old flag (and its history) added; earlier old fields are replaced, every other field kept. */
-export function markedOld(metadata: Record<string, unknown>, historyOf: { page_id: string; name: string } | null): Record<string, unknown> {
+export function markedOld(metadata: Record<string, unknown>, history: { page_id: string; name: string } | null): Record<string, unknown> {
 	return {
 		...metadata,
 		customFields: [
 			...fieldsOf(metadata).filter((field) => !OLD_IDS.has(field.id)),
 			{ id: FIELD.old, label: 'Old', kind: 'boolean', value: true },
-			...(historyOf ? [
-				{ id: FIELD.name, label: 'History of', kind: 'text', value: historyOf.name },
-				{ id: FIELD.page, label: 'History of (Notion page)', kind: 'text', value: historyOf.page_id }
+			...(history ? [
+				{ id: FIELD.name, label: 'History of', kind: 'text', value: history.name },
+				{ id: FIELD.page, label: 'History of (Notion page)', kind: 'text', value: history.page_id }
 			] : [])
 		]
 	};
