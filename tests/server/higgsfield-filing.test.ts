@@ -158,3 +158,25 @@ test('a show with no linked project files nothing', async () => {
 	expect(await fileShowTakes(deps, 'ser1')).toEqual({ ok: false, message: 'No Higgsfield project linked' });
 	expect(fake.calls).toEqual([]);
 });
+
+test('runs for one show never overlap, and a take that lands during a run is filed by the run queued after it', async () => {
+	const { deps, fake, projects } = await setup();
+	let active = 0, most = 0;
+	const inner = deps.projects.attachJob;
+	deps.projects.attachJob = async (...args) => { active++; most = Math.max(most, active); await new Promise((r) => setTimeout(r, 2)); try { return await inner(...args); } finally { active--; } };
+	const first = fileShowTakes(deps, 'ser1');
+	projects.tr130.production.assets.push(hf('j-late', 't2') as never);
+	const second = fileShowTakes(deps, 'ser1');
+	const third = fileShowTakes(deps, 'ser1');
+	expect(third).toBe(second);
+	await Promise.all([first, second]);
+	expect(most).toBe(1);
+	expect(fake.where()['j-late']).toBe('TR130/Shots/RUN');
+});
+
+test('reference sheets made in Prep are filed in the episode\'s References', async () => {
+	const { deps, fake } = await setup();
+	const withPrep = { ...deps, readPrepJobs: async (id: string) => (id === 'tr130' ? ['j-sheet'] : []) };
+	await fileShowTakes(withPrep, 'ser1');
+	expect(fake.where()['j-sheet']).toBe('TR130/References');
+});

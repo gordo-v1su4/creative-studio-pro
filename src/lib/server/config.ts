@@ -26,7 +26,10 @@ import type { GridDeps } from '$lib/server/grid';
 import { reviewRoomReferenceFiles, type ReferenceFileDeps } from '$lib/server/reference-files';
 import { dirname, join as joinPath } from 'node:path';
 import { createSplitter } from '$lib/server/splitter';
-import { uvScaleCheck, uvStamper, type PrepDeps } from '$lib/server/prep';
+import { readPrep, uvScaleCheck, uvStamper, type PrepDeps } from '$lib/server/prep';
+import { createHiggsfieldProjects } from '$lib/server/higgsfield-projects';
+import type { FilingDeps } from '$lib/server/higgsfield-filing';
+import { fileAfterLanding } from '$lib/server/higgsfield-autofile';
 import { createNotionApi } from '$lib/server/notion';
 import { ReferenceVariantCache } from '$lib/server/reference-variants';
 import { normalizeReferenceSheet } from '$lib/server/reference-sheet';
@@ -77,7 +80,31 @@ export function getRaycastBridge(): RaycastBridge | null {
 export const getM3Bridge = getRaycastBridge;
 
 export function getGateway(): ProjectCommandGateway {
-	return new ProjectCommandGateway(getProjectStore(), getRaycastBridge());
+	const gateway = new ProjectCommandGateway(getProjectStore(), getRaycastBridge());
+	// ADR 0013 (#70): a landed take files its show in the background; never awaited, never fails the landing.
+	gateway.onTakeLanded = (project) => fileTakesInBackground(project);
+	return gateway;
+}
+
+/** Everything the Higgsfield filing step reads and calls, or null when the CLI isn't installed. */
+export function getFilingDeps(): FilingDeps | null {
+	const run = getHiggsfieldRunner();
+	if (!run) return null;
+	const root = getProjectRoot();
+	return {
+		projects: createHiggsfieldProjects(run), store: getSeriesStore(),
+		readProject: (id) => getProjectStore().readProject(id),
+		listProjectIds: async () => (await getProjectStore().listProjects()).map((summary) => summary.project_id),
+		readPrepJobs: async (id) => Object.values((await readPrep(root, id)).entries).flatMap((entry) => (entry.result?.job_id ? [entry.result.job_id] : []))
+	};
+}
+
+/** Start filing the project's show after a take landed (ADR 0013, #70). Returns at once; a failure is only logged. */
+export function fileTakesInBackground(project: Project): void {
+	try {
+		const deps = getFilingDeps();
+		if (deps) void fileAfterLanding(deps, project);
+	} catch (cause) { console.warn(`Higgsfield filing not started: ${cause instanceof Error ? cause.message : String(cause)}`); }
 }
 
 // --- Agent model provider (V1S-117) ---

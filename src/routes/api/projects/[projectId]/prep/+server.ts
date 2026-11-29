@@ -8,7 +8,7 @@ import { addReference, removeReference } from '$lib/server/drift';
 import { characterSheetInputsSchema } from '$lib/domain/character-sheet';
 import { IMAGE_MODEL_IDS } from '$lib/domain/image-models';
 import { episodeSpend } from '$lib/domain/stills';
-import { getPrepDeps } from '$lib/server/config';
+import { getPrepDeps, fileTakesInBackground } from '$lib/server/config';
 import { AgentRuleBreakError } from '$lib/server/model-provider';
 import { acceptIntake, addFound, addIntake, findProps, intakeView, placeIntake, removeIntake, sortIntake } from '$lib/server/prep-intake';
 import {
@@ -112,7 +112,12 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			case 'quote': { const quoted = await quotePrep(deps, project, b.key); return quoted.ok ? done({ ok: true }, { approval: quoted.approval }) : done(quoted); }
 			case 'send': { const sent = await sendPrep(deps, project, b.key, { approval_key: b.approval_key, confirmed_credits: b.confirmed_credits }); return sent.ok ? done({ ok: true }, { job_id: sent.job_id }) : done(sent); }
 			case 'scale_check': return done(await rerunScaleCheck(deps, project, b.key, b.source_url));
-			case 'settle': { const settled = await settlePrep(deps, project, b.key); return settled.ok ? done({ ok: true }, { pending: settled.pending }) : done(settled); }
+			case 'settle': {
+				const settled = await settlePrep(deps, project, b.key);
+				// ADR 0013 (#70): a landed sheet files the show's References in the background; never awaited.
+				if (settled.ok && !settled.pending) fileTakesInBackground(project);
+				return settled.ok ? done({ ok: true }, { pending: settled.pending }) : done(settled);
+			}
 		}
 	} catch (cause) {
 		if (cause instanceof AgentRuleBreakError) return fail(422, cause.message);

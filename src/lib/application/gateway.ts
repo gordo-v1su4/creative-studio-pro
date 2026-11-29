@@ -125,10 +125,22 @@ function structuredString(value: unknown): string | null {
 }
 
 export class ProjectCommandGateway {
+	/**
+	 * Called after a take lands (a settled generation, an added take or beat), with the saved project. The server
+	 * sets it to start Higgsfield filing in the background (ADR 0013, #70). It is never awaited, and nothing it does
+	 * or throws can change the command's outcome.
+	 */
+	onTakeLanded: ((project: Project) => void) | null = null;
+
 	constructor(
 		private readonly store: ProjectStore,
 		private readonly bridge: RaycastBridge | null = null
 	) {}
+
+	private landed(outcome: CommandOutcome<Project>): CommandOutcome<Project> {
+		if (outcome.ok && this.onTakeLanded) { try { this.onTakeLanded(outcome.data); } catch { /* filing never touches the landing */ } }
+		return outcome;
+	}
 
 	async handle(raw: unknown): Promise<CommandOutcome<Project | CanvasLayout | ProjectSummary[]>> {
 		const command = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).command : null;
@@ -377,27 +389,28 @@ export class ProjectCommandGateway {
 		requestId: string,
 		outcome: { status: Generation['status']; take?: Omit<ProductionAsset, 'card_id'>; error?: string }
 	): Promise<CommandOutcome<Project>> {
-		return this.updateBoard(
+		const settled = await this.updateBoard(
 			{ project_id: projectId, expected_version: expectedVersion },
 			(production) => applySettleGeneration(production, requestId, outcome, new Date().toISOString()),
 			'project.generation_settled.v1'
 		);
+		return outcome.take ? this.landed(settled) : settled;
 	}
 
 	async addTake(raw: unknown): Promise<CommandOutcome<Project>> {
 		const parsed = addTakeCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
-		return this.updateBoard(parsed.data, (production) => applyAddTake(production, parsed.data.card_id, parsed.data.take), 'project.take_added.v1');
+		return this.landed(await this.updateBoard(parsed.data, (production) => applyAddTake(production, parsed.data.card_id, parsed.data.take), 'project.take_added.v1'));
 	}
 
 	async addBeat(raw: unknown): Promise<CommandOutcome<Project>> {
 		const parsed = addBeatCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
 		const { card_id, title, take, group_id, benched } = parsed.data;
-		return this.updateBoard(parsed.data, (production) => {
+		return this.landed(await this.updateBoard(parsed.data, (production) => {
 			const added = applyAddBeat(production, card_id, title, take, benched ?? true);
 			return added.ok && group_id && group_id !== MAIN_GROUP ? applyMoveBeats(added.production, [card_id], group_id) : added;
-		}, 'project.beat_added.v1');
+		}, 'project.beat_added.v1'));
 	}
 
 	async setTakeTags(raw: unknown): Promise<CommandOutcome<Project>> {

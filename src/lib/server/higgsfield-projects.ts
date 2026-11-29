@@ -81,7 +81,7 @@ export function matchProject(projects: HiggsfieldProject[], showTitle: string): 
 }
 
 /** How many of the show's Higgsfield takes are not filed: a job id not in the filed map. */
-export async function notFiledCount(record: SeriesRecord, deps: Pick<HiggsfieldLinkDeps, 'readProject' | 'listProjectIds'>): Promise<number> {
+export async function notFiledCount(record: SeriesRecord, deps: Pick<HiggsfieldLinkDeps, 'readProject' | 'listProjectIds' | 'readPrepJobs'>): Promise<number> {
 	const filed = record.higgsfield?.filed ?? {};
 	return (await showTakes(record, deps)).takes.filter((take) => !filed[take.job_id]).length;
 }
@@ -91,6 +91,7 @@ export interface HiggsfieldLinkDeps {
 	store: SeriesStore;
 	readProject: (id: string) => Promise<Project | null>;
 	listProjectIds: () => Promise<string[]>;
+	readPrepJobs?: (projectId: string) => Promise<string[]>;
 }
 
 export interface HiggsfieldLookup {

@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { getGateway, getHiggsfieldRunner, getNotionToken, getPrepDeps, getProjectStore, getReferenceFileDeps, getReviewRoomConfig, getSeriesStore } from '$lib/server/config';
+import { getFilingDeps, getGateway, getNotionToken, getPrepDeps, getProjectStore, getReferenceFileDeps, getReviewRoomConfig, getSeriesStore } from '$lib/server/config';
 import { checkSeriesDrift } from '$lib/server/drift';
 import { probeMedia } from '$lib/server/media-probe';
 import { createNotionApi, pageTitle } from '$lib/server/notion';
@@ -10,7 +10,7 @@ import { syncSeriesToNotion, trashQueuedPages } from '$lib/server/notion-sync';
 import { createReviewRoomClient, ReviewRoomError, syncSeriesTree } from '$lib/server/review-room';
 import { seriesTree } from '$lib/domain/series-tree';
 import { fileShowTakes, previewFiling } from '$lib/server/higgsfield-filing';
-import { CLI_MISSING, createHiggsfieldProjects, higgsfieldCliProblem, linkHiggsfieldProject, lookUpHiggsfieldProject } from '$lib/server/higgsfield-projects';
+import { CLI_MISSING, higgsfieldCliProblem, linkHiggsfieldProject, lookUpHiggsfieldProject } from '$lib/server/higgsfield-projects';
 import { notionFailure } from '../notion-errors';
 
 /**
@@ -90,19 +90,18 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			return json({ ok: false, error: { code: 'REVIEW_ROOM', message: cause instanceof Error ? cause.message : 'Review Room sync failed' } }, { status: status >= 400 && status < 600 ? status : 502 });
 		}
 	}
-	const projectsOnDisk = { readProject: (projectId: string) => getProjectStore().readProject(projectId), listProjectIds: async () => (await getProjectStore().listProjects()).map((summary) => summary.project_id) };
 	if (body.data.action === 'higgsfield_file_preview') {
 		if (!record.higgsfield) return fail(400, 'Link the show to its Higgsfield project first');
-		return json({ ok: true, data: record, preview: await previewFiling(record, projectsOnDisk) });
+		const reads = { readProject: (projectId: string) => getProjectStore().readProject(projectId), listProjectIds: async () => (await getProjectStore().listProjects()).map((summary) => summary.project_id) };
+		return json({ ok: true, data: record, preview: await previewFiling(record, getFilingDeps() ?? reads) });
 	}
 	if (body.data.action === 'higgsfield_projects' || body.data.action === 'higgsfield_link' || body.data.action === 'higgsfield_file') {
-		const run = getHiggsfieldRunner();
-		if (!run) return json({ ok: false, error: { code: 'NOT_CONFIGURED', message: CLI_MISSING } }, { status: 503 });
-		const deps = { projects: createHiggsfieldProjects(run), store, ...projectsOnDisk };
+		const deps = getFilingDeps();
+		if (!deps) return json({ ok: false, error: { code: 'NOT_CONFIGURED', message: CLI_MISSING } }, { status: 503 });
 		try {
 			if (body.data.action === 'higgsfield_file') {
 				if (!record.higgsfield) return fail(400, 'Link the show to its Higgsfield project first');
-				const now = await previewFiling(record, projectsOnDisk);
+				const now = await previewFiling(record, deps);
 				if (now.not_filed !== body.data.expected_not_filed) return json({ ok: false, error: { code: 'VERSION_CONFLICT', message: `The count changed (now ${now.not_filed} not filed); look again before filing` } }, { status: 409 });
 				const outcome = await fileShowTakes(deps, id);
 				return outcome.ok ? json({ ok: true, data: outcome.record, filed: outcome.filed, folders_made: outcome.folders_made, failed: outcome.failed, not_filed: outcome.not_filed }) : fail(400, outcome.message);
