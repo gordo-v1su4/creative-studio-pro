@@ -109,6 +109,10 @@ script archives it, copies it over Tailscale SSH (`gordo@app-vm`; override with
 running image as `rollback-<its commit>`, switches `:production`, and waits for
 healthy and an anonymous 401. It never touches `data/`.
 
+Tailscale SSH often asks for an additional check first (about every 12 hours). The script then stops with "cannot
+reach … nothing was released": run `ssh gordo@app-vm true`, open the link it prints, approve, and run it again. Read
+the script's own exit code, not a piped one: `… | tail` hides a failed release.
+
 Afterwards: check the change in a signed-in browser on the custom domain, then
 record both release identities in `proxmox-home/docs/creative-studio-pro-hosting.md`
 (pull that repo first). A gateway-only push is recorded there too, as such.

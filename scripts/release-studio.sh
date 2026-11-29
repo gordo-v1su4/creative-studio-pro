@@ -25,7 +25,22 @@ git archive --format=tar -o "$tar" "$sha"
 sum="$(shasum -a 256 "$tar" | cut -d' ' -f1)"
 echo "archive  $sha  sha256 $sum"
 
-ssh -o BatchMode=yes "$host" "test ! -e $dir/releases/$sha" || { echo "$dir/releases/$sha already exists on $host; this commit was released before" >&2; exit 1; }
+# Reach the VM first: a failed connection must never read as "already released".
+ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" true || {
+	echo "cannot reach $host over SSH; nothing was released." >&2
+	echo "If Tailscale asked for an additional check, run: ssh $host true   then open the link it prints, approve, and run this again." >&2
+	exit 1
+}
+# 0 = the folder exists (released before), 1 = it doesn't, anything else = the check itself failed.
+set +e
+ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" "test -e $dir/releases/$sha"
+exists=$?
+set -e
+case "$exists" in
+	0) echo "$dir/releases/$sha already exists on $host; this commit was released before" >&2; exit 1 ;;
+	1) ;;
+	*) echo "could not check $dir/releases/$sha on $host (ssh exit $exists); nothing was released." >&2; exit 1 ;;
+esac
 scp -q -o BatchMode=yes "$tar" "$host:$dir/releases/$sha.tar"
 
 ssh -o BatchMode=yes -o ServerAliveInterval=30 "$host" bash -s -- "$sha" "$sum" "$dir" <<'REMOTE'
