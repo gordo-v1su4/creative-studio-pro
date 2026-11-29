@@ -281,3 +281,7 @@ The operator's "ugly opening pop-up" was the dotted canvas with a dashed "Start 
 - **Cut's list of cuts** takes the scene list's look: grey headings (no teal), the open cut and the version on screen marked by their text (the version's number in the accent), and only the entry on screen filled, so it has one filled row like every menu.
 - **The canvas rail** (layers, groups, assemblies, cuts, bin, its side handle) drops its bluish greys, outlined boxes, teal gradient and the handle's glow: grey type, 24px rows with round corners, the group on show the one filled row, a tonal "+ new".
 - Raised, not done here: Cut's PIC / AUD / SPD track labels turned to read vertically to save room (operator). That is the timeline, Look fix 7's.
+
+## 2026-11-28: look fixes
+
+- **Hover magnify on the folded list: a single code (operator, 2026-11-28, Look fix 5, #66 / V1S-543).** Folded to codes, the code under the pointer grows (1.4×) and eases back when the pointer leaves, like Notion's side bar or the macOS dock. The dock version, where the two neighbours also grow a little, was tried and not chosen. Only the code is scaled, so no row and no grid column moves. It is always on, with no switch; pointers that can't hover don't get it, and reduced motion keeps it still.

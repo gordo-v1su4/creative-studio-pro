@@ -317,6 +317,14 @@
 	.tree.folded .shot .num { font-size: 10px; }
 	.tree.folded .none { padding: 4px 0; text-align: center; }
 
+	/* Look fix 5 (GitHub #66 / V1S-543, operator 2026-11-28: "single code"): folded, the code under the pointer grows,
+	   alone, like a dock without the neighbours. A transform on the code only, so no row and no grid column moves; it
+	   eases back when the pointer leaves. Pointers that hover only; still under reduced motion. */
+	@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+		.tree.folded :is(.group .code, .level .num, .shot .num) { transform-origin: center; transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+		.tree.folded :is(.group:hover .code, .level:hover .num, .shot:hover .num) { transform: scale(1.4); }
+	}
+
 	/* The page's grid column follows the fold: 58px of codes. It already animates its columns; the fold runs at ~200ms. */
 	:global(.work-area:has(.wa-outline .tree.folded)) { --outline-width: 58px !important; }
 	:global(.work-area:has(.wa-outline .tree[data-folding])) { transition-duration: 200ms !important; }
