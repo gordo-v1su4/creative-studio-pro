@@ -5,10 +5,13 @@ bun scripts/check-env.ts || {
 	exit 1
 }
 
-# Type check when the commit touches code (doc-only commits stay fast).
-if git diff --cached --name-only --diff-filter=ACMR | grep -Eq '\.(ts|svelte|js)$'; then
-	bun run check >/tmp/csp-precommit-check.txt 2>&1 || {
-		tail -20 /tmp/csp-precommit-check.txt >&2
+# Type check when the commit touches code (doc-only commits stay fast). Deletions count: removing a file can break
+# whatever imported it.
+if git diff --cached --name-only --diff-filter=ADMR | grep -Eq '\.(ts|svelte|js)$'; then
+	log=$(mktemp "${TMPDIR:-/tmp}/csp-precommit-check.XXXXXX") || exit 1
+	trap 'rm -f "$log"' EXIT
+	bun run check >"$log" 2>&1 || {
+		tail -60 "$log" >&2
 		echo "pre-commit: bun run check found type errors; fix them, then commit again." >&2
 		exit 1
 	}
