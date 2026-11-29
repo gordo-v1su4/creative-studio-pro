@@ -32,7 +32,8 @@
 	import { loadPeaks } from '$lib/media/waveform';
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import Pick from '$lib/ui/controls/Pick.svelte';
-	import { timecode } from '$lib/domain/viewer-keys';
+	import { framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
+	import { cutFps, wholeFrame } from '$lib/domain/cut-edits';
 	import { shotCardFacts } from '$lib/domain/shot-card';
 	import { pickFor } from '$lib/domain/takes';
 
@@ -127,6 +128,15 @@
 	const rate = $derived(current ? rateAt(current.speed, fraction) : 1);
 	/** Frames per second of the playing take (from its decoded frames), for frame stepping. */
 	const fps = $derived(current?.fps || 24);
+	/** The cut's frame rate (24 unless the takes say otherwise): the ruler counts it and trims land on it. */
+	const editFps = $derived(cutFps(clips.map((clip) => clip.fps)));
+	/** The transport shows frames elapsed instead of timecode (clicking it swaps), remembered on this machine. */
+	const READOUT_KEY = 'csp.cut.readout';
+	let showFrames = $state(false);
+	function swapReadout() {
+		showFrames = !showFrames;
+		try { localStorage.setItem(READOUT_KEY, showFrames ? 'frames' : 'timecode'); } catch { /* storage blocked: it holds for this visit */ }
+	}
 	const frameNumber = $derived(current ? Math.floor(playhead * fps + 1e-6) : 0);
 	const frameTotal = $derived(current ? Math.round(current.duration * fps) : 0);
 
@@ -503,10 +513,12 @@
 	function trim(i: number, edge: 'in' | 'out', seconds: number) {
 		if (frozen) return;
 		const clip = clips[i];
+		// Edges land on whole frames of the cut (the timeline has already snapped them); the take's own end is the one exception.
+		const frame = 1 / editFps;
 		const value = edge === 'in'
-			? Math.min(Math.max(0, seconds), clip.out - MIN_SPAN)
-			: Math.max(Math.min(clip.duration, seconds), clip.in + MIN_SPAN);
-		clips[i] = { ...clip, [edge]: Math.round(value * 100) / 100 };
+			? Math.min(wholeFrame(Math.max(0, seconds), editFps), Math.floor((clip.out - MIN_SPAN) * editFps + 1e-6) * frame)
+			: Math.min(clip.duration, Math.max(wholeFrame(seconds, editFps), Math.ceil((clip.in + MIN_SPAN) * editFps - 1e-6) * frame));
+		clips[i] = { ...clip, [edge]: Math.round(value * 1e6) / 1e6 };
 		// Show the frame at the edge being trimmed.
 		scrubbing = true;
 		index = i;
@@ -893,6 +905,7 @@
 
 	let resized: ResizeObserver | null = null;
 	onMount(() => {
+		try { showFrames = localStorage.getItem(READOUT_KEY) === 'frames'; } catch { /* storage blocked: timecode */ }
 		let disposed = false;
 		let everyClipRead = () => {};
 		allRead = new Promise<void>((resolve) => (everyClipRead = resolve));
@@ -1023,7 +1036,7 @@
 		<div class="transport" role="group" aria-label="Transport">
 			{@render transportKeys()}
 			{#if current}<span class="code where">clip {index + 1} / {clips.length} · frame {frameNumber + 1} / {frameTotal}{rate > 1.001 ? ` · ${rate.toFixed(2)}×` : ''}</span>{/if}
-			<span class="tc code"><b>{timecode(programTime)}</b><span>/ {timecode(total)}</span></span>
+			<button type="button" class="tc code" onclick={swapReadout} title={showFrames ? 'Frames elapsed · click for timecode' : 'Timecode (minutes:seconds:frames) · click for frames elapsed'}>{#if showFrames}<b>{framesElapsed(programTime, editFps)}</b><span>/ {framesElapsed(total, editFps)}</span>{:else}<b>{frameTimecode(programTime, editFps)}</b><span>/ {frameTimecode(total, editFps)}</span>{/if}</button>
 			{#if mixUrl}
 				<button type="button" class="tg" aria-pressed={songOn} onclick={() => { songOn = !songOn; syncSong(); }} title="The built mix of this locked version plays in place of the takes' own sound">Mix {songOn ? 'on' : 'off'}</button>
 			{:else if cut?.music}
@@ -1040,7 +1053,7 @@
 		{#if lanes === 'edit'}
 			<div class="lanes">
 				{#if clips.length}
-					<Timeline clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
+					<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
 				{:else}
 					<div class="empty"></div>
 				{/if}
@@ -1049,7 +1062,7 @@
 			<div class="mix">
 				<div class="mrow">
 					<div class="mh"><span class="cp">Picture</span></div>
-					<div class="ml">{#if clips.length}<Timeline clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} locked rows="picture" />{/if}</div>
+					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} locked rows="picture" />{/if}</div>
 				</div>
 				{@render below?.({ time: programTime, total, seek: seekProgram, clips: laneClips })}
 			</div>
@@ -1216,7 +1229,7 @@
 
 		<div class="mt-4 rounded-[3px] border border-nr-line-soft bg-nr-deep p-3">
 			{#if clips.length}
-				<Timeline clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
+				<Timeline fps={editFps} clips={timelineClips} {index} {programTime} phase={fraction} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onspeed={speed} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
 			{:else}
 				<div class="h-[170px]"></div>
 			{/if}
@@ -1354,7 +1367,9 @@
 	.ib:disabled { opacity: 0.4; cursor: default; }
 	.ib:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	.inline .where { padding-left: 8px; }
-	.inline .tc { display: flex; gap: 6px; margin: 0 auto; }
+	.inline .tc { display: flex; gap: 6px; margin: 0 auto; border: 0; border-radius: 3px; background: none; padding: 2px 5px; font-variant-numeric: tabular-nums; cursor: pointer; }
+	.inline .tc:hover { background: oklch(.2 .003 70); }
+	.inline .tc:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	.inline .tc b { font-weight: 400; color: var(--color-amber); }
 	.inline .zm { min-width: 30px; text-align: center; }
 	.inline .zkeys { display: inline-flex; flex: none; align-items: center; }

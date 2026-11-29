@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { step, timecode, viewerAction } from '../../src/lib/domain/viewer-keys';
+import { framesElapsed, frameTimecode, step, timecode, viewerAction } from '../../src/lib/domain/viewer-keys';
 
 const key = (k: string, over: Record<string, unknown> = {}) => ({ key: k, metaKey: false, ctrlKey: false, altKey: false, ...over });
 
@@ -49,4 +49,18 @@ test('timecode reads minutes, seconds and hundredths', () => {
 	expect(timecode(2.1)).toBe('00:02.10');
 	expect(timecode(65.432)).toBe('01:05.43');
 	expect(timecode(Number.NaN)).toBe('00:00.00');
+});
+
+test('frame timecode reads minutes, seconds and frames', () => {
+	expect(frameTimecode(0, 24)).toBe('00:00:00');
+	expect(frameTimecode(296 / 24, 24)).toBe('00:12:08');
+	expect(frameTimecode(65 + 23.5 / 24, 24)).toBe('01:05:23');
+	expect(frameTimecode(Number.NaN, 24)).toBe('00:00:00');
+});
+
+test('frames elapsed counts whole frames played', () => {
+	expect(framesElapsed(0, 24)).toBe(0);
+	expect(framesElapsed(296 / 24, 24)).toBe(296);
+	expect(framesElapsed(1.999, 24)).toBe(47);
+	expect(framesElapsed(-1, 24)).toBe(0);
 });

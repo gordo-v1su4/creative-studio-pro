@@ -18,6 +18,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { isFlat, programElapsed } from '$lib/media/speed-curve';
+	import { edgeTargets, placeEdge, rulerTicks } from '$lib/domain/cut-edits';
 	import Filmstrip from './Filmstrip.svelte';
 	import SpeedLane from './SpeedLane.svelte';
 	import Waveform from './Waveform.svelte';
@@ -25,8 +26,10 @@
 	/**
 	 * One-track review timeline. Clips butt end to end in sequence order, each block as
 	 * long as its kept span plays (speed ramps included). Hover a block's edge to trim it
-	 * (the trimmed-off media shows as a ghost while you drag), drag a block's body to move
-	 * it, click to jump there. The selected clip's speed ramp sits in the lane below it.
+	 * (the trimmed-off media shows as a ghost while you drag; edges land on whole frames and
+	 * snap to the playhead and the other blocks' edges, Alt for no snapping), drag a block's
+	 * body to move it, click to jump there. The frame ruler on top scrubs, and so does
+	 * Alt-drag anywhere over the lanes. The selected clip's speed ramp sits in the lane below it.
 	 * Zoom (buttons, or ⌘/Ctrl + wheel or a pinch around the pointer) widens the track
 	 * inside a scrolling view; while it plays, the view keeps the playhead on screen.
 	 */
@@ -51,7 +54,8 @@
 		zoom = $bindable(1),
 		zoomMax = $bindable(1),
 		showZoom = true,
-		rows = 'all'
+		rows = 'all',
+		fps = 24
 	}: {
 		clips: TimelineClip[];
 		index: number;
@@ -85,6 +89,8 @@
 		showZoom?: boolean;
 		/** 'all': picture, scrub, take audio, music and speed lanes. 'picture': picture and scrub only, always fitted. */
 		rows?: 'all' | 'picture';
+		/** The cut's frame rate: the ruler counts these frames and trims land on them. */
+		fps?: number;
 	} = $props();
 
 	/** Where a take time sits inside a clip's block, in pixels from its left edge (speed ramp included). */
@@ -94,6 +100,8 @@
 	}
 
 	const EDGE = 7;
+	/** How close, in pixels, a dragged edge comes to a target before it snaps there. */
+	const SNAP_PX = 6;
 	/** Sound lanes drawn like SVS Studio (V1S-554): two greys, the peaks darker and the body lighter; what has played in the timecode's amber. */
 	const WAVE = { peak: 'oklch(.31 .004 70)', body: 'oklch(.52 .0045 70)' };
 	const WAVE_PLAYED = { peak: '#f5b84a66', body: '#f5b84a' };
@@ -108,10 +116,12 @@
 	let scrollX = $state(0);
 	let zoomTouched = false;
 	type Gesture =
-		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[] }
+		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[]; origin: number; snaps: number[] }
 		| { kind: 'move'; clip: number; startX: number; dx: number; moved: boolean; scale: number; starts: number[] }
 		| { kind: 'seek' };
 	let gesture = $state<Gesture | null>(null);
+	/** Alt is held: the lanes scrub instead of picking up a block. */
+	let alt = $state(false);
 	/** The clip whose speed ramp is open — set by clicking or trimming a clip, not by playback. */
 	let focusId = $state<string | null>(null);
 	const focus = $derived(Math.max(0, clips.findIndex((clip) => clip.id === (focusId ?? clips[0]?.id))));
@@ -187,6 +197,7 @@
 
 	function seekDown(event: PointerEvent) {
 		if (event.button !== 0) return;
+		event.stopPropagation();
 		gesture = { kind: 'seek' };
 		onseekstart?.();
 		onseek(programAt(event.clientX));
@@ -195,13 +206,17 @@
 	function blockDown(event: PointerEvent, clip: number) {
 		if (event.button !== 0) return;
 		event.stopPropagation();
+		if (event.altKey) { seekDown(event); return; }
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		const offset = event.clientX - rect.left;
 		focusId = clips[clip].id;
 		if (locked) { seekDown(event); return; }
 		if (offset < EDGE || rect.right - event.clientX < EDGE) {
 			const edge = offset < EDGE ? 'in' : 'out';
-			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts] };
+			// Where the edge sits in program time when the drag starts; the pointer moves it one take second per program second.
+			const origin = liveStarts[clip] + (edge === 'out' ? lengths[clip] : 0);
+			const snaps = edgeTargets(liveStarts, lengths, clip, programTime).map((at) => clips[clip][edge] + (at - origin));
+			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts], origin, snaps };
 		} else {
 			gesture = { kind: 'move', clip, startX: event.clientX, dx: 0, moved: false, scale, starts: [...liveStarts] };
 		}
@@ -210,7 +225,11 @@
 	function windowMove(event: PointerEvent) {
 		if (!gesture) return;
 		if (gesture.kind === 'seek') onseek(programAt(event.clientX));
-		else if (gesture.kind === 'trim') ontrim(gesture.clip, gesture.edge, gesture.start + (event.clientX - gesture.startX) / gesture.scale);
+		else if (gesture.kind === 'trim') {
+			const g = gesture;
+			const raw = g.start + (event.clientX - g.startX) / g.scale;
+			ontrim(g.clip, g.edge, placeEdge(raw, { fps, snaps: g.snaps, tolerance: SNAP_PX / g.scale, free: event.altKey }));
+		}
 		else {
 			gesture.dx = event.clientX - gesture.startX;
 			gesture.moved ||= Math.abs(gesture.dx) > 4;
@@ -230,6 +249,18 @@
 		}
 	}
 
+	/** Alt-drag anywhere over the lanes (the sound lanes and the gaps included) scrubs. */
+	function lanesDown(event: PointerEvent) {
+		if (event.altKey) seekDown(event);
+	}
+
+	function altKey(event: KeyboardEvent) {
+		alt = event.altKey;
+	}
+
+	/** The ruler's ticks for what is on screen (a long cut zoomed in would otherwise draw thousands). */
+	const ruler = $derived(rulerTicks({ from: Math.max(0, scrollX / scale - 1), to: Math.min(total, (scrollX + width) / scale + 1), pxPerSecond: scale, fps }));
+
 	onMount(() => {
 		const resize = new ResizeObserver(([entry]) => (width = Math.max(200, entry.contentRect.width)));
 		resize.observe(scroller!);
@@ -237,10 +268,10 @@
 	});
 </script>
 
-<svelte:window onpointermove={windowMove} onpointerup={windowUp} onpointercancel={windowUp} />
+<svelte:window onpointermove={windowMove} onpointerup={windowUp} onpointercancel={windowUp} onkeydown={altKey} onkeyup={altKey} onblur={() => (alt = false)} />
 
-<!-- The viewer's lanes (DESIGN.md: Viewer lanes): picture, an 8px scrub bar, the takes' own sound and the song, with
-     one rectangular playhead across them; the selected clip's speed ramp sits under it. -->
+<!-- The viewer's lanes (DESIGN.md: Viewer lanes): an 18px frame ruler to scrub on, picture, the takes' own sound and the
+     song, with one 2px playhead across them and its amber tab in the ruler; the selected clip's speed ramp sits under it. -->
 <div class="timeline select-none">
 	{#if showZoom && rows === 'all'}
 		<div class="zoom" role="group" aria-label="Timeline zoom">
@@ -252,7 +283,7 @@
 	<div class="frame">
 		{#if rows === 'all'}
 			<div class="lbs cp" aria-hidden="true">
-				<span class="l-pic">Pic</span><span class="l-trk"></span>
+				<span class="l-rul"></span><span class="l-pic">Pic</span>
 				{#if heard}<span class="l-wav">Aud</span>{/if}
 				{#if song}<span class="l-wav">Mus</span>{/if}
 				{#if clips[focus]}<span class="l-spd">Spd</span>{/if}
@@ -261,7 +292,18 @@
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div bind:this={scroller} class="scroller" onwheel={wheel} onscroll={() => (scrollX = scroller?.scrollLeft ?? 0)}>
 		<div class="content" style:width={`${Math.max(width, total * scale)}px`}>
-		<div bind:this={host} class="lanes">
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div bind:this={host} class={['lanes', alt && 'alt']} onpointerdown={lanesDown}>
+			<!-- Frame ruler: press or drag anywhere to scrub. It counts frames, labels sparser as the view zooms out. -->
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="rul" onpointerdown={seekDown} title="Scrub (or Alt-drag over the lanes)">
+				{#each ruler.ticks as tick (tick.frame)}
+					{@const x = (tick.frame / fps) * scale}
+					<i class={['tick', tick.label && 'major']} style:left={`${x}px`}></i>
+					{#if tick.label}<span class="fr" style:left={`${x + 3}px`}>{tick.frame}</span>{/if}
+				{/each}
+				<b class="tab" style:left={`${programTime * scale}px`}></b>
+			</div>
 			<!-- Picture: one block per clip, as long as it plays -->
 			<div class="pic">
 				{#each clips as clip, i (clip.id)}
@@ -301,10 +343,6 @@
 				{/each}
 				{#if dropIndex !== null}<div class="drop" style:left={`${dropX}px`}></div>{/if}
 			</div>
-
-			<!-- Scrub bar: press or drag to move the playhead -->
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div class="trk" onpointerdown={seekDown}><i style:width={`${programTime * scale}px`}></i></div>
 
 			{#if rows === 'all' && heard}
 				<!-- Each take's own sound, under its clip, through its ramp -->
@@ -358,7 +396,7 @@
 	.lbs span { display: flex; align-items: center; justify-content: center; overflow: hidden; letter-spacing: 0.06em; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
 	/* Lane heights (operator, Look fix 7): picture 120, each sound lane 80, speed 80 at the bottom. */
 	.l-pic { height: 120px; }
-	.l-trk { height: 3px; }
+	.l-rul { height: 18px; }
 	.l-wav { height: 80px; }
 	.l-spd { height: 80px; }
 	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
@@ -390,18 +428,22 @@
 	.edge-out::after { right: 0; }
 	.edge:hover::after { opacity: 1; }
 	.drop { position: absolute; top: -3px; bottom: -3px; z-index: 4; width: 2px; margin-left: -1px; background: var(--color-ink); pointer-events: none; }
-	/* The progress bar is a 3px line now (it was an 8px band); it still takes a press 6px above and below. */
-	.trk { position: relative; height: 3px; border-radius: 2px; background: oklch(.235 .002 70); cursor: ew-resize; touch-action: none; }
-	.trk::before { content: ''; position: absolute; inset: -6px 0; }
-	/* What has played: the timecode's amber, dimmed, so it reads with the playhead and is not plain white. */
-	.trk i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: color-mix(in oklch, var(--color-amber) 55%, transparent); pointer-events: none; }
+	/* The frame ruler (V1S-555): a quiet tonal strip that scrubs. Ticks stay inside it; nothing runs down the lanes. */
+	.rul { position: relative; height: 18px; overflow: hidden; border-radius: 2px; background: oklch(.135 .002 70); cursor: ew-resize; touch-action: none; }
+	.tick { position: absolute; bottom: 0; width: 1px; height: 4px; background: oklch(.34 .003 70); pointer-events: none; }
+	.tick.major { height: 8px; background: oklch(.46 .004 70); }
+	.fr { position: absolute; top: 1px; color: var(--color-ink-3); font: 9px/1.2 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; }
+	/* The playhead's handle in the ruler: an amber tab, pointed at the bottom, over the 2px line. */
+	.tab { position: absolute; top: 0; z-index: 6; width: 9px; height: 12px; margin-left: -4.5px; border-radius: 2px 2px 0 0; background: var(--color-amber); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); pointer-events: none; }
+	/* Alt held: every lane scrubs, so every lane shows the scrub cursor. */
+	.lanes.alt, .lanes.alt :global(*) { cursor: ew-resize !important; }
 	.wav { position: relative; height: 80px; overflow: hidden; border-radius: 2px; background: oklch(.155 .002 70); pointer-events: none; }
 	/* What a sound lane is and where it goes, held at the view's left edge. */
 	.say { position: absolute; top: 3px; z-index: 2; border-radius: 3px; background: #000000a6; padding: 1px 5px; color: var(--color-ink-3); font: 9.5px/1.3 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
 	/* The playhead: 2px, in the timecode's amber. */
-	.head { position: absolute; top: -2px; bottom: -2px; z-index: 5; width: 2px; margin-left: -1px; background: var(--color-amber); pointer-events: none; }
+	.head { position: absolute; top: 0; bottom: -2px; z-index: 5; width: 2px; margin-left: -1px; background: var(--color-amber); pointer-events: none; }
 	.spd { position: relative; min-height: 80px; margin-top: 3px; }
 	.ramp { position: absolute; top: 0; }
 	@media (prefers-reduced-motion: reduce) { .clip.settle, .clip::after, .edge::after { transition: none; } }

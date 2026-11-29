@@ -61,3 +61,18 @@ export function timecode(seconds: number): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${pad(Math.floor(hundredths / 6000))}:${pad(Math.floor(hundredths / 100) % 60)}.${pad(hundredths % 100)}`;
 }
+
+/** Whole frames played by a time, the way the transport counts when it shows frames. */
+export function framesElapsed(seconds: number, fps: number): number {
+	const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+	return Math.floor(safe * fps + 1e-6);
+}
+
+/** mm:ss:ff, the transport's timecode: minutes, seconds and the frame within the second. */
+export function frameTimecode(seconds: number, fps: number): string {
+	const rate = Math.max(1, Math.round(fps));
+	const frames = framesElapsed(seconds, rate);
+	const pad = (n: number) => String(n).padStart(2, '0');
+	const whole = Math.floor(frames / rate);
+	return `${pad(Math.floor(whole / 60))}:${pad(whole % 60)}:${pad(frames % rate)}`;
+}
