@@ -1,12 +1,18 @@
 /**
- * Look fix 5 (GitHub #66 / V1S-543), a try-out: on the list folded to codes, the code under the pointer grows a little
- * and its two neighbours a little less, like a dock. It scales the code only (a transform), so no row or column moves.
- * Off unless the page is opened with `?magnify=1`.
+ * Look fix 5 (GitHub #66 / V1S-543), a try-out: on the list folded to codes, the code under the pointer grows a little.
+ * Two ways to try: `?magnify=1` is the dock, the two neighbours growing a little less; `?magnify=one` grows the hovered
+ * code alone. It scales the code only (a transform), so no row or column moves. Off without the flag.
  */
-export const magnifyOn = (url: URL) => url.searchParams.get('magnify') === '1';
+export type Magnify = 'dock' | 'one';
+
+export function magnifyMode(url: URL): Magnify | null {
+	const flag = url.searchParams.get('magnify');
+	return flag === '1' ? 'dock' : flag === 'one' ? 'one' : null;
+}
 
 /** The scale of a code `distance` rows from the hovered one. */
-export function magnifyScale(distance: number): number {
+export function magnifyScale(distance: number, mode: Magnify = 'dock'): number {
 	const away = Math.abs(distance);
-	return away === 0 ? 1.4 : away === 1 ? 1.18 : 1;
+	if (away === 0) return 1.4;
+	return away === 1 && mode === 'dock' ? 1.18 : 1;
 }

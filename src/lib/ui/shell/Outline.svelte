@@ -27,7 +27,7 @@
 	import { sceneRoomLink } from '$lib/domain/review-room-links';
 	import { shortName, shotCode } from '$lib/domain/shot-card';
 	import { sceneClick } from './scene-click';
-	import { magnifyOn, magnifyScale } from './magnify';
+	import { magnifyMode, magnifyScale } from './magnify';
 	import { levelCounts, levelLabel, levelOpen, levelStates, levelSummary, nextLevel, placedGroups, sceneLabel, STORY_LEVELS, type StoryLevel } from '$lib/domain/story-levels';
 
 	let { project, openGroupId, onOpenGroup, onMoveShots, onAddFiles, level = null, onOpenLevel, fresh = false, selectedShotId, onSelectShot, folded = $bindable(false), references = null }: {
@@ -82,9 +82,9 @@
 	function toggleFold() { folded = !folded; folding = true; }
 	$effect(() => { if (!folding) return; const timer = setTimeout(() => (folding = false), 260); return () => clearTimeout(timer); });
 
-	// Look fix 5 (GitHub #66 / V1S-543), a try-out behind `?magnify=1`: folded, the code under the pointer grows, its
-	// two neighbours less. Only a scale on the code itself, so no row and no grid column moves. Off under reduced motion.
-	const magnify = $derived(magnifyOn(page.url));
+	// Look fix 5 (GitHub #66 / V1S-543), a try-out behind `?magnify=1` (dock) or `?magnify=one`: folded, the code under
+	// the pointer grows (with the dock, its two neighbours less). Only a scale on the code itself, so no row and no grid column moves. Off under reduced motion.
+	const magnify = $derived(magnifyMode(page.url));
 	let lensed: HTMLElement[] = [];
 	function unlens() { for (const row of lensed) row.style.removeProperty('--lens'); lensed = []; }
 	function lens(event: PointerEvent) {
@@ -97,7 +97,7 @@
 		const at = rows.indexOf(row);
 		const next = rows.slice(Math.max(0, at - 1), at + 2);
 		for (const old of lensed) if (!next.includes(old)) old.style.removeProperty('--lens');
-		for (const one of next) one.style.setProperty('--lens', String(magnifyScale(rows.indexOf(one) - at)));
+		for (const one of next) one.style.setProperty('--lens', String(magnifyScale(rows.indexOf(one) - at, magnify ?? 'dock')));
 		lensed = next;
 	}
 	$effect(() => { if (!folded || !magnify) unlens(); });
