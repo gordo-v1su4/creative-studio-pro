@@ -54,16 +54,21 @@ needs no ticket; anything built from a spec does (below).
 2. `/to-spec`, then `/to-tickets`, in that same thread, without clearing.
    Each ticket is published to **both** GitHub and Linear
    (`docs/agents/issue-tracker.md`).
-3. The thread that made the tickets becomes the **orchestrator**. It opens one
-   new session per ticket whose blockers are all closed, and builds nothing
-   itself. It reviews each session's diff before calling a ticket done, then
-   opens the next unblocked ticket, without asking whether to continue.
-   Tickets that touch the same files run one after another; only tickets on
-   separate files run in parallel, each in its own worktree. `/to-tickets` names
-   the files each ticket is likely to touch so the orchestrator can tell.
-4. Each ticket session runs `/implement` on its one ticket. It comments on both
-   trackers when it starts and at every stopping point, and closes both with
-   the commit hash when done, ticking the ticket in its plan.
+3. The thread that made the tickets becomes the **orchestrator**. It builds
+   nothing itself, and it is the only thread that merges into `ux-streamline`.
+   Small tickets on the same files are condensed into one, or worked as a chain
+   in one session (a commit and a tracker update per ticket); a session per
+   ticket is for real slices. Tickets that touch the same files run one after
+   another; only separate files run in parallel, each in its own worktree
+   (`/to-tickets` names each ticket's likely files). It reviews each diff before
+   merging, and the operator reviews the finished lot together at the end. In a
+   turn the operator started, it opens the next unblocked work; in a turn a
+   session's report started (the app refuses to start sessions there), it ends
+   with one question offering to.
+4. Each ticket session follows `.agents/skills/implement/SKILL.md` on its
+   ticket (`/implement` itself starts only when the operator types it). It
+   comments on both trackers when it starts and at every stopping point, and
+   closes both with the commit hash when done, ticking the ticket in its plan.
 5. **A stopping point opens a new thread; it never ends in a question.** When a
    ticket session finishes, runs low on room, or reaches a natural break, it
    writes where it stands on the ticket (both trackers) and hands the rest to
@@ -81,6 +86,12 @@ works in its own checkout or worktree, never this folder.
 **Streamlined UI in progress.** Until its plan is finished, work lands the way
 `docs/planning/ux-designs/ux-streamline-2026-11-23/PLAN.md` says ("How the work
 lands"): on `ux-streamline`, merged to `main` a slice at a time.
+
+**The operator reviews on `localhost:5175`**, the dev server for `ux-streamline`
+in this checkout. A worktree session runs its own dev server on another port and
+names that port when it reports. The browser pane is shared with the operator: a
+size set for a check shows on their screen, so reset it straight after, judge
+at their own pane size too, and leave the app on the stage it was on.
 
 **Publishing.** A push to `main` redeploys only the sign-in gateway. The app on
 the App VM is a separate release: `docs/operations/hosted-studio.md`, "Releasing".

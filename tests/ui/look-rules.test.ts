@@ -31,3 +31,33 @@ for (const file of files) {
 		expect(style).not.toMatch(/(^|[\s,{}])\.(fixed|absolute|relative|sticky|static|hidden|flex|grid|block|inline|contents|truncate|invisible|collapse|outline|border|ring|shadow)(?![\w-])/);
 	});
 }
+
+/**
+ * Look fix 3 (#64): nothing glows, and teal is a quiet text or mark colour, never a fill. Checked on every component of
+ * the project screen, the canvas and the shared stylesheet, so an old teal fill or a glow coming back fails here
+ * (operator, 2026-11-28: "It should never glow").
+ */
+const SWEPT = ['src/lib/ui', 'src/lib/ui/shots', 'src/lib/ui/shell', 'src/lib/ui/story', 'src/lib/ui/cut', 'src/lib/ui/timeline', 'src/lib/ui/prep', 'src/lib/ui/nodes', 'src/lib/ui/edges', 'src/lib/ui/chat', 'src/lib/ui/controls'];
+const swept = [...SWEPT.flatMap((folder) => readdirSync(folder).filter((name) => name.endsWith('.svelte')).map((name) => join(folder, name))), 'src/routes/+page.svelte', 'src/routes/layout.css'];
+const cssOf = (file: string) => (file.endsWith('.css') ? readFileSync(file, 'utf8') : styleOf(file));
+const TEAL = /--color-teal(?![-\w]*ink)|#7dd9c8|#1b4741|#235e55|125[ ,]+217[ ,]+200/;
+
+test('the swept files are found', () => {
+	expect(swept.length).toBeGreaterThanOrEqual(40);
+});
+
+for (const file of swept) {
+	const css = cssOf(file);
+	test(`${file}: nothing glows`, () => {
+		const shadows = css.match(/(box-shadow|text-shadow|filter):[^;]*/g) ?? [];
+		// A ring (`inset 0 0 0 1.5px`, no blur) marks a picked thing; a glow is a coloured shadow with a blur.
+		for (const shadow of shadows.filter((one) => !/^box-shadow:\s*inset 0 0 0 [\d.]+px/.test(one))) {
+			expect(shadow).not.toMatch(TEAL);
+			expect(shadow).not.toMatch(/--color-agent-purple|167[ ,]+139[ ,]+250|drop-shadow\([^)]*(teal|purple|#7dd9c8)/);
+		}
+	});
+	test(`${file}: teal is never a fill`, () => {
+		const fills = css.match(/background(-color)?:[^;]*/g) ?? [];
+		for (const fill of fills) expect(fill).not.toMatch(/--color-teal-deep|#1b4741|#235e55|#0b0d11/);
+	});
+}

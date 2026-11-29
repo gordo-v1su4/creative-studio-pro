@@ -3,3 +3,7 @@
 .agents/skills/** text eol=lf
 src/lib/domain/prompt-lint.ts text eol=lf
 agent-skills/** text eol=lf
+
+# Parallel sessions each append their picks to the end of these; union keeps both sides instead of a conflict.
+docs/planning/ux-designs/**/DECISIONS.md merge=union
+docs/planning/ux-designs/**/issues/*notes*.md merge=union
