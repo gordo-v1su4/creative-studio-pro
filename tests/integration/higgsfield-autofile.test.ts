@@ -8,7 +8,7 @@ import { uuid7ish } from '../../src/lib/domain/ids';
 import type { Project } from '../../src/lib/domain/schemas';
 import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
 import { createHiggsfieldProjects } from '../../src/lib/server/higgsfield-projects';
-import { fileAfterLanding } from '../../src/lib/server/higgsfield-autofile';
+import { fileAfterLanding, filingStatus } from '../../src/lib/server/higgsfield-autofile';
 import type { CliRunner } from '../../src/lib/server/higgsfield';
 
 const roots: string[] = [];
@@ -19,16 +19,17 @@ const check = { ok: true, missing: [], wrongType: [], optionalMissing: [] };
 
 /** A fake Higgsfield that can be told to fail every call; it records what was attached where. */
 function fakeHiggsfield() {
-	const state = { failing: false, hold: null as Promise<void> | null, calls: [] as string[][], attached: new Map<string, string>(), folders: new Map<string, string>() };
+	const state = { failing: false, hold: null as Promise<void> | null, calls: [] as string[][], attached: new Map<string, string>(), folders: new Map<string, string>(), parents: new Map<string, string>() };
 	let next = 0;
 	const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 	const run: CliRunner = async (args) => {
 		state.calls.push(args);
 		if (state.hold) await state.hold;
 		if (state.failing) throw new Error('Higgsfield CLI: spawn higgsfield ENOENT');
-		if (args[1] === 'folders' && args[2] === 'create') { const id = `f${++next}`; state.folders.set(id, flag(args, '--name')); return { id }; }
-		if (args[1] === 'folders' && args[2] === 'list') return { items: [], has_more: false };
-		if (args[1] === 'assets' && args[2] === 'add') { state.attached.set(flag(args, '--source'), state.folders.get(flag(args, '--folder'))!); return {}; }
+		const parent = args.includes('--parent') ? flag(args, '--parent') : 'root';
+		if (args[1] === 'folders' && args[2] === 'create') { const id = `f${++next}`; state.folders.set(id, flag(args, '--name')); state.parents.set(id, parent); return { all_succeeded: true, results: [{ operation: 'create', status: 'succeeded' }] }; }
+		if (args[1] === 'folders' && args[2] === 'list') return { items: [...state.folders].filter(([id]) => state.parents.get(id) === parent).map(([id, name]) => ({ id, name })), has_more: false };
+		if (args[1] === 'assets' && args[2] === 'add') { state.attached.set(flag(args, '--source'), state.folders.get(flag(args, '--folder'))!); return { all_succeeded: true, results: [{ status: 'succeeded' }] }; }
 		throw new Error(`forbidden call: ${args.join(' ')}`);
 	};
 	return { run, state };
@@ -65,7 +66,7 @@ async function setup(linked: boolean) {
 		command: 'add_beat', project_id: imported.data.project_id, expected_version: imported.data.version, card_id: uuid7ish(), title: 'Shot', group_id: 'g1', benched: false,
 		take: { asset_id: uuid7ish(), kind: 'video', name: `hf_20261122_190222_${JOB}.mp4`, mime_type: 'video/mp4', url: '/f/a.mp4', created_at: '2026-11-29T00:00:00.000Z' }
 	});
-	return { land, fake, series, logs, filing: () => filing };
+	return { land, fake, series, logs, filing: () => filing, projects };
 }
 
 test('a landed take is filed in its scene\'s folder in the background', async () => {
@@ -112,4 +113,24 @@ test('an unlinked show files nothing, and nothing errors', async () => {
 	await filing();
 	expect(fake.state.calls).toEqual([]);
 	expect(logs).toEqual([]);
+});
+
+test('the board\'s status: a Higgsfield take not filed is marked until it is filed; an unlinked show only says so', async () => {
+	const failing = await setup(true);
+	failing.fake.state.failing = true;
+	const landed = await failing.land();
+	await failing.filing();
+	if (!landed.ok) throw new Error('not landed');
+	const take = landed.data.production.assets[0].asset_id;
+	const status = await filingStatus(failing.series, landed.data);
+	expect(status).toEqual({ show: { series_id: 'ser1', title: 'Blood Rush', name: 'Blood Rush', linked: true, project_name: null }, not_filed: [take] });
+	failing.fake.state.failing = false;
+	await fileAfterLanding({ projects: createHiggsfieldProjects(failing.fake.run), store: failing.series, readProject: (id) => failing.projects.readProject(id), listProjectIds: async () => (await failing.projects.listProjects()).map((s) => s.project_id) }, landed.data);
+	expect((await filingStatus(failing.series, landed.data)).not_filed).toEqual([]);
+
+	const unlinked = await setup(false);
+	const other = await unlinked.land();
+	if (!other.ok) throw new Error('not landed');
+	expect(await filingStatus(unlinked.series, other.data)).toEqual({ show: { series_id: 'ser1', title: 'Blood Rush', name: 'Blood Rush', linked: false, project_name: null }, not_filed: [] });
+	expect(await filingStatus(unlinked.series, { ...other.data, series: undefined } as unknown as Project)).toEqual({ show: null, not_filed: [] });
 });

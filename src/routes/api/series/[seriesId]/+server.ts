@@ -104,7 +104,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				const now = await previewFiling(record, deps);
 				if (now.not_filed !== body.data.expected_not_filed) return json({ ok: false, error: { code: 'VERSION_CONFLICT', message: `The count changed (now ${now.not_filed} not filed); look again before filing` } }, { status: 409 });
 				const outcome = await fileShowTakes(deps, id);
-				return outcome.ok ? json({ ok: true, data: outcome.record, filed: outcome.filed, folders_made: outcome.folders_made, failed: outcome.failed, not_filed: outcome.not_filed }) : fail(400, outcome.message);
+				return outcome.ok ? json({ ok: true, data: outcome.record, filed: outcome.filed, folders_made: outcome.folders_made, failed: outcome.failed, not_filed: outcome.not_filed, stopped: outcome.stopped }) : fail(400, outcome.message);
 			}
 			if (body.data.action === 'higgsfield_projects') return json({ ok: true, data: record, higgsfield: await lookUpHiggsfieldProject(deps, record) });
 			const linked = await linkHiggsfieldProject(deps, id, body.data.project_id);

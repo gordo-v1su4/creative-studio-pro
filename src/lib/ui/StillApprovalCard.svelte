@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { referenceImageUrl } from '$lib/media/reference-images';
 	import type { StillApproval } from '$lib/domain/stills';
+	import NoHiggsfieldLink from '$lib/ui/NoHiggsfieldLink.svelte';
 
 	/**
 	 * The approval step for one still (V1S-373): the exact prompt, the references in the order they attach (each
 	 * with its exact name), the model and resolution, and the predicted credits with the episode's running total.
 	 * Nothing is sent until Approve; any QC or gate finding disables it.
 	 */
-	let { title, approval, busy = false, busyLabel = 'Sending…', onapprove }: {
+	let { title, approval, busy = false, busyLabel = 'Sending…', onapprove, projectId = null }: {
 		title: string; approval: StillApproval; busy?: boolean; busyLabel?: string; onapprove: (approval: StillApproval) => void;
+		/** The project rendering, for the "No Higgsfield project linked" line (ADR 0013). */
+		projectId?: string | null;
 	} = $props();
 	let showPrompt = $state(false);
 	const blocked = $derived(approval.blocked.length > 0 || approval.credits === null);
@@ -28,6 +31,7 @@
 		<span class="mono">{approval.model} · {approval.resolution} · {approval.aspect_ratio}</span>
 		<span class="mono cost">{approval.credits ?? '—'} cr · episode {approval.episode_spent} → {approval.episode_after} cr</span>
 	</div>
+	{#if projectId}<NoHiggsfieldLink {projectId} />{/if}
 	{#if approval.references.length}
 		<ol class="refs" aria-label="References in attach order">
 			{#each approval.references as ref (ref.order)}

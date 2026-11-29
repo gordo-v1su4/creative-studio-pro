@@ -20,6 +20,8 @@ function fakeHiggsfield() {
 	const attached = new Map<string, string>();
 	const calls: string[][] = [];
 	const failOnce = new Set<string>();
+	/** How the real CLI answers a folder create: action results, with or without an id we can read. */
+	const reply = { createNamesId: true, createLost: false };
 	let next = 0;
 	const flag = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
 	const run: CliRunner = async (args) => {
@@ -32,8 +34,8 @@ function fakeHiggsfield() {
 		}
 		if (verb === 'project folders create') {
 			const id = `f${++next}`;
-			folders.set(id, { name: flag(args, '--name')!, parent: flag(args, '--parent') ?? args[3] });
-			return { id, name: flag(args, '--name'), parent_id: flag(args, '--parent') ?? args[3] };
+			if (!reply.createLost) folders.set(id, { name: flag(args, '--name')!, parent: flag(args, '--parent') ?? args[3] });
+			return { all_succeeded: true, project_root_id: PROJECT, results: [{ operation: 'create', status: 'succeeded', ...(reply.createNamesId ? { folder_id: id } : {}) }] };
 		}
 		if (verb === 'project assets add') {
 			expect(flag(args, '--type')).toBe('job');
@@ -41,14 +43,14 @@ function fakeHiggsfield() {
 			if (failOnce.delete(job)) throw new Error('Higgsfield CLI: temporary failure');
 			if (!folders.has(folder)) throw new Error('Higgsfield CLI: folder not found');
 			attached.set(job, folder);
-			return { ok: true };
+			return { all_succeeded: true, project_root_id: PROJECT, results: [{ operation: 'add', status: 'succeeded' }] };
 		}
 		throw new Error(`forbidden call: ${args.join(' ')}`);
 	};
 	/** A folder's path from the project root, by names. */
 	const pathOf = (id: string): string => { const f = folders.get(id); return f ? (f.parent === PROJECT ? f.name : `${pathOf(f.parent)}/${f.name}`) : '(gone)'; };
 	const where = () => Object.fromEntries([...attached].map(([job, folder]) => [job, pathOf(folder)]));
-	return { run, folders, attached, calls, failOnce, where, attaches: () => calls.filter((c) => c[1] === 'assets').length, creates: () => calls.filter((c) => c[2] === 'create').length };
+	return { run, folders, attached, calls, failOnce, reply, where, attaches: () => calls.filter((c) => c[1] === 'assets').length, creates: () => calls.filter((c) => c[2] === 'create').length };
 }
 
 const check = { ok: true, missing: [], wrongType: [], optionalMissing: [] };
@@ -187,4 +189,36 @@ test('a grid is filed once, by its job id, though its stills carry no generation
 	await fileShowTakes(deps, 'ser1');
 	expect(fake.calls.filter((args) => args[1] === 'assets' && args.includes('j-grid')).length).toBe(1);
 	expect(fake.where()['j-grid']).toBe('EP101/Shots/PAR');
+});
+
+test('a create reply with no readable id still makes each folder once, found again by listing its parent', async () => {
+	const { deps, fake, projects } = await setup();
+	fake.reply.createNamesId = false;
+	for (let i = 0; i < 20; i++) projects.tr130.production.assets.push(hf(`j-many-${i}`, 't2') as never);
+	const outcome = await fileShowTakes(deps, 'ser1');
+	expect(outcome.ok && outcome.stopped).toBeNull();
+	const names = [...fake.folders.values()].map((f) => f.name).sort();
+	expect(names).toEqual(['EP101', 'PAR', 'RUN', 'Shots', 'Shots', 'TR130']);
+	expect(fake.where()['j-many-19']).toBe('TR130/Shots/RUN');
+});
+
+test('folders already on Higgsfield with the right name are reused, never made twice', async () => {
+	const { deps, fake } = await setup();
+	fake.folders.set('old-tr130', { name: 'TR130', parent: PROJECT });
+	fake.folders.set('old-tr130-dup', { name: 'TR130', parent: PROJECT });
+	await fileShowTakes(deps, 'ser1');
+	expect([...fake.folders.values()].filter((f) => f.name === 'TR130').length).toBe(2);
+	expect(fake.attached.get('j-teaser')).toBe('old-tr130');
+});
+
+test('a folder that cannot be found again stops the run after one try, and nothing is filed past it', async () => {
+	const { deps, fake, store } = await setup();
+	fake.reply.createNamesId = false;
+	fake.reply.createLost = true;
+	const outcome = await fileShowTakes(deps, 'ser1');
+	if (!outcome.ok) throw new Error(outcome.message);
+	expect(outcome.stopped).toContain('could not find it again');
+	expect(fake.creates()).toBe(1);
+	expect(fake.attaches()).toBe(0);
+	expect((await store.read('ser1'))!.higgsfield!.filed).toEqual({});
 });

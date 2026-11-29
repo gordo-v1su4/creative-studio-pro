@@ -18,13 +18,24 @@ export interface HiggsfieldProjects {
 	list(): Promise<HiggsfieldProject[]>;
 	/** The folders directly inside a folder (null = the project root), read page by page. */
 	listFolders(projectId: string, parentId: string | null): Promise<HiggsfieldFolderItem[]>;
-	/** Make a folder inside a folder (null = the project root); returns its id. Free. */
-	createFolder(projectId: string, name: string, parentId: string | null): Promise<string>;
+	/**
+	 * Make a folder inside a folder (null = the project root). Free. Returns the id the reply names, if any: the CLI
+	 * answers with action results (`{ all_succeeded, project_root_id, results: [...] }`), so the caller confirms the
+	 * folder by listing its parent and never trusts this alone.
+	 */
+	createFolder(projectId: string, name: string, parentId: string | null): Promise<string | null>;
 	/** Attach a render by its job id to a folder. Copies nothing and is free. */
 	attachJob(projectId: string, jobId: string, folderId: string): Promise<void>;
 }
 
 const PAGE = 50;
+
+/** An action reply that says it did not succeed throws, with Higgsfield's own error when it gives one. */
+function refused(raw: unknown, fallback: string): void {
+	const reply = raw as { all_succeeded?: unknown; results?: Array<{ status?: unknown; error?: unknown }> } | null;
+	const failedResult = Array.isArray(reply?.results) ? reply.results.find((r) => r?.status === 'failed') : undefined;
+	if (reply?.all_succeeded === false || failedResult) throw new Error(typeof failedResult?.error === 'string' && failedResult.error ? `${fallback}: ${failedResult.error}` : fallback);
+}
 const MAX_PAGES = 20;
 
 export function createHiggsfieldProjects(run: CliRunner): HiggsfieldProjects {
@@ -59,12 +70,13 @@ export function createHiggsfieldProjects(run: CliRunner): HiggsfieldProjects {
 		},
 		async createFolder(projectId, name, parentId) {
 			const raw = (await run(['project', 'folders', 'create', projectId, '--name', name, ...(parentId ? ['--parent', parentId] : [])])) as Record<string, unknown> | null;
-			const nested = [raw, raw?.folder, raw?.item, raw?.data].find((value) => value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string') as { id: string } | undefined;
-			if (!nested?.id) throw new Error(`Higgsfield made the folder ${name} but did not say its id`);
-			return nested.id;
+			refused(raw, `Higgsfield did not make the folder ${name}`);
+			const results = Array.isArray(raw?.results) ? (raw.results as Array<Record<string, unknown>>) : [];
+			const found = [...results.flatMap((r) => [r.folder_id, r.item_id, r.id]), raw?.id].find((value) => typeof value === 'string' && value);
+			return (found as string | undefined) ?? null;
 		},
 		async attachJob(projectId, jobId, folderId) {
-			await run(['project', 'assets', 'add', projectId, '--type', 'job', '--source', jobId, '--folder', folderId]);
+			refused(await run(['project', 'assets', 'add', projectId, '--type', 'job', '--source', jobId, '--folder', folderId]), `Higgsfield did not attach ${jobId}`);
 		}
 	};
 }

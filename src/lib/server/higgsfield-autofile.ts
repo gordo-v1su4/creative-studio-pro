@@ -37,8 +37,26 @@ export async function fileAfterLanding(deps: AutoFileDeps, project: Project): Pr
 		if (!jobs.some((job) => job && !filed[job])) return;
 		const outcome = await fileShowTakes(deps, record.series_id);
 		if (!outcome.ok) log(`Higgsfield filing for ${record.title}: ${outcome.message}`);
+		else if (outcome.stopped) log(`Higgsfield filing for ${record.title}: ${outcome.stopped}`);
 		else if (outcome.failed.length) log(`Higgsfield filing for ${record.title}: ${outcome.failed.length} not filed (${outcome.failed[0].error}); the next run tries again`);
 	} catch (cause) {
 		log(`Higgsfield filing stopped: ${cause instanceof Error ? cause.message : String(cause)}; the next run tries again`);
 	}
+}
+
+/** What the board shows about filing (ADR 0013, #71): read-only, from the app's own files; nothing reaches Higgsfield. */
+export interface FilingStatus {
+	/** The project's show, or null when it belongs to none. `name` is the name to give its Higgsfield project. */
+	show: { series_id: string; title: string; name: string; linked: boolean; project_name: string | null } | null;
+	/** Takes of this project that are Higgsfield takes not in the show's filed map (only while the show is linked). */
+	not_filed: string[];
+}
+
+export async function filingStatus(store: SeriesStore, project: Project): Promise<FilingStatus> {
+	const record = await showOf(store, project);
+	if (!record) return { show: null, not_filed: [] };
+	const link = record.higgsfield;
+	const show = { series_id: record.series_id, title: record.title, name: record.title, linked: !!link, project_name: link?.project_name ?? null };
+	if (!link) return { show, not_filed: [] };
+	return { show, not_filed: project.production.assets.filter((asset) => { const job = higgsfieldJobOf(asset); return !!job && !link.filed[job]; }).map((asset) => asset.asset_id) };
 }

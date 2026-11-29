@@ -1,7 +1,7 @@
 import { folderChain, folderPlan, placeTake, type FolderEpisode, type HiggsfieldFolder, type TakeKind } from '$lib/domain/higgsfield-folders';
 import type { Project } from '$lib/domain/schemas';
 import { episodeCode } from '$lib/domain/shot-codes';
-import type { HiggsfieldProjects } from './higgsfield-projects';
+import type { HiggsfieldFolderItem, HiggsfieldProjects } from './higgsfield-projects';
 import type { SeriesRecord, SeriesStore } from './series';
 
 /**
@@ -124,8 +124,13 @@ export async function previewFiling(record: SeriesRecord, deps: Pick<FilingDeps,
 	};
 }
 
+/** A folder problem stops the whole run: retrying it take by take would make a folder per take. */
+class FolderStop extends Error {}
+
 export type FilingOutcome =
-	| { ok: true; record: SeriesRecord; filed: number; folders_made: number; failed: Array<{ job_id: string; error: string }>; not_filed: number }
+	| { ok: true; record: SeriesRecord; filed: number; folders_made: number; failed: Array<{ job_id: string; error: string }>; not_filed: number;
+		/** Why the run stopped early (a folder it could not make or find again), or null when it went through. */
+		stopped: string | null }
 	| { ok: false; message: string };
 
 const tails = new Map<string, Promise<unknown>>();
@@ -160,34 +165,51 @@ async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutco
 	const filed: Record<string, string> = {};
 	const failed: Array<{ job_id: string; error: string }> = [];
 	const checked = new Set<string>();
-	const children = new Map<string, Set<string>>();
+	const listed = new Map<string, HiggsfieldFolderItem[]>();
 	let made = 0;
+	let stopped: string | null = null;
 
+	/** The folders directly inside a folder (null = the project root), read once per run unless asked again. */
+	const childrenOf = async (parentId: string | null, fresh = false) => {
+		const cacheKey = parentId ?? '';
+		if (fresh || !listed.has(cacheKey)) listed.set(cacheKey, await deps.projects.listFolders(projectId, parentId));
+		return listed.get(cacheKey)!;
+	};
+	/**
+	 * A folder for this key: one of that name already under its parent is reused; otherwise it is made, and its id is
+	 * read back from the parent's listing (the reply's id is trusted only when the listing shows it). A folder that
+	 * cannot be found again stops the run, so a bad reply can never make a folder per take.
+	 */
 	const make = async (folder: HiggsfieldFolder) => {
-		folders[folder.key] = await deps.projects.createFolder(projectId, folder.name, folder.parent ? folders[folder.parent] : null);
-		children.get(folder.parent ? folders[folder.parent] : '')?.add(folders[folder.key]);
-		checked.add(folder.key); made++;
-		return folders[folder.key];
+		const parentId = folder.parent ? folders[folder.parent] : null;
+		const existing = (await childrenOf(parentId)).find((item) => item.name === folder.name);
+		if (existing) { folders[folder.key] = existing.id; checked.add(folder.key); return existing.id; }
+		const before = new Set((await childrenOf(parentId)).map((item) => item.id));
+		const replied = await deps.projects.createFolder(projectId, folder.name, parentId);
+		const fresh = (await childrenOf(parentId, true)).filter((item) => item.name === folder.name && !before.has(item.id));
+		const id = replied && fresh.some((item) => item.id === replied) ? replied : fresh.length === 1 ? fresh[0].id : null;
+		if (!id) throw new FolderStop(`Made the folder ${folder.name} on Higgsfield but could not find it again, so filing stopped`);
+		folders[folder.key] = id; checked.add(folder.key); made++;
+		return id;
 	};
 	/** The folder's id, making it and any missing folder above it. Known ids are trusted until an attach fails. */
 	const ensure = async (key: string) => {
 		for (const folder of folderChain(plan, key)) if (!folders[folder.key]) await make(folder);
 		return folders[key];
 	};
-	/** After a failed attach: look each folder up under its parent, top down, and make again the ones that are gone. */
+	/** After a failed attach: look each folder up under its parent, top down, and make again (or reuse by name) the ones that are gone. */
 	const heal = async (key: string) => {
-		let remade = false;
+		let gone = false;
 		for (const folder of folderChain(plan, key)) {
 			const id = folders[folder.key];
-			if (id && !remade && checked.has(folder.key)) continue;
-			if (id && !remade) {
+			if (id && !gone && checked.has(folder.key)) continue;
+			if (id && !gone) {
 				const parentId = folder.parent ? folders[folder.parent] : null;
-				const cacheKey = parentId ?? '';
-				if (!children.has(cacheKey)) children.set(cacheKey, new Set((await deps.projects.listFolders(projectId, parentId)).map((item) => item.id)));
-				if (children.get(cacheKey)!.has(id)) { checked.add(folder.key); continue; }
+				if ((await childrenOf(parentId)).some((item) => item.id === id)) { checked.add(folder.key); continue; }
 			}
+			delete folders[folder.key];
 			await make(folder);
-			remade = true;
+			gone = true;
 		}
 		return folders[key];
 	};
@@ -206,7 +228,11 @@ async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutco
 					await deps.projects.attachJob(projectId, take.job_id, healed);
 				}
 				filed[take.job_id] = key;
-			} catch (cause) { failed.push({ job_id: take.job_id, error: cause instanceof Error ? cause.message : String(cause) }); }
+			} catch (cause) {
+				const message = cause instanceof Error ? cause.message : String(cause);
+				failed.push({ job_id: take.job_id, error: message });
+				if (cause instanceof FolderStop) { stopped = message; break; }
+			}
 		}
 	} finally {
 		// Saved even when a run stops part-way, so made folders and filed takes are never lost. A link changed meanwhile is left alone.
@@ -216,5 +242,5 @@ async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutco
 	}
 	const saved = (await deps.store.read(seriesId))!;
 	const left = takes.filter((take) => !saved.higgsfield?.filed[take.job_id]).length;
-	return { ok: true, record: saved, filed: Object.keys(filed).length, folders_made: made, failed, not_filed: left };
+	return { ok: true, record: saved, filed: Object.keys(filed).length, folders_made: made, failed, not_filed: left, stopped };
 }

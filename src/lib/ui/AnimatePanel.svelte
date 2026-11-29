@@ -8,6 +8,8 @@
 	import { compileHandles } from '$lib/domain/handles';
 	import { MIN_LONG_EDGE } from '$lib/domain/media';
 	import type { Project } from '$lib/domain/schemas';
+	import NoHiggsfieldLink from '$lib/ui/NoHiggsfieldLink.svelte';
+	import { loadFilingStatus } from '$lib/ui/higgsfield-status.svelte';
 
 	/**
 	 * Animate a beat's still through Seedance. The Agent drafts the prompt; the
@@ -18,6 +20,8 @@
 	let { project, cardId, onUpdated, onclose, onsent }: {
 		project: Project; cardId: string; onUpdated: (project: Project) => void; onclose: () => void; onsent: (message: string) => void;
 	} = $props();
+	// ADR 0013 (#71): know the show's Higgsfield link before the price card shows, so its line never pops in.
+	$effect(() => loadFilingStatus(project.project_id));
 
 	type Prepared = {
 		title: string; still: { url: string; name: string; width: number | null; height: number | null };
@@ -131,6 +135,7 @@
 					</div>
 				</div>
 			</div>
+			<div class="mt-3"><NoHiggsfieldLink projectId={project.project_id} /></div>
 			<footer class="mt-4 flex flex-wrap items-center gap-3 border-t border-[oklch(.301_.004_70)] pt-3">
 				{#if !prepared.configured}
 					<span class="text-gate-pending">The Higgsfield CLI isn't set up on this machine; see <a href="/settings" class="underline">Settings</a>.</span>

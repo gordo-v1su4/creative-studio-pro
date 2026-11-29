@@ -296,7 +296,7 @@
 									{#if grids && grids.group_id === scene.group_id}
 										<div class="batch" aria-label="Grid stills">
 											{#each grids.items as item (item.chunk)}
-												<StillApprovalCard title={`Grid ${item.chunk + 1} · ${item.titles.length} shot${item.titles.length === 1 ? '' : 's'}: ${item.titles.join(', ')}`} approval={item.approval}
+												<StillApprovalCard projectId={project.project_id} title={`Grid ${item.chunk + 1} · ${item.titles.length} shot${item.titles.length === 1 ? '' : 's'}: ${item.titles.join(', ')}`} approval={item.approval}
 													busy={!!batching} busyLabel={grids.waiting[item.chunk] ? 'Drawing… (checks every 10 s)' : 'Wait…'} onapprove={() => void sendGridStills(item)} />
 											{:else}
 												<p class="text-[11.5px] text-nr-muted">Every shot in this scene already has a still.</p>

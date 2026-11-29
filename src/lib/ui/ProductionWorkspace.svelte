@@ -18,6 +18,7 @@
 	import { droppedFiles, pickedFiles } from '$lib/ui/dropped-files';
 	import HiggsfieldImport from '$lib/ui/HiggsfieldImport.svelte';
 	import TakeReview from '$lib/ui/TakeReview.svelte';
+	import { filingStatusOf, loadFilingStatus, refreshFilingStatus } from '$lib/ui/higgsfield-status.svelte';
 	import StoryPlan from '$lib/ui/StoryPlan.svelte';
 	import ShotCard from '$lib/ui/shots/ShotCard.svelte';
 	import TakesBand from '$lib/ui/shots/TakesBand.svelte';
@@ -67,6 +68,12 @@
 		/** A shot grew in place (true) or shrank back (false): the shell folds the scene list for the room. */
 		onGrown?: (grown: boolean) => void;
 	} = $props();
+	// ADR 0013 (#71): the show's Higgsfield link and not-filed takes, known before any price card or take list shows.
+	// Filing runs in the background after a take lands, so the status is read again a moment after the project changes.
+	$effect(() => loadFilingStatus(project.project_id));
+	let filingSeen = 0;
+	$effect(() => { const version = project.version; if (filingSeen && version !== filingSeen) refreshFilingStatus(project.project_id); filingSeen = version; });
+	const notFiled = $derived(new Set(filingStatusOf(project.project_id)?.not_filed ?? []));
 
 	let higgsfieldOpen = $state(false);
 	const importedJobs = $derived(new Set(project.production.assets.flatMap((asset) => (asset.job_id ? [asset.job_id] : []))));
@@ -816,7 +823,7 @@
 		{#if dropping}<div class="shots-drop-hint cp" aria-hidden="true">{dropHint}</div>{/if}
 		<!-- The takes band stays put under the grid, so selecting a shot never moves the page. -->
 		<div class="bands-area side-solid z-[5] p-1"><div class="bands">
-			<TakesBand title={selectedShot?.title ?? null} facts={selectedFacts} takes={selectedShot ? takesFor(draft, selectedShot.card_id, true) : []} busy={pickBusy || unsaved || shotBusy !== null} onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)} onopen={() => onOpenDetails?.()} />
+			<TakesBand title={selectedShot?.title ?? null} facts={selectedFacts} takes={selectedShot ? takesFor(draft, selectedShot.card_id, true) : []} busy={pickBusy || unsaved || shotBusy !== null} {notFiled} onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)} onopen={() => onOpenDetails?.()} />
 			<SelectionStrip project={live} selectedId={selectedShotId} read={readLengths} busy={pickBusy || unsaved || shotBusy !== null} note={pushNote} onselect={(cardId) => (selectedShotId = cardId)} onplay={() => { pushNote = ''; reviewSequence.playing = true; }} onpush={() => void pushSelection()} />
 		</div></div>
 		{#if reviewSequence.playing}<SequencePlayer {project} {onUpdated} />{/if}

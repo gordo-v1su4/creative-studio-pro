@@ -1,7 +1,13 @@
 <script lang="ts">
 	import type { Project, ProductionAsset } from '$lib/domain/schemas';
+	import { filingStatusOf, loadFilingStatus } from '$lib/ui/higgsfield-status.svelte';
 	let { project, cardId, onUpdated, disabled = false }: { project: Project; cardId: string; onUpdated: (project: Project) => void; disabled?: boolean } = $props();
 	const takes = $derived(project.production.assets.filter((take) => take.card_id === cardId && take.kind !== 'audio'));
+	// ADR 0013 (#71): a quiet "Not filed" on a Higgsfield take whose job id isn't in the show's filed map (the
+	// workspace reads the status again after a take lands).
+	$effect(() => loadFilingStatus(project.project_id));
+	const notFiled = $derived(new Set(filingStatusOf(project.project_id)?.not_filed ?? []));
+	const unfiled = $derived(takes.filter((take) => notFiled.has(take.asset_id)).length);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	async function review(take: ProductionAsset, change: { status?: ProductionAsset['review_status']; excluded?: boolean }) {
@@ -18,7 +24,7 @@
 
 {#if takes.length}
 	<details class="take-review">
-		<summary>{takes.length} take{takes.length === 1 ? '' : 's'} · review &amp; exclude</summary>
+		<summary>{takes.length} take{takes.length === 1 ? '' : 's'} · review &amp; exclude{#if unfiled}<em class="nf-count"> · {unfiled} not filed</em>{/if}</summary>
 		<p>Review status is shared by this shot. Exclude keeps one take out of picks and new cuts; Restore brings it back.</p>
 		{#if disabled}<p>Save shot edits before reviewing takes.</p>{/if}
 		{#each takes as take, i (take.asset_id)}
@@ -30,6 +36,7 @@
 					</select>
 				</label>
 				<button type="button" disabled={busy || disabled} onclick={() => void review(take, { excluded: !take.rejected })} aria-label={`${take.rejected ? 'Restore' : 'Exclude'} ${take.name}`}>{take.rejected ? 'Restore' : 'Exclude'}</button>
+				{#if notFiled.has(take.asset_id)}<em class="nf" title="Not in the show's Higgsfield project yet. Filing tries again on its own; File now is in Series.">Not filed</em>{/if}
 			</div>
 		{/each}
 		{#if error}<p role="alert">{error}</p>{/if}
@@ -46,4 +53,6 @@
 	select, button { background: var(--color-control); border: 0; border-radius: 4px; color: var(--color-ink); padding: 4px; font: inherit; }
 	select:focus-visible, button:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	.excluded span { color: var(--color-amber); text-decoration: line-through; }
+	.nf { flex: none; color: var(--color-ink-3); font: 9.5px/18px var(--font-mono); font-style: normal; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+	.nf-count { color: var(--color-ink-3); font-style: normal; }
 </style>
