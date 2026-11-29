@@ -7,7 +7,7 @@ import {
 	type PrepEntry, type PrepFile, type PrepState, type ReferenceSpec, type ScaleCheck, type PrepKind, type PrepScene
 } from '$lib/domain/prep';
 import type { StillApproval } from '$lib/domain/stills';
-import { IMAGE_MODELS, WORDING_26, highFrequencyWords, needsCleanWording, soften26, type ImageModelId } from '$lib/domain/image-models';
+import { IMAGE_MODELS, WORDING_26, highFrequencyWords, needsCleanWording, saidOutsideAvoid, soften26, type ImageModelId } from '$lib/domain/image-models';
 import { generateStructured, type AgentModelClient, type ModelImage } from './model-provider';
 import { readAgentSkill, readPromptingGuide } from './agent-skills';
 import { quoteStill, sendStill, settleStill, type StillDeps } from './stills';
@@ -414,7 +414,7 @@ export function prepQc(prompt: string, view: PrepView): string[] {
 	}
 	if (view.entry.kind === 'character') {
 		// Everything but the AVOID line: those words may appear there as things to avoid.
-		const said = prompt.split('\n').filter((line) => !/^\s*\**AVOID\**\s*:/i.test(line)).join('\n');
+		const said = saidOutsideAvoid(prompt);
 		if (/black[- ]and[- ]white|monochrome|greyscale|grayscale|desaturat|faded|washed[- ]out/i.test(said)) out.push('The sheet must be in full natural colour like the rest of the cast; take out "monochrome", "desaturated", "faded" or "black and white" (they may only appear under AVOID)');
 		if (!/^\s*\**AVOID\**\s*:.*\bfangs?\b/im.test(prompt)) out.push('Fangs must be listed under AVOID: no vampire teeth on any sheet');
 		if (preserveBody) {

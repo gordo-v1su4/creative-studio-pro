@@ -114,11 +114,14 @@ export function buildFcpxml(input: { title: string; clips: TimelineClip[]; audio
 	return lines.join('\n');
 }
 
+/** The lines a render was asked for ("720p" → 720), or NaN when the resolution does not say. */
+const renderedLines = (resolution: string | undefined) => Number(/^(\d+)p$/i.exec(resolution ?? '')?.[1] ?? Number.NaN);
+
 /** Takes in the cut that aren't at full resolution yet: rendered under 1080p, or under 1080 lines. */
 export function draftTakes(entries: Array<{ title: string; take: Pick<ProductionAsset, 'name' | 'height' | 'width' | 'generation'> | undefined }>): Array<{ title: string; name: string; why: string }> {
 	return entries.flatMap(({ title, take }) => {
 		if (!take) return [{ title, name: '(missing take)', why: 'the take is missing' }];
-		if (take.generation?.resolution === '480p' || take.generation?.resolution === '720p') return [{ title, name: take.name, why: `rendered at ${take.generation.resolution}; a 1080p take is a new render` }];
+		if (renderedLines(take.generation?.resolution) < 1080) return [{ title, name: take.name, why: `rendered at ${take.generation?.resolution}; a 1080p take is a new render` }];
 		const lines = Math.min(take.width ?? Infinity, take.height ?? Infinity);
 		if (Number.isFinite(lines) && lines < 1080) return [{ title, name: take.name, why: `${take.width}×${take.height}, under 1080` }];
 		return [];

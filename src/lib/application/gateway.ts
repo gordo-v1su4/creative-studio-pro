@@ -29,7 +29,7 @@ import {
 	setTakeTagsCommandSchema,
 	linkDraftJobsCommandSchema
 } from '$lib/domain/schemas';
-import { applyForceAdvance, applyInterviewRound, evaluateInterviewRound, applyBriefLock, isCurrentBriefLocked } from '$lib/domain/gates';
+import { applyForceAdvance, applyInterviewRound, evaluateInterviewRound, applyBriefLock, isCurrentBriefLocked, isInterviewStage } from '$lib/domain/gates';
 import { applyProjectModelChoice, applyProjectModelLock } from '$lib/domain/model-provider';
 import { uuid7ish, randomSeedHex } from '$lib/domain/ids';
 import { DEFAULT_ROSTER_COUNT, selectRoster } from '$lib/domain/roster';
@@ -708,7 +708,7 @@ export class ProjectCommandGateway {
 				(current) => {
 					// The brief is a story plan level now: it can be redrafted at any time, before or after the interview.
 					// Only a version carrying the older owner lock, with interview evidence recorded against it, stays as it was.
-					const preInterview = current.interview.rounds.length === 0 && (current.stage.id === 'S0' || current.stage.id === 'S1');
+					const preInterview = current.interview.rounds.length === 0 && isInterviewStage(current.stage.id);
 					if (isCurrentBriefLocked(current) && !preInterview) {
 						throw new Error('The locked brief is immutable');
 					}

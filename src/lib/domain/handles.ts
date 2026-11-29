@@ -47,8 +47,9 @@ const LOCK: Record<string, string> = {
 	location: 'exact location lock',
 	prop: 'exact prop lock'
 };
+const WHOLE_HANDLE = new RegExp(`^${HANDLE.source}$`);
 /** Is this one whole handle (`@Kai`), by the same rule the compile finds them with? */
-export const isHandle = (text: string) => new RegExp(`^${HANDLE.source}$`).test(text);
+export const isHandle = (text: string) => WHOLE_HANDLE.test(text);
 const norm = (handle: string) => handle.replace(/^@/, '').toLowerCase();
 
 export const imageLabel = (target: HandleTarget, image: number) => (target === 'seedance' ? `@Image_${image}` : target === 'ghost' ? `image ${image}` : `Image ${image}`);
