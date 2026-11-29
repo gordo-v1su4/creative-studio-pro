@@ -482,8 +482,8 @@
 	.say { position: absolute; top: 3px; z-index: 2; border-radius: 3px; background: #000000a6; padding: 1px 5px; color: var(--color-ink-3); font: 9.5px/1.3 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
-	/* The playhead: 1px, in the timecode's amber (thinner, operator 2026-11-28). */
-	.head { position: absolute; top: 0; bottom: -2px; z-index: 5; width: 1px; margin-left: -0.5px; background: var(--color-amber); pointer-events: none; }
+	/* The playhead: 1px, in the timecode's amber, as see-through as its tab (operator 2026-11-28). */
+	.head { position: absolute; top: 0; bottom: -2px; z-index: 5; width: 1px; margin-left: -0.5px; background: var(--color-amber); opacity: 0.7; pointer-events: none; }
 	.spd { position: relative; min-height: 80px; margin-top: 3px; }
 	.ramp { position: absolute; top: 0; }
 	@media (prefers-reduced-motion: reduce) { .clip.settle, .clip::after, .edge::after { transition: none; } }
