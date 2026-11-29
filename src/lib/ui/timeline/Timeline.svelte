@@ -354,21 +354,21 @@
 	.lbs { display: flex; width: 12px; flex: none; flex-direction: column; gap: 3px; color: var(--color-ink-3); }
 	.frame:has(.lbs) { gap: 4px; }
 	.lbs span { display: flex; align-items: center; justify-content: center; overflow: hidden; letter-spacing: 0.06em; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
-	/* Lanes about twice their old height (operator, Look fix 7): picture 80, each sound lane 40, speed 80. */
-	.l-pic { height: 80px; }
+	/* Lane heights (operator, Look fix 7): picture 120, each sound lane 80, speed 80 at the bottom. */
+	.l-pic { height: 120px; }
 	.l-trk { height: 3px; }
-	.l-wav { height: 40px; }
+	.l-wav { height: 80px; }
 	.l-spd { height: 80px; }
 	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.content { position: relative; }
 	.lanes { position: relative; display: flex; flex-direction: column; gap: 3px; }
-	.pic { position: relative; height: 80px; }
+	.pic { position: relative; height: 120px; }
 	.clip { position: absolute; top: 0; bottom: 0; z-index: 1; overflow: hidden; border-radius: 2px; background: var(--color-raised); cursor: grab; }
 	.clip:active { cursor: grabbing; }
 	.clip .strip { position: absolute; inset: 0; opacity: 0.55; pointer-events: none; }
 	.clip[data-now] .strip { opacity: 1; }
-	/* The selected clip: a teal rectangle at each end. */
-	.clip[data-focus]::before, .clip[data-focus]::after { content: ''; position: absolute; top: 0; bottom: 0; z-index: 2; width: 3px; background: var(--color-teal); pointer-events: none; }
+	/* The selected clip (the one whose speed ramp is open): a quiet 2px mark at each end, not a border. */
+	.clip[data-focus]::before, .clip[data-focus]::after { content: ''; position: absolute; top: 0; bottom: 0; z-index: 2; width: 2px; background: oklch(.62 .004 70); pointer-events: none; }
 	.clip[data-focus]::before { left: 0; }
 	.clip[data-focus]::after { right: 0; }
 	.clip.lifted { z-index: 3; opacity: 0.9; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
@@ -390,14 +390,16 @@
 	/* The progress bar is a 3px line now (it was an 8px band); it still takes a press 6px above and below. */
 	.trk { position: relative; height: 3px; border-radius: 2px; background: oklch(.235 .002 70); cursor: ew-resize; touch-action: none; }
 	.trk::before { content: ''; position: absolute; inset: -6px 0; }
-	.trk i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--color-graphite-400); pointer-events: none; }
-	.wav { position: relative; height: 40px; overflow: hidden; border-radius: 2px; background: oklch(.155 .002 70); pointer-events: none; }
+	/* What has played: the timecode's amber, dimmed, so it reads with the playhead and is not plain white. */
+	.trk i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: color-mix(in oklch, var(--color-amber) 55%, transparent); pointer-events: none; }
+	.wav { position: relative; height: 80px; overflow: hidden; border-radius: 2px; background: oklch(.155 .002 70); pointer-events: none; }
 	/* What a sound lane is and where it goes, held at the view's left edge. */
 	.say { position: absolute; top: 3px; z-index: 2; border-radius: 3px; background: #000000a6; padding: 1px 5px; color: var(--color-ink-3); font: 9.5px/1.3 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
 	.beat { position: absolute; top: 0; bottom: 0; width: 1px; background: #ffffff26; }
-	.head { position: absolute; top: -2px; bottom: -2px; z-index: 5; width: 3px; margin-left: -1px; background: oklch(.952 .004 70); pointer-events: none; }
+	/* The playhead: 2px, in the timecode's amber. */
+	.head { position: absolute; top: -2px; bottom: -2px; z-index: 5; width: 2px; margin-left: -1px; background: var(--color-amber); pointer-events: none; }
 	.spd { position: relative; min-height: 80px; margin-top: 3px; }
 	.ramp { position: absolute; top: 0; }
 	@media (prefers-reduced-motion: reduce) { .clip.settle, .edge::after { transition: none; } }

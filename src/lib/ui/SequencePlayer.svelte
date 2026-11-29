@@ -995,7 +995,7 @@
 
 {#if inline}
 	<!-- A step of the Cut stage: header, picture, transport and lanes in the work area (slice 7). -->
-	<div class={['inline', lanes === 'edit' && 'edit']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
+	<div class={['inline', lanes === 'edit' && 'edit', cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
 		<div class="bar">
 			<span class="code teal">v{shownVersion}</span>
 			<h1>{cut?.name ?? ''}</h1>
@@ -1334,18 +1334,20 @@
 	 * (--deck-room); then it narrows, centred, and the spare width shows as black bars at the left and right.
 	 * Spare height never sits above or below the picture: it goes to the deck, under the lanes.
 	 */
-	.inline.edit { --deck-room: 372px; container-type: size; }
+	/* Header 36 + deck margins 20 + transport 38 + lanes 311 (picture, scrub, take sound, speed); a song lane adds 83. */
+	.inline.edit { --deck-room: 410px; container-type: size; }
+	.inline.edit.sung { --deck-room: 493px; }
 	.inline.edit .picture { flex: none; min-height: 0; margin: 2px 14px 0; padding: 0; border-radius: 6px; background: #000; }
 	.inline.edit .pin { height: auto; width: max(212px, min(100%, calc((100cqh - var(--deck-room)) * 16 / 9))); }
-	/* The deck: transport and lanes on one raised graphite surface, a 1px highlight along its top. */
+	/* The deck: transport and lanes on one flat graphite surface, no top highlight or depth (operator). */
 	.inline .deck { display: flex; min-height: 0; flex-direction: column; }
-	.inline.edit .deck { flex: 1; margin: 8px 14px 12px; border-radius: 8px; background: linear-gradient(180deg, oklch(.175 .003 70), oklch(.135 .002 70) 70%); box-shadow: inset 0 1px 0 #ffffff0f; }
+	.inline.edit .deck { flex: 1; margin: 8px 14px 12px; border-radius: 8px; background: oklch(.145 .002 70); }
 	.inline .transport { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 10px 2px; }
 	.inline.edit .transport { gap: 3px; padding: 8px 10px 4px; }
 	.ib { display: inline-flex; width: 22px; height: 22px; flex: none; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: none; padding: 0; color: var(--color-ink-3); cursor: pointer; }
 	/* Bigger transport keys (operator): 26px, square-ish, under the 28px ceiling; play sits on a tonal fill. */
 	.inline.edit .ib { width: 30px; height: 26px; color: var(--color-ink-2); }
-	.inline.edit .ib.play { width: 38px; background: var(--color-control); box-shadow: inset 0 1px 0 #ffffff0d; }
+	.inline.edit .ib.play { width: 38px; background: var(--color-control); }
 	.inline.edit .ib.play:hover:not(:disabled) { background: oklch(.26 .0039 70); }
 	.ib:hover:not(:disabled) { color: var(--color-ink); }
 	.ib.play { color: var(--color-ink); }
@@ -1367,7 +1369,7 @@
 	.inline .said.bad { color: #ff7a6b; }
 	@media (pointer: coarse) { .ib, .inline.edit .ib { width: 36px; height: 36px; } }
 	/* A phone: no side bars, the picture takes the column and the deck runs under it at its own height. */
-	@media (max-width: 767px) { .inline.edit .picture { margin-inline: 10px; } .inline.edit .pin { width: 100%; } .inline.edit .deck { margin-inline: 10px; } }
+	@media (max-width: 767px) { .inline.edit { container-type: inline-size; overflow-y: auto; } .inline.edit .picture { margin-inline: 10px; } .inline.edit .pin { width: 100%; } .inline.edit .deck { flex: none; margin-inline: 10px; } }
 
 	.entry-details { display: flex; flex-direction: column; gap: 14px; padding: 12px 8px 10px; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
 	.entry-details section { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
