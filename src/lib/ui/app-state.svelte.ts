@@ -44,6 +44,16 @@ class AppUiState {
 		else this.activeProject = project;
 	}
 
+	/**
+	 * Adopts a project only while it is the one open. Work that ends after the operator moved to another project (an
+	 * Agent action) leaves the open one alone; its own project has the saved result when it is opened again.
+	 */
+	adoptIfOpen(project: Project): boolean {
+		if (this.activeProject?.project_id !== project.project_id) return false;
+		this.adoptActiveProject(project);
+		return true;
+	}
+
 	async refreshCapabilities(): Promise<void> {
 		this.capabilitiesLoading = true;
 		this.capabilitiesError = null;
