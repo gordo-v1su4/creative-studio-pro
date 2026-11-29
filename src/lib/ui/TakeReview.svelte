@@ -37,12 +37,13 @@
 {/if}
 
 <style>
-	.take-review { border-top: 1px solid oklch(.301 .004 70); margin-top: 8px; padding-top: 8px; color: oklch(.808 .004 70); font-size: 11px; }
+	.take-review { margin-top: 8px; border-radius: 6px; background: var(--color-panel); padding: 8px 10px; color: var(--color-ink-2); font-size: 11px; }
 	summary { cursor: pointer; }
-	p { color: oklch(.672 .004 70); line-height: 1.5; margin: 8px 0; }
-	.take-review div { border-top: 1px solid oklch(.261 .004 70); padding: 8px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+	p { color: var(--color-ink-3); line-height: 1.5; margin: 8px 0; }
+	.take-review div { padding: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 	span { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	label { display: flex; align-items: center; gap: 5px; flex: 1; }
-	select, button { background: oklch(.215 .004 70); border: 1px solid oklch(.366 .004 70); border-radius: 4px; color: oklch(.850 .004 70); padding: 4px; font: inherit; }
-	.excluded span { color: #f2c14e; text-decoration: line-through; }
+	select, button { background: var(--color-control); border: 0; border-radius: 4px; color: var(--color-ink); padding: 4px; font: inherit; }
+	select:focus-visible, button:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
+	.excluded span { color: var(--color-amber); text-decoration: line-through; }
 </style>

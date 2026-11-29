@@ -76,6 +76,6 @@
 </section>
 
 <style>
-	.field { flex: 1; min-width: 0; border: 1px solid #26383f; background: #0a0d11; padding: 4px 8px; color: #bce6e8; font: 12px var(--font-mono); outline: none; }
-	.field:focus { border-color: #4ee8d2; }
+	.field { flex: 1; min-width: 0; border: 0; border-radius: 5px; background: var(--color-raised); padding: 4px 8px; color: var(--color-ink); font: 12px var(--font-mono); outline: none; }
+	.field:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 </style>
