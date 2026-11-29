@@ -18,7 +18,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { isFlat, programElapsed } from '$lib/media/speed-curve';
-	import { edgeTargets, inTrimStarts, pickedRun, placeEdge, rulerTicks } from '$lib/domain/cut-edits';
+	import { edgeSnaps, inTrimStarts, pickedRun, placeEdge, rulerTicks, takeSecondsFor } from '$lib/domain/cut-edits';
 	import Filmstrip from './Filmstrip.svelte';
 	import Waveform from './Waveform.svelte';
 
@@ -128,7 +128,7 @@
 	let scrollX = $state(0);
 	let zoomTouched = false;
 	type Gesture =
-		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[]; length: number; origin: number; snaps: number[] }
+		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[]; length: number; snaps: number[] }
 		| { kind: 'move'; clip: number; from: number; count: number; startX: number; dx: number; moved: boolean; scale: number; starts: number[] }
 		| { kind: 'seek' };
 	let gesture = $state<Gesture | null>(null);
@@ -249,10 +249,10 @@
 		if (offset < EDGE || rect.right - event.clientX < EDGE) {
 			if (!pickedSet.has(id)) onpick?.(clip, 'only');
 			const edge = offset < EDGE ? 'in' : 'out';
-			// Where the edge sits in program time when the drag starts; the pointer moves it one take second per program second.
-			const origin = liveStarts[clip] + (edge === 'out' ? lengths[clip] : 0);
-			const snaps = edgeTargets(liveStarts, lengths, clip, programTime).map((at) => clips[clip][edge] + (at - origin));
-			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts], length: lengths[clip], origin, snaps };
+			// Snap targets are program time; through the clip's ramp they become take seconds for this edge, so a snapped
+			// edge sits on its target in the cut at any speed. The edge follows the pointer the same way.
+			const snaps = edgeSnaps(liveStarts, lengths, clip, programTime, edge, clips[clip]);
+			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts], length: lengths[clip], snaps };
 		} else {
 			// A picked clip in a side-by-side picked run carries the run; any other clip moves alone and is picked.
 			const run = pickedSet.has(id) ? pickedRun(clips.map((c) => c.id), picked) : null;
@@ -267,8 +267,9 @@
 		if (gesture.kind === 'seek') onseek(programAt(event.clientX));
 		else if (gesture.kind === 'trim') {
 			const g = gesture;
-			const raw = g.start + (event.clientX - g.startX) / g.scale;
-			ontrim(g.clip, g.edge, placeEdge(raw, { fps, snaps: g.snaps, tolerance: SNAP_PX / g.scale, free: event.altKey }));
+			const speed = clips[g.clip]?.speed;
+			const raw = g.start + takeSecondsFor(speed, (event.clientX - g.startX) / g.scale);
+			ontrim(g.clip, g.edge, placeEdge(raw, { fps, snaps: g.snaps, tolerance: takeSecondsFor(speed, SNAP_PX / g.scale), free: event.altKey }));
 		}
 		else {
 			gesture.dx = event.clientX - gesture.startX;
