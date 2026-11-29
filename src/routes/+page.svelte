@@ -59,7 +59,7 @@
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { sceneRoomLink } from '$lib/domain/review-room-links';
-	import { SEED, connect, deriveSpine, disconnect, linksOf, spineOf, type SpineLink } from '$lib/domain/spine';
+	import { SEED, connect, deriveSpine, disconnect, linksOf, orderLinks, putAfter, spineOf, takeOut, type SpineLink } from '$lib/domain/spine';
 	import type { Project, ProjectSummary, CanvasLayout, ShotReference } from '$lib/domain/schemas';
 	import { previousPick } from '$lib/domain/shot-references';
 	import { prepEntries } from '$lib/domain/prep';
@@ -533,9 +533,14 @@
 				return { id: `${source}->${id}`, source, target: id, animated: true, deletable: false };
 			})];
 		}
-		// A group's board: one link from each shot to the next in story order (linedShots), drawn, not edited here.
-		const lined = linedShots(project);
-		if (lined.length > 1) return [...voiceEdges.map((edge) => ({ ...edge, deletable: false })), ...lined.slice(1).map((to, i) => ({ id: `${lined[i]}->${to}`, type: 'spine', source: lined[i], target: to, selectable: false, deletable: false, reconnectable: false }))];
+		// A group's board: one link from each shot to the next in story order, between the shots on the spine (a shot taken
+		// out of the order sits unlinked at the end). Unhook, Delete and dragging an end edit the order (takeOut, putAfter).
+		if (linedShots(project).length) {
+			const ordered = deriveSpine(project.production.cards, orderLinks(project.production));
+			const onSpine = new Set(ordered.ok ? ordered.chain.map((card) => card.card_id) : []);
+			const linked = linedShots(project).filter((id) => onSpine.has(id));
+			return [...voiceEdges.map((edge) => ({ ...edge, deletable: false })), ...linked.slice(1).map((to, i) => ({ id: `${linked[i]}->${to}`, type: 'spine', source: linked[i], target: to, reconnectable: true, data: { spine: true, lined: true } }))];
+		}
 		// Spine links are the editable connectors: drag an end to rehook, drop it on empty canvas or press Delete to unhook.
 		const storyEdges = linksOf(project.production).map(({ from, to }) => {
 			const source = from === SEED ? project.seed.seed_id : from;
@@ -552,9 +557,12 @@
 		sendBoardCommand({ command: 'rewire_spine', links });
 	}
 
+	/** On a lined-up group board a link says "this shot comes next": hooking one puts the shot there (putAfter). */
+	const linedBoard = () => !!activeProject && linedShots(activeProject).length > 0;
+
 	function wouldConnect(from: string, to: string): SpineLink[] | null {
 		if (!activeProject || !isBeat(to) || (from !== SEED && !isBeat(from)) || from === to) return null;
-		const links = connect(linksOf(activeProject.production), from, to);
+		const links = linedBoard() ? putAfter(orderLinks(activeProject.production), from, to) : connect(linksOf(activeProject.production), from, to);
 		return deriveSpine(activeProject.production.cards, links).ok ? links : null;
 	}
 
@@ -570,6 +578,12 @@
 	function onSpineReconnect(oldEdge: Edge, connection: { source: string; target: string }) {
 		if (!activeProject) return;
 		const from = linkEnd(connection.source);
+		if (oldEdge.data?.lined) {
+			const moved = wouldConnect(from, connection.target);
+			if (moved) rewire(moved);
+			else adoptProject(activeProject);
+			return;
+		}
 		const links = connect(disconnect(linksOf(activeProject.production), linkEnd(oldEdge.source), oldEdge.target), from, connection.target);
 		if (deriveSpine(activeProject.production.cards, links).ok) rewire(links);
 		else adoptProject(activeProject);
@@ -578,6 +592,7 @@
 	function onSpineReconnectEnd(_event: MouseEvent | TouchEvent, edge: Edge, _handle: unknown, state: { isValid: boolean | null }) {
 		// Dropped on empty canvas: the connector comes off.
 		if (!activeProject || state.isValid || !edge.data?.spine) return;
+		if (edge.data?.lined) return rewire(takeOut(orderLinks(activeProject.production), edge.target));
 		rewire(disconnect(linksOf(activeProject.production), linkEnd(edge.source), edge.target));
 	}
 
@@ -585,7 +600,7 @@
 		// Only spine connectors can be deleted from the board; shots, seed and voices stay.
 		const spine = doomed.filter((edge) => edge.data?.spine);
 		if (spine.length === 0 || !activeProject) return false;
-		rewire(spine.reduce((links, edge) => disconnect(links, linkEnd(edge.source), edge.target), linksOf(activeProject.production)));
+		rewire(spine.reduce((links, edge) => (edge.data?.lined ? takeOut(links, edge.target) : disconnect(links, linkEnd(edge.source), edge.target)), linedBoard() ? orderLinks(activeProject.production) : linksOf(activeProject.production)));
 		return { nodes: [], edges: spine };
 	}
 
@@ -1750,7 +1765,7 @@
 						minZoom={0.25}
 						maxZoom={4}
 						fitView={false}
-						nodesConnectable={(activeProject?.production.cards.length ?? 0) > 0 && linedShots(activeProject!).length === 0}
+						nodesConnectable={(activeProject?.production.cards.length ?? 0) > 0}
 						isValidConnection={validSpineConnection}
 						onconnect={onSpineConnect}
 						onreconnect={onSpineReconnect}

@@ -2,9 +2,9 @@
 	import { BaseEdge, EdgeLabel, EdgeReconnectAnchor, getBezierPath, useSvelteFlow, type EdgeProps } from '@xyflow/svelte';
 
 	/**
-	 * A spine connector. Click it to select it: an Unhook key appears on the line
-	 * and grab points at both ends. Unhook (or Delete) removes the link; drag an
-	 * end onto another beat to rehook it there, or onto empty canvas to unhook it.
+	 * A link in the story order. Click it to select it: an Unhook key appears on the line
+	 * and grab points at both ends. Unhook (or Delete) takes the next shot out of the order;
+	 * drag an end onto another shot to put that shot there, or onto empty canvas to unhook.
 	 */
 	let { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, markerEnd, style }: EdgeProps = $props();
 	let [path, labelX, labelY] = $derived(getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }));
@@ -18,7 +18,7 @@
 {/if}
 {#if selected && !reconnecting}
 	<EdgeLabel x={labelX} y={labelY} transparent selectEdgeOnClick={false}>
-		<button type="button" class="unhook nodrag nopan" onclick={() => void flow.deleteElements({ edges: [{ id }] })} title="Unhook this link (Delete). To hook it elsewhere, drag one of its round ends onto another beat.">× Unhook</button>
+		<button type="button" class="unhook nodrag nopan" onclick={() => void flow.deleteElements({ edges: [{ id }] })} title="Take the next shot out of the order (Delete); it waits, unlinked, at the end of the group. To move a shot instead, drag an end of the link onto another shot.">× Unhook</button>
 	</EdgeLabel>
 {/if}
 {#if selected}

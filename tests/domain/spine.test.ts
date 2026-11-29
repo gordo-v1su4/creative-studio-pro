@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { SEED, connect, defaultLinks, deriveSpine, disconnect, type SpineLink } from '../../src/lib/domain/spine';
+import { SEED, connect, defaultLinks, deriveSpine, disconnect, orderLinks, putAfter, takeOut, type SpineLink } from '../../src/lib/domain/spine';
 import type { StoryCard } from '../../src/lib/domain/schemas';
 
 const beat = (id: string, order: number): StoryCard => ({
@@ -52,5 +52,45 @@ describe('spine derivation', () => {
 		const moved = connect(disconnect(start, 'c', 'd'), 'a', 'd'); // a now leads to d; b loses its way in
 		expect(spine(moved)).toEqual({ chain: ['a', 'd'], off: ['b', 'c'] });
 		expect(spine(connect(moved, 'd', 'b'))).toEqual({ chain: ['a', 'd', 'b', 'c'], off: [] });
+	});
+});
+
+describe('editing the order from a lined-up board (Look fix 6)', () => {
+	const full = [link(SEED, 'a'), link('a', 'b'), link('b', 'c'), link('c', 'd')];
+
+	test('taking a beat out closes the gap round it and leaves it off the spine', () => {
+		expect(spine(takeOut(full, 'b'))).toEqual({ chain: ['a', 'c', 'd'], off: ['b'] });
+	});
+
+	test('taking out the first or last beat keeps the rest in order', () => {
+		expect(spine(takeOut(full, 'a'))).toEqual({ chain: ['b', 'c', 'd'], off: ['a'] });
+		expect(spine(takeOut(full, 'd'))).toEqual({ chain: ['a', 'b', 'c'], off: ['d'] });
+	});
+
+	test('putting a beat after another moves it there and closes its old gap', () => {
+		expect(spine(putAfter(full, 'a', 'd'))).toEqual({ chain: ['a', 'd', 'b', 'c'], off: [] });
+		expect(spine(putAfter(full, 'c', 'a'))).toEqual({ chain: ['b', 'c', 'a', 'd'], off: [] });
+	});
+
+	test('putting an off-spine beat after a beat brings it back in', () => {
+		expect(spine(putAfter(takeOut(full, 'b'), 'c', 'b'))).toEqual({ chain: ['a', 'c', 'b', 'd'], off: [] });
+	});
+
+	test('putting a beat after itself or where it already is changes nothing', () => {
+		expect(spine(putAfter(full, 'b', 'b'))).toEqual(spine(full));
+		expect(spine(putAfter(full, 'a', 'b'))).toEqual(spine(full));
+	});
+});
+
+describe('the order a lined-up board edits', () => {
+	const production = (links?: SpineLink[]) => ({ cards, links }) as unknown as Parameters<typeof orderLinks>[0];
+
+	test('a project with a chain from the seed edits its own links', () => {
+		const links = [link(SEED, 'b'), link('b', 'a')];
+		expect(orderLinks(production(links))).toEqual(links);
+	});
+
+	test('a project never wired from the seed edits its card order', () => {
+		expect(spine(orderLinks(production([link('c', 'd')])))).toEqual({ chain: ['a', 'b', 'c', 'd'], off: [] });
 	});
 });
