@@ -2,7 +2,7 @@
  * Edits on a cut's entries, in whole frames (spec: Cut editing tools, #75). Pure: the player and the
  * timeline call it, nothing here touches the DOM.
  */
-import { fitSpeed, isFlat, normalizeSpeed, rateAt, simplifySpeed, type SpeedPoint } from '../media/speed-curve';
+import { fitSpeed, isFlat, normalizeSpeed, programElapsed, rateAt, simplifySpeed, type SpeedPoint } from '../media/speed-curve';
 
 /** The cut's frame rate: the rate most of its takes report, 24 when they report none. */
 export function cutFps(rates: Array<number | undefined>): number {
@@ -26,6 +26,26 @@ export function edgeTargets(starts: number[], lengths: number[], skip: number, p
 	starts.forEach((start, i) => { if (i !== skip) { add(start); add(start + lengths[i]); } });
 	add(playhead);
 	return targets;
+}
+
+/**
+ * Take seconds that play in `program` seconds of the cut on an entry with this ramp. A ramp is laid over the kept span,
+ * so trimming stretches it, and the entry's length moves by the same factor everywhere: at 2× an edge moved 2 take
+ * seconds moves the entry's edge 1 program second.
+ */
+export function takeSecondsFor(speed: readonly SpeedPoint[] | null | undefined, program: number): number {
+	if (isFlat(speed)) return program;
+	return program / programElapsed(speed, 1);
+}
+
+/**
+ * The snap targets for trimming entry `clip`'s edge, as take seconds for that edge: each lands the entry's edge exactly
+ * on a target in program time, through the entry's ramp. Trimming out, the entry's start holds; trimming in, its end
+ * holds (inTrimStarts), so either way the edge is moved by the program distance to the target.
+ */
+export function edgeSnaps(starts: number[], lengths: number[], clip: number, playhead: number, edge: 'in' | 'out', take: { in: number; out: number; speed?: readonly SpeedPoint[] | null }): number[] {
+	const origin = starts[clip] + (edge === 'out' ? lengths[clip] : 0);
+	return edgeTargets(starts, lengths, clip, playhead).map((at) => take[edge] + takeSecondsFor(take.speed, at - origin));
 }
 
 /**

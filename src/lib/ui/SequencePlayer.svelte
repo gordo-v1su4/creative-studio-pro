@@ -38,6 +38,7 @@
 	import { canRedo, canUndo, emptyHistory, record, redo, redoLabel, undo, undoLabel } from '$lib/domain/undo-history';
 	import { shotCardFacts } from '$lib/domain/shot-card';
 	import { pickFor } from '$lib/domain/takes';
+	import { saveQueue } from '$lib/ui/save-queue';
 
 	/**
 	 * Rough-cut review of a selection or a cut: each clip's kept span (in → out) plays
@@ -119,7 +120,8 @@
 	let draw: ((view: GPUTextureView) => void) | null = null;
 	let frame = 0;
 	let lastTick = 0;
-	let saveTimer: ReturnType<typeof setTimeout> | null = null;
+	/** Edits save half a second after they settle; Lock and push flush it first so they carry the last edit. */
+	const saves = saveQueue(save, 500);
 
 	const current = $derived(clips[index]);
 	const lengths = $derived(clips.map((clip) => programElapsed(clip.speed, clip.out - clip.in)));
@@ -1036,16 +1038,15 @@
 	function scheduleSave() {
 		if (readOnly || matchPreview) return;
 		saveState = 'saving';
-		if (saveTimer) clearTimeout(saveTimer);
-		saveTimer = setTimeout(() => void save(), 500);
+		saves.schedule();
 	}
 
-	/** Write any pending edit now (before a push, so it carries the same version). */
-	async function flushSave() {
-		if (!saveTimer || saveState !== 'saving') return;
-		clearTimeout(saveTimer);
-		saveTimer = null;
-		await save();
+	/**
+	 * Write any pending edit now, and wait for one already on its way (before a push or a Lock, so it carries the same
+	 * version and every edit). False when the write failed.
+	 */
+	export function flushSave(): Promise<boolean> {
+		return saves.flush();
 	}
 
 	async function post(path: string, body: Record<string, unknown>): Promise<Project> {
@@ -1065,8 +1066,7 @@
 		card_id: clip.cardId, asset_id: clip.assetId, in_s: clip.in, out_s: clip.out, ...(clip.speed ? { speed: clip.speed } : {})
 	}));
 
-	async function save() {
-		saveTimer = null;
+	async function save(): Promise<boolean> {
 		// Every clip's real length is in before anything is written.
 		await allRead;
 		try {
@@ -1085,9 +1085,11 @@
 				await post('production', { mode: 'save', expected_version: project.version, production: { ...project.production, assets } });
 			}
 			saveState = 'saved';
+			return true;
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : 'Save failed';
 			saveState = '';
+			return false;
 		}
 	}
 
@@ -1228,7 +1230,7 @@
 			for (const voice of voices.values()) releaseVoice(voice);
 			voices.clear();
 			clearSeekPreview();
-			if (saveTimer) clearTimeout(saveTimer);
+			saves.cancel();
 		};
 	});
 </script>

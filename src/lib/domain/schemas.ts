@@ -934,6 +934,8 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.shot_references_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	// Trailer House: seeds, logline rounds, the pick and its blueprint.
 	z.object({ type: z.literal('project.trailer_house_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	// "Make this": one pitched logline picked; it becomes the logline and the brief's source. Earlier picks were logged as trailer_house_set.
+	z.object({ type: z.literal('project.pitch_picked.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	// A story plan level approved (brief, acts, scenes, story beats, shot list): its codes are fixed from here on.
 	z.object({ type: z.literal('project.story_level_approved.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema })
 ]);
@@ -1037,6 +1039,9 @@ export const saveProductionCommandSchema = z.object({
 });
 
 // Takes on beats: the pick and rejection are per-take commands, never a whole-production save.
+/** "Make this": which pitched logline, by its round and its place in that round. */
+export const pickPitchCommandSchema = z.object({ round: z.number().int().nonnegative(), index: z.number().int().nonnegative() });
+
 export const setPickCommandSchema = z.object({
 	command: z.literal('set_pick'),
 	project_id: idSchema,

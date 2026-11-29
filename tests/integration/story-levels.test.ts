@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ProjectStore } from '../../src/lib/adapters/project-store';
 import { ProjectCommandGateway } from '../../src/lib/application/gateway';
-import { productionStateSchema, type Project } from '../../src/lib/domain/schemas';
+import { ledgerEventSchema, productionStateSchema, type Project } from '../../src/lib/domain/schemas';
 import { levelsOf, shotCodeOf, STORY_LEVELS } from '../../src/lib/domain/story-levels';
 
 const roots: string[] = [];
@@ -102,4 +102,33 @@ test('a scene added after the scenes were approved is named when they are approv
 	const again = await gateway.approveStoryLevel(saved.data.project_id, saved.data.version, { level: 'scenes' });
 	if (!again.ok) throw new Error(again.error.message);
 	expect(again.data.production.story_plan!.sections[0].scenes.map((scene) => scene.scene_code)).toEqual(['VHA', 'CMP']);
+});
+
+test('an approval refuses only for its own reasons; anything else it throws is a store error (PR #86 review)', async () => {
+	const { project } = await setup();
+	// A stored project missing its production makes the approval itself fault, which is not the operator's to fix.
+	const broken = { ...project, production: undefined } as unknown as Project;
+	const store = { updateProject: async (_id: string, _v: number, change: (p: Project) => Project) => change(broken) } as unknown as ProjectStore;
+	const outcome = await new ProjectCommandGateway(store).approveStoryLevel(project.project_id, project.version, { level: 'brief' });
+	expect(outcome).toMatchObject({ ok: false, error: { code: 'STORE_ERROR' } });
+});
+
+test('a pitch pick is checked like any command and logged as its own event (PR #86 review)', async () => {
+	const { root, gateway, project } = await setup();
+	const now = new Date().toISOString();
+	const pitch = { logline: 'Kai breaks blood law.', description: 'A night shift goes wrong.' };
+	const housed = await gateway.setTrailerHouse(project.project_id, project.version, { target: { model: 'seedance-2.5', seconds: 12, aspect: '16:9' }, seeds: 's', character: '', character_image: null, renders: [], rounds: [{ seeds: 's', pitches: [pitch, pitch, pitch], model: 'k3', created_at: now }], picked: null, blueprint: null, characters: null, outline: null, updated_at: now } as never);
+	if (!housed.ok) throw new Error(housed.error.message);
+	const at = housed.data;
+	expect(await gateway.pickPitch(at.project_id, at.version, { round: -1, index: 0 })).toMatchObject({ ok: false, error: { code: 'INVALID_COMMAND' } });
+	expect(await gateway.pickPitch(at.project_id, at.version, { round: '0', index: 0 })).toMatchObject({ ok: false, error: { code: 'INVALID_COMMAND' } });
+	expect(await gateway.pickPitch(at.project_id, at.version, { round: 0, index: 3 })).toMatchObject({ ok: false, error: { code: 'INVALID_COMMAND', message: 'That pitch is not on record' } });
+	const picked = await gateway.pickPitch(at.project_id, at.version, { round: 0, index: 0 });
+	expect(picked).toMatchObject({ ok: true, data: { trailer_house: { picked: { round: 0, index: 0 } } } });
+	const lines = (await readFile(join(root, project.project_id, 'ledger.jsonl'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
+	const last = JSON.parse(lines.at(-1)!);
+	expect(last.type).toBe('project.pitch_picked.v1');
+	expect(ledgerEventSchema.safeParse(last).success).toBe(true);
+	// The ledger still folds back to the same project, picks logged before this event type included.
+	expect((await new ProjectStore({ root }).readProject(project.project_id))?.trailer_house?.picked).toEqual({ round: 0, index: 0 });
 });

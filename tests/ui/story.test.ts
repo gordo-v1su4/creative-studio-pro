@@ -107,3 +107,10 @@ test('the idea tools are Agent actions now: the panels they lived in are gone (d
 	expect(() => read('src/lib/ui/TrailerHousePanel.svelte')).toThrow();
 	expect(() => read('src/lib/ui/BriefPanel.svelte')).toThrow();
 });
+
+test('Agent work that finishes after the operator moved to another project leaves the open one alone (PR #86 review)', () => {
+	const state = read('src/lib/ui/app-state.svelte.ts');
+	expect(work).toContain('if (next) ui.adoptIfOpen(next);');
+	expect(work).not.toContain('ui.adoptActiveProject(next)');
+	expect(state).toMatch(/adoptIfOpen\(project: Project\): boolean \{\s*if \(this\.activeProject\?\.project_id !== project\.project_id\) return false;\s*this\.adoptActiveProject\(project\);\s*return true;/);
+});

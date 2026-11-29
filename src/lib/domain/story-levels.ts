@@ -237,22 +237,25 @@ function nameShots(project: Project): StoryCard[] {
 	return cards.map((card) => (card.shot_number === undefined && numbers[card.card_id] !== undefined ? { ...card, scene_code: groups.get(card.group_id!)!, shot_number: numbers[card.card_id] } : card));
 }
 
+/** Why a level cannot be approved yet: the operator's to fix, unlike any other error from an approval. */
+export class LevelRefusal extends Error {}
+
 /**
  * Approve a level: record it and give its things their codes, once. Approving again later names only what was
- * added since. Throws with the reason when the level cannot be approved yet.
+ * added since. Throws a LevelRefusal with the reason when the level cannot be approved yet.
  */
 export function applyLevelApproval(project: Project, level: StoryLevel, now: string, input: { show_code?: string; project_code?: string } = {}): Project {
 	const allowed = canApprove(level, levelsOf(project));
-	if (!allowed.ok) throw new Error(allowed.why);
+	if (!allowed.ok) throw new LevelRefusal(allowed.why);
 	const levels: StoryLevels = { ...project.production.story_levels, approved: { ...approvalsOf(project), [level]: now } };
 	let production = project.production;
 	if (level === 'brief') {
 		const room = project.review_room;
 		const show = input.show_code ?? levels.show_code ?? room?.show_code ?? suggestCode(project.brief_state.versions.at(-1)?.title ?? project.title);
 		const code = input.project_code ?? levels.project_code ?? room?.code ?? 'TR100';
-		if (!CODE_PATTERN.test(show)) throw new Error('A show code is three capital letters');
-		if (!PROJECT_CODE_PATTERN.test(code)) throw new Error('A project code is TR or EP and three digits, like TR100');
-		if (room && (room.show_code !== show || room.code !== code)) throw new Error(`Review Room already knows this project as ${room.show_code} ${room.code}`);
+		if (!CODE_PATTERN.test(show)) throw new LevelRefusal('A show code is three capital letters');
+		if (!PROJECT_CODE_PATTERN.test(code)) throw new LevelRefusal('A project code is TR or EP and three digits, like TR100');
+		if (room && (room.show_code !== show || room.code !== code)) throw new LevelRefusal(`Review Room already knows this project as ${room.show_code} ${room.code}`);
 		levels.show_code = show; levels.project_code = code;
 		// A project still called by its first sentence (the front door's working title) takes the brief's title.
 		const named = project.brief_state.versions.at(-1)?.title;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cutEditsOpen, cutFps, dropPicked, edgeTargets, inTrimStarts, joinRamps, layRamp, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, splitEntry, wholeFrame } from '../../src/lib/domain/cut-edits';
+import { cutEditsOpen, cutFps, dropPicked, edgeSnaps, edgeTargets, takeSecondsFor, inTrimStarts, joinRamps, layRamp, moveRun, pickedRun, pickEntries, placeEdge, rulerTicks, splitEntry, wholeFrame } from '../../src/lib/domain/cut-edits';
 import { programElapsed, rateAt, type SpeedPoint } from '../../src/lib/media/speed-curve';
 
 describe('cutFps', () => {
@@ -35,6 +35,58 @@ describe('edgeTargets', () => {
 	});
 	test('shared edges are listed once', () => {
 		expect(edgeTargets(starts, lengths, 2, 0)).toEqual([0, 2, 5]);
+	});
+});
+
+describe('edgeSnaps (trim snaps on ramped clips, PR #86 review)', () => {
+	const twoX: SpeedPoint[] = [{ x: 0, rate: 2 }, { x: 1, rate: 2 }];
+	const ramp: SpeedPoint[] = [{ x: 0, rate: 1 }, { x: 1, rate: 2 }];
+	// Entry 1 keeps 4s of take (1s→5s); at 2× it plays for 2s of the cut, from 2s to 4s.
+	const starts = [0, 2, 4];
+	const lengths = [2, 2, 3];
+
+	test('at 1× an edge moves one take second per program second, as before', () => {
+		const clip = { in: 1, out: 3, speed: undefined };
+		expect(edgeSnaps([0, 2, 4], [2, 2, 3], 1, 0, 'out', clip)).toEqual(edgeTargets([0, 2, 4], [2, 2, 3], 1, 0).map((at) => 3 + (at - 4)));
+		expect(edgeSnaps([0, 2, 4], [2, 2, 3], 1, 0, 'in', clip)).toEqual(edgeTargets([0, 2, 4], [2, 2, 3], 1, 0).map((at) => 1 + (at - 2)));
+		expect(takeSecondsFor(undefined, 1.5)).toBe(1.5);
+	});
+
+	test('on a 2× ramp a snapped out-edge ends the entry exactly on the target', () => {
+		const clip = { in: 1, out: 5, speed: twoX };
+		const targets = edgeTargets(starts, lengths, 1, 3.5);
+		const snaps = edgeSnaps(starts, lengths, 1, 3.5, 'out', clip);
+		targets.forEach((target, i) => {
+			if (snaps[i] <= clip.in) return;
+			expect(starts[1] + programElapsed(twoX, snaps[i] - clip.in)).toBeCloseTo(target, 9);
+		});
+		// The next entry's end (7s) is 3 program seconds past this end: 6 take seconds at 2×.
+		expect(snaps[targets.indexOf(7)]).toBeCloseTo(11, 9);
+	});
+
+	test('on a 2× ramp a snapped in-edge starts the entry exactly on the target, its end held', () => {
+		const clip = { in: 1, out: 5, speed: twoX };
+		const end = starts[1] + lengths[1];
+		const targets = edgeTargets(starts, lengths, 1, 3.5);
+		const snaps = edgeSnaps(starts, lengths, 1, 3.5, 'in', clip);
+		const at = targets.indexOf(3.5);
+		expect(end - programElapsed(twoX, clip.out - snaps[at])).toBeCloseTo(3.5, 9);
+		expect(snaps[at]).toBeCloseTo(4, 9);
+	});
+
+	test('a ramp from 1× to 2× is mapped through its own curve', () => {
+		const clip = { in: 0, out: 4, speed: ramp };
+		const length = programElapsed(ramp, 4);
+		const snaps = edgeSnaps([0, 1], [1, length], 1, 0, 'out', clip);
+		snaps.forEach((snap, i) => {
+			const target = edgeTargets([0, 1], [1, length], 1, 0)[i];
+			if (snap > clip.in) expect(1 + programElapsed(ramp, snap - clip.in)).toBeCloseTo(target, 9);
+		});
+	});
+
+	test('a drag moves the edge by the take seconds its ramp plays in that many program seconds', () => {
+		expect(takeSecondsFor(twoX, 1)).toBeCloseTo(2, 9);
+		expect(takeSecondsFor(ramp, programElapsed(ramp, 1))).toBeCloseTo(1, 9);
 	});
 });
 

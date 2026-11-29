@@ -1,5 +1,7 @@
 # UX streamline — decisions so far
 
+> Append only. Parallel sessions merge this file with git's union merge, which keeps both sides' lines, so a change to an earlier pick goes in as a new dated entry at the end, never an edit to the old line.
+
 Status: four rounds settled on 2026-11-23 and a fifth, for the re-render queue, on 2026-11-24. What is built is recorded in `PLAN.md`. Branch: `ux-streamline`. This file is the running record of how each decision was reached; the result is in `DESIGN.md`, `SPEC.md` and `PLAN.md`.
 
 Mockups (private canvas): https://claude.ai/artifact/GcSURykGvjJGXujETaqa1m — front door, logline pitch, story plan, Prep, Shots, Canvas, Viewer. Sources in `mockups/`.

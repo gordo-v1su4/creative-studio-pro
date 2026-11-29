@@ -61,7 +61,8 @@ class AgentWork {
 		try {
 			const { project: next, said } = await work();
 			this.settle(line, said, 'done');
-			if (next) ui.adoptActiveProject(next);
+			// The result belongs to the project the action ran on: if another one is open now, it is left alone.
+			if (next) ui.adoptIfOpen(next);
 			return next ?? project;
 		} catch (cause) {
 			this.settle(line, cause instanceof Error ? cause.message : 'The Agent could not do that', 'failed');
