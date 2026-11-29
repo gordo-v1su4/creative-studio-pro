@@ -11,7 +11,7 @@
 	 *
 	 * Put it as a direct child of the bar (the bar positioned, nothing positioned in between), so it can measure the
 	 * bar and draw across it. The fill fades from the bar's tone (--joined-tone) to a more see-through one
-	 * (--joined-tone-end) towards the bottom; every joined menu has this look. Shared by the top bar's stage menu, the Agent bar and Add shot.
+	 * (--joined-tone-end) towards the bottom; every joined menu has this look. Shared by the top bar's stage menu, the Agent bar, Prep's menus and Add shot (as a tab from its button).
 	 */
 	import type { Snippet } from 'svelte';
 
@@ -23,6 +23,7 @@
 		label,
 		role = 'menu',
 		baseline = false,
+		tab = false,
 		children
 	}: {
 		open?: boolean;
@@ -36,6 +37,12 @@
 		role?: 'menu' | 'dialog';
 		/** Draw the bar's straight line while closed (only shows when `--joined-line` is on); one per bar. */
 		baseline?: boolean;
+		/**
+		 * Drop from the button itself, not from the bar's bottom line (Approval fix 1, #84): for a button in a bar with
+		 * no tone of its own (Add shot). The tone wraps the button as a tab and the menu drops straight down from it,
+		 * flush with the button's right edge, curving up into the tab at its left join, rounded at the bottom.
+		 */
+		tab?: boolean;
 		children: Snippet;
 	} = $props();
 
@@ -60,6 +67,45 @@
 	/** The keys moved the fill last: the row under a still pointer shows no hover fill (layout.css, .jm-keys). */
 	let keys = $state(false);
 
+	/** The tab's corners (the button's own radius, plus a little) and the gap from the button's foot to the menu's top. */
+	const TAB_RADIUS = 6;
+	const TAB_DROP = 8;
+
+	function tabGeometry() {
+		if (!root || !trigger) return null;
+		const bar = root.getBoundingClientRect();
+		const at = trigger.getBoundingClientRect();
+		const style = getComputedStyle(root);
+		const flare = parseFloat(style.getPropertyValue('--joined-flare')) || RADIUS;
+		fadeLength = parseFloat(style.getPropertyValue('--joined-fade')) || 560;
+		const tx0 = at.left - bar.left;
+		const tx1 = at.right - bar.left;
+		const T = at.top - bar.top - 2;
+		const Y = at.bottom - bar.top + TAB_DROP;
+		// Wide enough that the left join's curve and the menu's corner both fit beside the tab.
+		const w = Math.min(Math.max(width, tx1 - tx0 + flare + RADIUS + 4), tx1 - 2);
+		const x = tx1 - w;
+		const j = Math.min(flare, Y - T - TAB_RADIUS);
+		return { tx0, tx1, T, Y, w, x, j };
+	}
+
+	function drawTab(h: number) {
+		const g = tabGeometry();
+		if (!g) return;
+		const { tx0, tx1, T, Y, w, x, j } = g;
+		stroke = '';
+		if (h < 1) {
+			fill = '';
+			shown = false;
+			return;
+		}
+		const r = TAB_RADIUS;
+		const rr = Math.min(RADIUS, h / 2);
+		fill = `M${tx0} ${T + r} Q${tx0} ${T} ${tx0 + r} ${T} L${tx1 - r} ${T} Q${tx1} ${T} ${tx1} ${T + r} L${tx1} ${Y + h - rr} Q${tx1} ${Y + h} ${tx1 - rr} ${Y + h} L${x + rr} ${Y + h} Q${x} ${Y + h} ${x} ${Y + h - rr} L${x} ${Y + rr} Q${x} ${Y} ${x + rr} ${Y} L${tx0 - j} ${Y} Q${tx0} ${Y} ${tx0} ${Y - j} Z`;
+		box = { left: x, top: Y, width: w, height: h };
+		shown = true;
+	}
+
 	function geometry() {
 		if (!root || !trigger) return null;
 		const bar = root.getBoundingClientRect();
@@ -78,6 +124,7 @@
 
 	/** One frame of the shape at height h: the bar line dips in at both joins, runs round the menu and comes back. */
 	function draw(h: number) {
+		if (tab) return drawTab(h);
 		const g = geometry();
 		if (!g) return;
 		const { W, H, w, x, flare } = g;
@@ -121,8 +168,8 @@
 		if (open) {
 			// Measure first: the menu is laid out (invisible) at its full width before it grows.
 			shown = true;
-			const g = geometry();
-			if (g) box = { left: g.x, top: g.H, width: g.w, height: 0 };
+			const g = tab ? tabGeometry() : geometry();
+			if (g) box = 'Y' in g ? { left: g.x, top: g.Y, width: g.w, height: 0 } : { left: g.x, top: g.H, width: g.w, height: 0 };
 			requestAnimationFrame(() => {
 				animate(contentHeight(), OPEN_MS);
 				menu?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled), a, button:not(:disabled), input, textarea')?.focus({ preventScroll: true });
@@ -187,7 +234,7 @@
 
 <svelte:window onpointerdowncapture={onPointerDown} onkeydowncapture={onKeydown} />
 
-<div class={['joined', open && 'open']} bind:this={root} aria-hidden={!shown ? 'true' : undefined}>
+<div class={['joined', open && 'open', tab && 'tab']} bind:this={root} aria-hidden={!shown ? 'true' : undefined}>
 	<svg class="shape" aria-hidden="true">
 		<!-- Opaque where it leaves the bar (the bar's own tone), more see-through towards the bottom. -->
 		<defs><linearGradient id={fade} gradientUnits="userSpaceOnUse" x1="0" y1={box.top} x2="0" y2={box.top + fadeLength}><stop class="top" offset="0" /><stop class="mid" offset="0.3" /><stop class="end" offset="1" /></linearGradient></defs>
@@ -227,5 +274,7 @@
 	.drop[role='menu'] { background: var(--agent-drop-tone) 0 0 / 100% var(--joined-fade) no-repeat; }
 	/* Never taller than the window below the bar; a long menu scrolls inside. */
 	.content { max-height: calc(100dvh - 56px); overflow-y: auto; overscroll-behavior: contain; }
+	/* From a tab, the menu's top-left corner stands free beside the tab, so it is round too. */
+	.tab .drop { border-top-left-radius: var(--joined-radius); }
 	.drop[hidden] { display: block; visibility: hidden; pointer-events: none; }
 </style>

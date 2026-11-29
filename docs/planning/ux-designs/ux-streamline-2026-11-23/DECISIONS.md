@@ -264,9 +264,17 @@ Picked by the operator on TR130 from switches tried live (`?join=`, `?glow=`, `?
 
 From the operator on TR130: the current row (Cut's Picture) kept a lighter grey while the hovered one took the hover grey, so two rows looked selected.
 
-- **Only the row under the pointer, or the one the keys are on, is filled.** The current row is never filled: its text takes the accent's ink (`--color-teal-ink`, as the current stage's does) and a 2×12px accent tick sits at its left edge, so it stays clear with the pointer off the menu.
+- **Only the row under the pointer, or the one the keys are on, is filled.** The current row is never filled: its text takes the accent's ink (`--color-teal-ink`, as the current stage's does), so it stays clear with the pointer off the menu (the 2×12px tick it first had was dropped in Approval fix 1).
 - **The pointer and the keys share one fill** (`JoinedDropdown.svelte`): once the keys are in a menu, moving the pointer moves the focus to the row under it; pressing up or down lets the row under a still pointer go (`.jm-keys`).
 - Every `.jm-item` menu gets it from `layout.css`: the stages' views, the project menu, Add shot, and Prep's Kind (which now marks its current kind), Add reference and Found.
+
+## 2026-11-28: Palette, no tick, Add shot from its button (Approval fix 1, #84 / V1S-562)
+
+From the operator's approval round on TR130.
+
+- **No tick on a menu's current row** (operator: "I don't want that little left… sign at all"). This replaces Look fix 2's 2×12px tick: the current row is marked by the accent's pale ink alone, and only the hovered row (or the keys') is filled.
+- **The command palette (⌘K) takes the drops' look:** round (12px), no border, no teal ring or caret, no lines between input, list and keys; the bar's tone fading to see-through black with the Agent's dark layer and blur, rows like a menu's (28px, one filled row, grey key hints on the right).
+- **Add shot drops from its own button.** Its bar has no tone of its own, so the tone wraps the button as a tab and the menu drops straight down from it, flush with the button's right edge, curving up into the tab at its left join, round at the bottom; it starts in the bar's tone and fades to see-through black like every joined menu (`JoinedDropdown`'s `tab`). The same in Scene and All, at desktop and phone widths.
 
 ## 2026-11-28: No canvas on a reload (Look fix 8, #74 / V1S-552, first part)
 
@@ -288,7 +296,7 @@ From the operator on TR130: the old teal and blue-teal fills and buttons were st
 
 - **Buttons are graphite.** The go button (`.key.go`: Approve, Push to cut, Lock v1, First cut to score, Save) and `.btn-accent` are a lighter graphite (`--color-graphite-800`) with the 1px top highlight, never a teal fill.
 - **Story and Prep sit on the glow.** Their work column had a blue-black panel (`#0b0d11`); it has no background now, like Shots. The old slate-teal greys across the stages are the graphite greys at the same lightness.
-- **Teal is only quiet text or a small mark:** a status (approved, done, picked, in Review Room), the open or selected thing's code, the current row's ink and tick (Look fix 2), and the focus ring. Story's act headings and its unselected scene codes are grey.
+- **Teal is only quiet text or a small mark:** a status (approved, done, picked, in Review Room), the open or selected thing's code, the current row's ink (Look fix 2), and the focus ring. Story's act headings and its unselected scene codes are grey.
 - **In progress is amber, not blue** (the old `#7fb2ff`), on Story, Prep, Shots and Cut.
 - **Nothing glows:** no coloured box-shadow anywhere on the stages; the Agent's purple mark brightens instead of glowing when it has something to say.
 - **Marks that only show where something goes** (a drop line, a trim handle, played audio, the speed curve) are grey, not teal. A drop target takes the control grey, so the selected row stays the one graphite fill.

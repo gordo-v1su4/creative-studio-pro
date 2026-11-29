@@ -615,21 +615,9 @@ textarea::-webkit-resizer {
 .jm-keys .jm-item:hover:not(:focus):not([aria-checked='true']) {
 	color: var(--color-ink-2);
 }
-/* The current row is never filled: the accent's ink and a short accent tick at its left edge say which it is. */
+/* The current row is never filled and has no tick (Approval fix 1, #84): the accent's pale ink alone says which it is. */
 .jm-item[aria-checked='true'] {
-	position: relative;
 	color: var(--color-teal-ink);
-}
-.jm-item[aria-checked='true']::before {
-	content: '';
-	position: absolute;
-	left: 2px;
-	top: 50%;
-	width: 2px;
-	height: 12px;
-	margin-top: -6px;
-	border-radius: 1px;
-	background: var(--color-teal);
 }
 .jm-item:disabled {
 	opacity: 0.4;
