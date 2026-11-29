@@ -41,18 +41,20 @@
 		width: 7px;
 		height: 14px;
 		margin-top: -6px;
-		border: 1px solid oklch(.443 .004 70);
+		border: 0;
 		border-radius: 1.5px;
-		background: linear-gradient(180deg, oklch(.371 .004 70), oklch(.305 .004 70));
-		transition: border-color 120ms ease;
+		background: linear-gradient(180deg, var(--color-graphite-600), var(--color-graphite-700));
+		box-shadow: inset 0 1px 0 oklch(1 0 0 / .1);
+		transition: background 120ms ease;
 	}
 	.range::-moz-range-thumb {
 		width: 7px;
 		height: 14px;
-		border: 1px solid oklch(.443 .004 70);
+		border: 0;
 		border-radius: 1.5px;
-		background: linear-gradient(180deg, oklch(.371 .004 70), oklch(.305 .004 70));
+		background: linear-gradient(180deg, var(--color-graphite-600), var(--color-graphite-700));
+		box-shadow: inset 0 1px 0 oklch(1 0 0 / .1);
 	}
-	.range:hover::-webkit-slider-thumb, .range:active::-webkit-slider-thumb, .range:focus-visible::-webkit-slider-thumb { border-color: var(--color-graphite-400); }
+	.range:hover::-webkit-slider-thumb, .range:active::-webkit-slider-thumb, .range:focus-visible::-webkit-slider-thumb { background: linear-gradient(180deg, var(--color-graphite-500), var(--color-graphite-600)); }
 	.range:focus-visible { outline: none; }
 </style>

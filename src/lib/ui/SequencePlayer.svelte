@@ -33,7 +33,7 @@
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import Pick from '$lib/ui/controls/Pick.svelte';
 	import { cutKey, framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
-	import { cutFps, dropPicked, joinRamps, layRamp, moveRun, pickedRun, pickEntries, splitEntry, splitPoint, wholeFrame, type Picking } from '$lib/domain/cut-edits';
+	import { cutEditsOpen, cutFps, dropPicked, joinRamps, layRamp, moveRun, pickedRun, pickEntries, splitEntry, splitPoint, wholeFrame, type Picking } from '$lib/domain/cut-edits';
 	import ModifyWindow from '$lib/ui/cut/ModifyWindow.svelte';
 	import { canRedo, canUndo, emptyHistory, record, redo, redoLabel, undo, undoLabel } from '$lib/domain/undo-history';
 	import { shotCardFacts } from '$lib/domain/shot-card';
@@ -804,7 +804,6 @@
 	// is recorded on a locked or read-only cut, or for a selection; lock and unlock are never part of it.
 	let history = $state.raw(emptyHistory<Clip[]>());
 	let trimBefore: Clip[] | null = null;
-	const undoable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
 	const snapshot = () => clips.map((clip) => ({ ...clip }));
 
 	/** An edit labelled `label` is about to change the entries (from `before`, else as they are now). */
@@ -848,8 +847,6 @@
 	}
 
 	// --- Split (V1S-560): the entry under the playhead in two at the playhead, one undo step.
-	const editable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
-	const canSplit = $derived(editable && !!current && splitPoint(current, playhead, editFps) !== null);
 	/** A short word after a refused key, under the deck. */
 	let notice = $state('');
 	let noticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -880,6 +877,10 @@
 	// curve runs across the run and each entry keeps its own piece of it. Keep is one undo step; Cancel puts them back.
 	type Modify = { ids: string[]; before: Clip[]; curve: SpeedPoint[] | undefined; note: string };
 	let modify = $state.raw<Modify | null>(null);
+	// Undo, Redo and Split are off while it is open, so the entries can't change under what Keep and Cancel hold.
+	const undoable = $derived(cutEditsOpen({ cut: source.kind === 'cut', frozen, readOnly, matchPreview: !!matchPreview, modifying: !!modify }));
+	const editable = $derived(undoable);
+	const canSplit = $derived(editable && !!current && splitPoint(current, playhead, editFps) !== null);
 	const modifyAt = $derived(modify ? modify.ids.map((id) => clips.findIndex((clip) => clip.id === id)).filter((at) => at >= 0) : []);
 	const modifySpans = $derived(modifyAt.map((at) => clips[at].out - clips[at].in));
 	const modifyMarks = $derived.by(() => {
@@ -1250,7 +1251,7 @@
 
 {#if inline}
 	<!-- A step of the Cut stage: header, picture, transport and lanes in the work area (slice 7). -->
-	<div class={['inline', lanes === 'edit' && 'edit', cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
+	<div class={['docked', lanes === 'edit' && 'edit', cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
 		<div class="bar">
 			<span class="code teal">v{shownVersion}</span>
 			<h1>{cut?.name ?? ''}</h1>
@@ -1547,57 +1548,58 @@
 {/if}
 
 <style>
-	.ctl { border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 8px; color: var(--color-nr-muted); font: 600 9px/20px var(--font-sans); letter-spacing: .12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
-	.ctl:hover:not(:disabled) { border-color: var(--color-graphite-600); color: var(--color-nr-ink); }
+	.ctl { border: 0; border-radius: 4px; background: var(--color-control); padding: 0 8px; color: var(--color-ink-2); font: 9.5px/20px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; transition: background-color 140ms ease, color 140ms ease; }
+	.ctl:hover:not(:disabled) { background: oklch(.26 .0039 70); color: var(--color-ink); }
 	.ctl:disabled { opacity: .45; }
 	.transport { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; font: 11px var(--font-mono); color: var(--color-nr-muted); }
-	.tkey { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 32px; border: 1px solid var(--color-nr-line); border-radius: 3px; background: transparent; color: var(--color-nr-muted); transition: border-color 140ms ease, color 140ms ease; }
-	.tkey:hover:not(:disabled), .tkey.on { border-color: var(--color-graphite-600); color: var(--color-ink); }
+	.tkey { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 32px; border: 0; border-radius: 4px; background: var(--color-control); color: var(--color-ink-2); transition: background-color 140ms ease, color 140ms ease; }
+	.tkey:hover:not(:disabled), .tkey.on { background: oklch(.26 .0039 70); color: var(--color-ink); }
 	.tkey:disabled { opacity: .35; }
 	.tkey.play { width: 44px; }
-	.readout { flex: none; border: 1px solid var(--color-nr-line-soft); border-radius: 3px; padding: 0 7px; color: var(--color-nr-muted); line-height: 22px; }
-	.readout b { color: var(--color-nr-ink); font-weight: 500; }
+	.readout { flex: none; border: 0; border-radius: 4px; background: var(--color-panel); padding: 0 7px; color: var(--color-nr-muted); line-height: 22px; }
+	.readout b { color: var(--color-nr-ink); font-weight: 400; }
 	.readout i { margin: 0 3px; color: var(--color-nr-faint); font-style: normal; }
 	.readout.first { margin-left: 8px; }
 	.pair { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: 6px; }
-	.transport .cap { flex: none; color: var(--color-nr-faint); font: 600 9px var(--font-sans); letter-spacing: .14em; text-transform: uppercase; }
+	.transport .cap { flex: none; color: var(--color-nr-faint); font: 9px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
 	.ico { display: block; }
-	.ico.tri { width: 0; height: 0; margin-left: 2px; border-block: 5px solid transparent; border-left: 8px solid currentColor; }
+	.ico.tri { width: 8px; height: 10px; margin-left: 2px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 	.ico.bars { width: 8px; height: 10px; border-inline: 3px solid currentColor; }
-	.ico.step { width: 0; height: 0; border-block: 4px solid transparent; border-left: 6px solid currentColor; }
-	.ico.step.back { border-left: 0; border-right: 6px solid currentColor; }
-	.ico.skip { width: 0; height: 0; border-block: 4px solid transparent; border-left: 6px solid currentColor; box-shadow: 2px 0 0 0 currentColor; }
+	.ico.step { width: 6px; height: 8px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+	.ico.step.back { transform: scaleX(-1); }
+	.ico.skip { width: 8px; height: 8px; background: currentColor; clip-path: polygon(0 0, 6px 4px, 6px 0, 8px 0, 8px 8px, 6px 8px, 6px 4px, 0 8px); }
 	.ico.skip.back { transform: scaleX(-1); }
 	.hints { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--color-nr-faint); font: 10px var(--font-sans); }
 	.hints span { display: inline-flex; align-items: center; gap: 6px; }
-	.hints kbd { border: 1px solid var(--color-nr-line); border-bottom-width: 2px; border-radius: 2px; padding: 0 4px; color: var(--color-nr-muted); font: 500 9px/14px var(--font-mono); white-space: pre; }
+	.hints kbd { border: 0; border-radius: 3px; background: var(--color-panel); padding: 0 4px; color: var(--color-nr-muted); font: 9px/14px var(--font-mono); white-space: pre; }
 	.hints .mouse { opacity: .8; }
-	.ctl.suggest { border-color: var(--color-nr-mark-line); color: var(--color-nr-mark); }
-	.ctl.push { border-color: var(--color-graphite-700); color: var(--color-ink); }
+	.ctl.suggest { color: var(--color-amber); }
+	.ctl.push { color: var(--color-ink); }
 	.source-details summary { cursor: pointer; color: var(--color-nr-faint); }
 	.source-details summary:hover { color: var(--color-nr-muted); }
 	.source-details .prompt { max-height: 96px; overflow: auto; }
-	.entry { border: 1px solid var(--color-nr-line-soft); background: var(--color-nr-deep); padding: 6px 8px; border-radius: 3px; font: 10px var(--font-mono); color: var(--color-nr-muted); }
+	.entry { border: 0; background: var(--color-nr-deep); padding: 6px 8px; border-radius: 3px; font: 10px var(--font-mono); color: var(--color-nr-muted); }
 	.source { display: grid; grid-template-columns: 84px 1fr; gap: 2px 8px; }
 	.source dt { color: var(--color-nr-faint); text-transform: uppercase; }
 	.source dd { margin: 0; color: var(--color-nr-muted); overflow-wrap: anywhere; }
 	.source .prompt { max-height: 3.6em; overflow-y: auto; }
-	.name { width: 160px; border: 1px solid var(--color-graphite-700); background: var(--color-nr-surface); padding: 2px 6px; color: var(--color-nr-ink); outline: none; border-radius: 2px; }
+	.name { width: 160px; border: 0; background: var(--color-raised); padding: 2px 6px; color: var(--color-ink); outline: none; border-radius: 4px; }
+	.name:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 
-	/* The inline steps of the Cut stage (look B, DESIGN.md). */
-	.inline { display: flex; height: 100%; min-height: 0; flex-direction: column; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
-	.inline .bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px 7px; padding: 10px 14px 6px; }
-	.inline h1 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-size: 13px; font-weight: 400; }
-	.inline .code, .entry-details .code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
-	.inline .code.teal { color: var(--color-teal); }
-	.inline .facts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-	.inline .grow { flex: 1; }
+	/* The docked steps (inline in the Cut stage) of the Cut stage (look B, DESIGN.md). */
+	.docked { display: flex; height: 100%; min-height: 0; flex-direction: column; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
+	.docked .bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px 7px; padding: 10px 14px 6px; }
+	.docked h1 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-size: 13px; font-weight: 400; }
+	.docked .code, .entry-details .code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
+	.docked .code.teal { color: var(--color-teal); }
+	.docked .facts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.docked .grow { flex: 1; }
 	.amber { color: var(--color-amber) !important; }
-	.inline .picture { display: flex; min-height: 160px; flex: 1; align-items: center; justify-content: center; overflow: hidden; padding: 2px 14px 4px; }
-	.inline .pin { position: relative; height: 100%; max-width: 100%; aspect-ratio: 16 / 9; }
-	.inline .screen { display: block; width: 100%; height: 100%; border-radius: 6px; background: #000; cursor: pointer; }
-	.inline .cover { position: absolute; inset: 0; border-radius: 6px; background-color: #000; background-repeat: no-repeat; pointer-events: none; }
-	.inline .peek { width: 100%; height: 100%; object-fit: contain; }
+	.docked .picture { display: flex; min-height: 160px; flex: 1; align-items: center; justify-content: center; overflow: hidden; padding: 2px 14px 4px; }
+	.docked .pin { position: relative; height: 100%; max-width: 100%; aspect-ratio: 16 / 9; }
+	.docked .screen { display: block; width: 100%; height: 100%; border-radius: 6px; background: #000; cursor: pointer; }
+	.docked .cover { position: absolute; inset: 0; border-radius: 6px; background-color: #000; background-repeat: no-repeat; pointer-events: none; }
+	.docked .peek { width: 100%; height: 100%; object-fit: contain; }
 	/*
 	 * Picture (Look fix 7, #73): the picture is always 16:9, sized by CSS alone so a window drag never throws it
 	 * about. It takes the column's width unless that would leave the deck under it less than its room
@@ -1606,45 +1608,45 @@
 	 */
 	/* Header 36 + deck margins 20 + transport 38 + lanes 406 (ruler, picture, take sound, score, sound effects, and its padding). The
 	   score and sound-effects lanes are always there, empty until they have sound (operator), so a song adds nothing. */
-	.inline.edit { --deck-room: 505px; container-type: size; }
-	.inline.edit .picture { flex: none; min-height: 0; margin: 2px 14px 0; padding: 0; border-radius: 6px; background: #000; }
-	.inline.edit .pin { height: auto; width: max(212px, min(100%, calc((100cqh - var(--deck-room)) * 16 / 9))); }
+	.docked.edit { --deck-room: 505px; container-type: size; }
+	.docked.edit .picture { flex: none; min-height: 0; margin: 2px 14px 0; padding: 0; border-radius: 6px; background: #000; }
+	.docked.edit .pin { height: auto; width: max(212px, min(100%, calc((100cqh - var(--deck-room)) * 16 / 9))); }
 	/* The deck: transport and lanes on one flat graphite surface, no top highlight or depth (operator). */
-	.inline .deck { position: relative; display: flex; min-height: 0; flex-direction: column; }
-	.inline.edit .deck { flex: 1; margin: 8px 14px 12px; border-radius: 8px; background: oklch(.145 .002 70); }
-	.inline .transport { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 10px 2px; }
-	.inline.edit .transport { gap: 3px; padding: 8px 10px 4px; }
+	.docked .deck { position: relative; display: flex; min-height: 0; flex-direction: column; }
+	.docked.edit .deck { flex: 1; margin: 8px 14px 12px; border-radius: 8px; background: oklch(.145 .002 70); }
+	.docked .transport { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 10px 2px; }
+	.docked.edit .transport { gap: 3px; padding: 8px 10px 4px; }
 	.ib { display: inline-flex; width: 22px; height: 22px; flex: none; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: none; padding: 0; color: var(--color-ink-3); cursor: pointer; }
 	/* Bigger transport keys (operator): 26px, square-ish, under the 28px ceiling; play sits on a tonal fill. */
-	.inline.edit .ib { width: 30px; height: 26px; color: var(--color-ink-2); }
-	.inline.edit .ib.play { width: 38px; background: var(--color-control); }
-	.inline.edit .ib.play:hover:not(:disabled) { background: oklch(.26 .0039 70); }
+	.docked.edit .ib { width: 30px; height: 26px; color: var(--color-ink-2); }
+	.docked.edit .ib.play { width: 38px; background: var(--color-control); }
+	.docked.edit .ib.play:hover:not(:disabled) { background: oklch(.26 .0039 70); }
 	.ib:hover:not(:disabled) { color: var(--color-ink); }
 	.ib.play { color: var(--color-ink); }
 	.ib:disabled { opacity: 0.4; cursor: default; }
 	.ib:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
-	.inline .where { padding-left: 8px; }
-	.inline .tc { display: flex; gap: 6px; margin: 0 auto; border: 0; border-radius: 3px; background: none; padding: 2px 5px; font-variant-numeric: tabular-nums; cursor: pointer; }
-	.inline .tc:hover { background: oklch(.2 .003 70); }
-	.inline .tc:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
-	.inline .tc b { font-weight: 400; color: var(--color-amber); }
-	.inline .zm { min-width: 30px; text-align: center; }
-	.inline .zkeys, .inline .ukeys { display: inline-flex; flex: none; align-items: center; }
-	.inline .ukeys { gap: 1px; }
-	.inline .loop { margin-left: 6px; }
-	.inline .cut { margin-left: 4px; }
-	.inline .lanes { flex: none; padding: 6px 14px 12px; }
-	.inline.edit .lanes { padding: 4px 10px 12px; }
-	.inline .empty { height: 100px; }
-	.inline .mix { display: flex; flex: none; flex-direction: column; gap: 3px; padding: 8px 14px 6px; }
-	.inline .mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
-	.inline .mh { display: flex; min-width: 0; height: 22px; flex: 0 0 284px; align-items: center; color: var(--color-ink-3); }
-	.inline .ml { position: relative; min-width: 0; flex: 1 1 320px; }
-	.inline .said { margin: 0; flex: none; padding: 0 14px 8px; color: var(--color-amber); font: 10.5px var(--font-mono); }
-	.inline .said.bad { color: #ff7a6b; }
-	@media (pointer: coarse) { .ib, .inline.edit .ib { width: 36px; height: 36px; } }
+	.docked .where { padding-left: 8px; }
+	.docked .tc { display: flex; gap: 6px; margin: 0 auto; border: 0; border-radius: 3px; background: none; padding: 2px 5px; font-variant-numeric: tabular-nums; cursor: pointer; }
+	.docked .tc:hover { background: oklch(.2 .003 70); }
+	.docked .tc:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
+	.docked .tc b { font-weight: 400; color: var(--color-amber); }
+	.docked .zm { min-width: 30px; text-align: center; }
+	.docked .zkeys, .docked .ukeys { display: inline-flex; flex: none; align-items: center; }
+	.docked .ukeys { gap: 1px; }
+	.docked .loop { margin-left: 6px; }
+	.docked .cut { margin-left: 4px; }
+	.docked .lanes { flex: none; padding: 6px 14px 12px; }
+	.docked.edit .lanes { padding: 4px 10px 12px; }
+	.docked .empty { height: 100px; }
+	.docked .mix { display: flex; flex: none; flex-direction: column; gap: 3px; padding: 8px 14px 6px; }
+	.docked .mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+	.docked .mh { display: flex; min-width: 0; height: 22px; flex: 0 0 284px; align-items: center; color: var(--color-ink-3); }
+	.docked .ml { position: relative; min-width: 0; flex: 1 1 320px; }
+	.docked .said { margin: 0; flex: none; padding: 0 14px 8px; color: var(--color-amber); font: 10.5px var(--font-mono); }
+	.docked .said.bad { color: #ff7a6b; }
+	@media (pointer: coarse) { .ib, .docked.edit .ib { width: 36px; height: 36px; } }
 	/* A phone: no side bars, the picture takes the column and the deck runs under it at its own height. */
-	@media (max-width: 767px) { .inline.edit { container-type: inline-size; overflow-y: auto; } .inline.edit .picture { margin-inline: 10px; } .inline.edit .pin { width: 100%; } .inline.edit .deck { flex: none; margin-inline: 10px; } }
+	@media (max-width: 767px) { .docked.edit { container-type: inline-size; overflow-y: auto; } .docked.edit .picture { margin-inline: 10px; } .docked.edit .pin { width: 100%; } .docked.edit .deck { flex: none; margin-inline: 10px; } }
 
 	.entry-details { display: flex; flex-direction: column; gap: 14px; padding: 12px 8px 10px; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
 	.entry-details section { display: flex; min-width: 0; flex-direction: column; gap: 3px; }

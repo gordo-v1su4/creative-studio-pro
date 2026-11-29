@@ -935,10 +935,11 @@
 	.shot-details .actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 	.shot-details .key.on { background: var(--color-selected); color: var(--color-teal-ink); }
 	.shot-details .key.danger { color: #ff7a6b; }
-	.workspace-field { display: grid; gap: 7px; color: var(--color-ink-3); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-	.workspace-field textarea { width: 100%; border: 1px solid oklch(.328 .004 70); background: oklch(.176 .004 70); color: oklch(.819 .004 70); padding: 10px; outline: none; font: 12px/1.6 var(--font-mono); }
-	.workspace-field textarea:focus { border-color: var(--color-graphite-500); }
-	.empty-action { min-height: 240px; border: 1px dashed oklch(.428 .004 70); color: var(--color-ink-3); }
+	.workspace-field { display: grid; gap: 7px; color: var(--color-ink-3); font: 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+	.workspace-field textarea { width: 100%; border: 0; border-radius: 6px; background: var(--color-raised); color: var(--color-ink); padding: 10px; outline: none; font: 12px/1.6 var(--font-mono); }
+	.workspace-field textarea:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
+	.empty-action { min-height: 240px; border: 0; border-radius: 8px; background: var(--color-panel); color: var(--color-ink-3); }
+	.empty-action:hover:not(:disabled) { background: var(--color-raised); color: var(--color-ink-2); }
 	/* What letting go will do, said in one line above the bands; the shot under the pointer is tinted by its card. */
 	.shots-drop-hint { position: absolute; left: 50%; bottom: 140px; transform: translateX(-50%); z-index: 6; width: fit-content; margin: 0 auto; border-radius: 6px; background: var(--color-selected); padding: 5px 10px; color: var(--color-teal-ink); pointer-events: none; }
 </style>

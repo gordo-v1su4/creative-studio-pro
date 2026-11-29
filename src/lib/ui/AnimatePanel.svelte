@@ -154,11 +154,13 @@
 </div>
 
 <style>
-	.panel { width: min(920px, 100%); max-height: 92vh; overflow: auto; border: 1px solid oklch(.328 .004 70); background: oklch(.176 .004 70); padding: 14px; color: oklch(.819 .004 70); }
-	.ctl { border: 1px solid oklch(.299 .004 70); background: oklch(.190 .004 70); padding: 2px 8px; color: oklch(.808 .004 70); }
-	.field { display: grid; gap: 5px; color: var(--color-ink-3); font: 600 10px var(--font-mono); text-transform: uppercase; }
-	.field textarea { width: 100%; border: 1px solid oklch(.328 .004 70); background: oklch(.158 .004 70); padding: 8px; color: oklch(.896 .004 70); font: 12px/1.55 var(--font-mono); text-transform: none; outline: none; }
-	.field textarea:focus { border-color: var(--color-graphite-500); }
-	.field-inline { display: flex; align-items: center; gap: 5px; color: var(--color-ink-3); font: 600 10px var(--font-mono); text-transform: uppercase; }
-	.field-inline input[type='number'] { width: 64px; border: 1px solid oklch(.328 .004 70); background: oklch(.158 .004 70); padding: 2px 4px; color: oklch(.896 .004 70); font: inherit; }
+	.panel { width: min(920px, 100%); max-height: 92vh; overflow: auto; border: 0; border-radius: 8px; background: var(--color-panel); box-shadow: inset 0 1px 0 oklch(1 0 0 / .05); padding: 14px; color: var(--color-ink-2); }
+	.ctl { border: 0; border-radius: 4px; background: var(--color-control); padding: 2px 8px; color: var(--color-ink); }
+	.ctl:hover:not(:disabled) { background: oklch(.26 .0039 70); }
+	.field { display: grid; gap: 5px; color: var(--color-ink-3); font: 10px var(--font-mono); text-transform: uppercase; }
+	.field textarea { width: 100%; border: 0; border-radius: 6px; background: var(--color-raised); padding: 8px; color: var(--color-ink); font: 12px/1.55 var(--font-mono); text-transform: none; outline: none; }
+	.field textarea:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
+	.field-inline { display: flex; align-items: center; gap: 5px; color: var(--color-ink-3); font: 10px var(--font-mono); text-transform: uppercase; }
+	.field-inline input[type='number'] { width: 64px; border: 0; border-radius: 4px; background: var(--color-raised); padding: 2px 4px; color: var(--color-ink); font: inherit; }
+	.field-inline input:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 </style>

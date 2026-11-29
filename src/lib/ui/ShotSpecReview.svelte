@@ -145,14 +145,14 @@
 {/if}
 
 <style>
-	.review { display: grid; gap: 6px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 8px 10px; }
-	.cap { color: var(--color-nr-dim); font: 600 9px var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase; }
-	.shot { display: grid; gap: 4px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: var(--color-nr-deep); padding: 6px 8px; }
+	.review { display: grid; gap: 6px; border: 0; border-radius: 6px; background: var(--color-panel); padding: 8px 10px; }
+	.cap { color: var(--color-nr-dim); font: 9px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+	.shot { display: grid; gap: 4px; border: 0; border-radius: 5px; background: var(--color-ground); padding: 6px 8px; }
 	.shot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-	.shot-head b { color: var(--color-nr-ink); font-size: 12px; font-weight: 600; }
-	select, input, textarea { border: 1px solid var(--color-nr-line); border-radius: 2px; background: oklch(.159 .004 70); padding: 2px 6px; color: var(--color-nr-ink); font: 12px var(--font-sans); outline: none; appearance: none; }
+	.shot-head b { color: var(--color-nr-ink); font-size: 12px; font-weight: 400; }
+	select, input, textarea { border: 0; border-radius: 4px; background: var(--color-raised); padding: 2px 6px; color: var(--color-nr-ink); font: 12px var(--font-sans); outline: none; appearance: none; }
 	select { padding-right: 8px; cursor: pointer; }
-	select:focus, input:focus, textarea:focus { border-color: var(--color-graphite-600); }
+	select:focus, input:focus, textarea:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	.small { width: 160px; }
 	.secs { width: 52px; font-family: var(--font-mono); }
 	textarea { width: 100%; resize: vertical; line-height: 1.5; }
@@ -162,18 +162,18 @@
 	.written { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 	.link { border: 0; background: transparent; padding: 0; color: var(--color-nr-text); font-size: 11.5px; text-align: left; }
 	.link:hover { color: var(--color-nr-ink); }
-	.chip { border: 1px solid var(--color-nr-line); border-radius: 2px; padding: 0 6px; font: 10px/16px var(--font-mono); }
-	.chip.ok { border-color: var(--color-graphite-600); color: var(--color-nr-accent); }
-	.chip.bad { border-color: var(--color-nr-danger-line); color: var(--color-nr-danger-text); }
+	.chip { border: 0; border-radius: 3px; background: var(--color-raised); padding: 0 6px; font: 10px/16px var(--font-mono); }
+	.chip.ok { color: var(--color-nr-accent); }
+	.chip.bad { color: var(--color-nr-danger-text); }
 	.ideas { width: 100%; display: grid; gap: 6px; }
-	.idea { display: grid; gap: 3px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 6px 8px; }
-	.idea.pick { border-color: var(--color-graphite-600); background: var(--color-graphite-600); }
+	.idea { display: grid; gap: 3px; border: 0; border-radius: 5px; background: var(--color-ground); padding: 6px 8px; }
+	.idea.pick { background: var(--color-selected); }
 	.pitch { color: var(--color-nr-ink); font-size: 12px; }
 	.action { color: var(--color-nr-text); font-size: 11.5px; line-height: 1.5; }
 	.reason { width: 100%; color: var(--color-nr-danger-text); font-size: 11px; }
-	.prompt { width: 100%; max-height: 260px; overflow: auto; margin: 0; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: oklch(.159 .004 70); padding: 8px; color: var(--color-nr-text); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
-	.key { display: inline-flex; align-items: center; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 10px; color: var(--color-nr-muted); font: 600 9px/24px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
-	.key:hover:not(:disabled) { border-color: var(--color-graphite-600); color: var(--color-nr-ink); }
-	.key.on { border-color: var(--color-graphite-600); color: var(--color-ink); }
+	.prompt { width: 100%; max-height: 260px; overflow: auto; margin: 0; border: 0; border-radius: 5px; background: var(--color-raised); padding: 8px; color: var(--color-nr-text); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
+	.key { display: inline-flex; align-items: center; border: 0; border-radius: 4px; background: var(--color-control); padding: 0 9px; color: var(--color-ink-2); font: 9.5px/22px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; transition: background-color 140ms ease, color 140ms ease; }
+	.key:hover:not(:disabled) { background: oklch(.26 .0039 70); color: var(--color-ink); }
+	.key.on { background: var(--color-selected); color: var(--color-ink); }
 	.key:disabled { opacity: 0.5; }
 </style>

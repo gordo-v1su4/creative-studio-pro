@@ -82,14 +82,14 @@
 
 <style>
 	.hf-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(5 7 10 / 0.75); padding: 24px; }
-	.hf-panel { display: grid; grid-template-rows: auto auto 1fr; width: min(1100px, 100%); max-height: calc(100vh - 48px); overflow: hidden; border: 1px solid oklch(.365 .004 70); background: oklch(.173 .004 70); }
+	.hf-panel { display: grid; grid-template-rows: auto auto 1fr; width: min(1100px, 100%); max-height: calc(100vh - 48px); overflow: hidden; border: 0; border-radius: 8px; background: var(--color-panel); box-shadow: inset 0 1px 0 oklch(1 0 0 / .05); }
 	.hf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; overflow: auto; padding: 12px 16px 16px; }
-	.hf-card { display: grid; gap: 3px; width: 100%; border: 1px solid oklch(.301 .004 70); background: transparent; padding: 4px; text-align: left; cursor: pointer; }
-	.hf-card:hover { border-color: oklch(.428 .004 70); }
-	.hf-card.picked { border-color: var(--color-graphite-400); box-shadow: inset 0 0 0 1px var(--color-graphite-400); }
+	.hf-card { display: grid; gap: 3px; width: 100%; border: 0; border-radius: 5px; background: transparent; padding: 4px; text-align: left; cursor: pointer; }
+	.hf-card:hover { background: var(--color-raised); }
+	.hf-card.picked { background: var(--color-selected); }
 	.hf-card.had { opacity: 0.45; cursor: default; }
-	.hf-card img, .hf-none { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: oklch(.131 .004 70); }
-	.hf-none { display: grid; place-items: center; color: oklch(.619 .004 70); font: 600 9px var(--font-mono); text-transform: uppercase; }
-	.hf-meta { color: oklch(.672 .004 70); font: 10px var(--font-mono); }
-	.hf-prompt { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: oklch(.808 .004 70); font-size: 11px; line-height: 1.35; }
+	.hf-card img, .hf-none { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--color-ground); }
+	.hf-none { display: grid; place-items: center; color: var(--color-ink-3); font: 9px var(--font-mono); text-transform: uppercase; }
+	.hf-meta { color: var(--color-ink-3); font: 10px var(--font-mono); }
+	.hf-prompt { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: var(--color-ink-2); font-size: 11px; line-height: 1.35; }
 </style>

@@ -131,6 +131,14 @@ export function dropPicked<T extends { id: string }>(list: T[], picked: string[]
 	return kept.length ? kept : list.slice(0, 1);
 }
 
+/**
+ * Whether Undo, Redo and Split are open: only on a cut that is unlocked, writable and not a match preview, and never
+ * while the Modify window is open, so the entries can't change under what it will keep or put back.
+ */
+export function cutEditsOpen({ cut, frozen, readOnly, matchPreview, modifying }: { cut: boolean; frozen: boolean; readOnly: boolean; matchPreview: boolean; modifying: boolean }): boolean {
+	return cut && !frozen && !readOnly && !matchPreview && !modifying;
+}
+
 /** Nearest an entry can be split to either of its edges, in frames. */
 export const SPLIT_MARGIN = 2;
 
