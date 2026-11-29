@@ -102,6 +102,21 @@
 		if (done) hfNote = `Filed ${takes(done.filed)}${done.folders_made ? `, ${done.folders_made} new folder${done.folders_made === 1 ? '' : 's'}` : ''}.${done.stopped ? ` ${done.stopped}.` : done.not_filed ? ` ${done.not_filed} still not filed; File now tries them again.` : ''}`;
 		await loadPreview();
 	}
+	// #87: the show's clip bank (a project kept for shots that might be used); its takes file into one Clip bank folder.
+	type BankOption = { project_id: string; title: string; code: string | null };
+	let bankOptions = $state<BankOption[]>([]);
+	async function loadBankOptions() {
+		try {
+			const response = await fetch(`/api/series/${series.series_id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'clip_bank_options' }) });
+			const body = await response.json();
+			if (body.ok) bankOptions = body.projects as BankOption[];
+		} catch { bankOptions = []; }
+	}
+	$effect(() => { if (series.higgsfield?.project_id) void loadBankOptions(); });
+	async function setClipBank(projectId: string) {
+		const done = await post({ action: 'clip_bank', project_id: projectId || null }, 'bank');
+		if (done) await loadPreview();
+	}
 	let confirming = $state(false);
 	async function lock() {
 		confirming = false;
@@ -209,6 +224,17 @@
 		{/if}
 		<button type="button" class="key" onclick={() => void findHiggsfield()} disabled={!!saving} title="List your Higgsfield projects and find this show's (reads only)">{saving === 'hf-look' ? 'Looking…' : hfLinked ? 'Change' : 'Find project'}</button>
 	</div>
+	{#if hfLinked}
+		<div class="row">
+			<span class="cap">Clip bank</span>
+			<select class="field bank" value={series.clip_bank_project_id ?? ''} aria-label="The show's clip bank project" disabled={!!saving || !bankOptions.length}
+				onchange={(event) => void setClipBank(event.currentTarget.value)}>
+				<option value="">None</option>
+				{#each bankOptions as option (option.project_id)}<option value={option.project_id}>{option.code ? `${option.code} · ` : ''}{option.title}</option>{/each}
+			</select>
+			<span class="state one" title="Its takes are filed into one Clip bank folder, not a folder of their own; a take a shot uses is filed with that shot.">{series.clip_bank_project_id ? 'Files into one Clip bank folder' : 'A project kept for shots you might use'}</span>
+		</div>
+	{/if}
 	{#if hfAsking && hfPreview}
 		<div class="filing" role="alertdialog" aria-label="File the takes">
 			<p>File {takes(hfPreview.not_filed)} into <b>{hfLinked?.project_name ?? 'the project'}</b>? They are attached by job id; nothing is copied or charged.{hfPreview.new_folders ? ` ${hfPreview.new_folders} folder${hfPreview.new_folders === 1 ? '' : 's'} will be made.` : ''}</p>
@@ -269,6 +295,7 @@
 	.filing li { display: flex; justify-content: space-between; gap: 12px; }
 	.filing .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--font-mono); color: var(--color-nr-muted); }
 	.filing .count { font: 11.5px var(--font-mono); color: var(--color-nr-ink); }
+	select.field.bank { width: 260px; }
 	select.field { appearance: none; height: 22px; padding: 0 24px 0 8px; font: 11.5px var(--font-sans, inherit);
 		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%23a29e97' stroke-width='1.2'/%3E%3C/svg%3E");
 		background-repeat: no-repeat; background-position: right 8px center; }

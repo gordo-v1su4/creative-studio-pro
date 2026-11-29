@@ -10,6 +10,9 @@
  */
 
 export const REFERENCES_FOLDER = 'References';
+/** The show's clip bank (#87): one folder at the project root for the bank project's takes, named for what it is. */
+export const CLIP_BANK_FOLDER = 'Clip bank';
+export const CLIP_BANK_KEY = 'bank';
 export const SHOTS_FOLDER = 'Shots';
 
 /** One folder the project should have: a stable key, its name, and its parent's key (null = the project root). */
@@ -24,8 +27,8 @@ export const shotsKey = (code: string) => `ep:${code}:shots`;
 export const sceneKey = (code: string, scene: string) => `ep:${code}:scene:${scene}`;
 
 /** Every folder the show's project should have, parents before children. Duplicate codes are listed once. */
-export function folderPlan(episodes: FolderEpisode[]): HiggsfieldFolder[] {
-	const folders: HiggsfieldFolder[] = [];
+export function folderPlan(episodes: FolderEpisode[], options: { clipBank?: boolean } = {}): HiggsfieldFolder[] {
+	const folders: HiggsfieldFolder[] = options.clipBank ? [{ key: CLIP_BANK_KEY, name: CLIP_BANK_FOLDER, parent: null }] : [];
 	const seen = new Set<string>();
 	const add = (folder: HiggsfieldFolder) => { if (!seen.has(folder.key)) { seen.add(folder.key); folders.push(folder); } };
 	for (const episode of episodes.toSorted((a, b) => a.code.localeCompare(b.code))) {
@@ -39,15 +42,16 @@ export function folderPlan(episodes: FolderEpisode[]): HiggsfieldFolder[] {
 }
 
 /** What a take is, for filing: a reference sheet, a shot take, a grid, or a montage take (several shots in one clip). */
-export type TakeKind = 'reference' | 'shot' | 'grid' | 'montage';
+export type TakeKind = 'reference' | 'shot' | 'grid' | 'montage' | 'bank';
 
 export interface Placeable { kind: TakeKind; episode: string; scene: string | null }
 
 /**
  * Where a take goes: a reference sheet in the episode's References; a shot take or grid in its scene's folder;
- * a montage take, or one with no scene code, in the episode folder itself.
+ * a montage take, or one with no scene code, in the episode folder itself; a clip-bank take in Clip bank.
  */
 export function placeTake(take: Placeable): string {
+	if (take.kind === 'bank') return CLIP_BANK_KEY;
 	if (take.kind === 'reference') return referencesKey(take.episode);
 	if ((take.kind === 'shot' || take.kind === 'grid') && take.scene) return sceneKey(take.episode, take.scene);
 	return episodeKey(take.episode);

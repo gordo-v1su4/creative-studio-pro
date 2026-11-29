@@ -222,3 +222,34 @@ test('a folder that cannot be found again stops the run after one try, and nothi
 	expect(fake.attaches()).toBe(0);
 	expect((await store.read('ser1'))!.higgsfield!.filed).toEqual({});
 });
+
+/** A clip bank like Blood Rush's TR100: a standalone trailer of the show, kept for shots that might be used. */
+function withBank(projects: Record<string, Project>) {
+	projects.tr100 = { project_id: 'tr100', review_room: { code: 'TR100', show_code: 'BLR', scenes: {} },
+		production: { cards: [{ card_id: 'b1' }, { card_id: 'b2' }], assets: [hf('j-bank', 'b1'), hf('j-run', 'b2'), hf('j-bank2', 'b2')] } } as unknown as Project;
+}
+
+test('a clip bank files into one Clip bank folder, never a folder of its own code; a bank take a TR130 shot uses files with that shot, once', async () => {
+	const { deps, fake, store, projects } = await setup();
+	withBank(projects);
+	await store.update('ser1', (current) => ({ ...current, clip_bank_project_id: 'tr100' }));
+	const preview = await previewFiling((await store.read('ser1'))!, deps);
+	expect(preview.folders.find((f) => f.path === 'Clip bank')).toEqual({ path: 'Clip bank', takes: 2 });
+	expect(preview.folders.some((f) => f.path.startsWith('TR100'))).toBe(false);
+	const outcome = await fileShowTakes(deps, 'ser1');
+	expect(outcome.ok && outcome.failed).toEqual([]);
+	expect(fake.where()['j-bank']).toBe('Clip bank');
+	expect(fake.where()['j-bank2']).toBe('Clip bank');
+	expect(fake.where()['j-run']).toBe('TR130/Shots/RUN');
+	expect(fake.calls.filter((args) => args[1] === 'assets' && args.includes('j-run')).length).toBe(1);
+	expect([...fake.folders.values()].some((f) => f.name === 'TR100')).toBe(false);
+	expect((await store.read('ser1'))!.higgsfield!.filed['j-bank']).toBe('bank');
+});
+
+test('without a clip bank set, the same project is filed under its own code, as before', async () => {
+	const { deps, fake, projects } = await setup();
+	withBank(projects);
+	await fileShowTakes(deps, 'ser1');
+	expect(fake.where()['j-bank']).toBe('TR100');
+	expect([...fake.folders.values()].some((f) => f.name === 'Clip bank')).toBe(false);
+});
