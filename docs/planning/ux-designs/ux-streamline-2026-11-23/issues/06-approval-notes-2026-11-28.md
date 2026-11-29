@@ -58,3 +58,11 @@ Good overall ("the locations are great", "prompts are good"). Names white, teal 
   belongs to, starting in that bar's colour, with a curve at the bottom left and the curve up into the coloured bar
   at its join, then fades down into black, more transparent, like the other menus (the Agent's goes black to purple and
   lets what's behind show a little).
+
+## Ticketed (2026-11-28), condensed into two, one review at the end
+
+- **Approval fix 1** (#84 / V1S-562): command palette (1), no tick (9), Add shot's menu inverted (10).
+- **Approval fix 2** (#85 / V1S-563): folded lists keep their tree (7), sheet card gradient (5).
+- 3 (level tabs that fit their panels) goes into the Story + bottom band round. Cut not reviewed this round (Cut
+  editing tickets #75–#83 are running in Look fix 7's thread).
+- The operator reviews everything together at the end, not piece by piece.
