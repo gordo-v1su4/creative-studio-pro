@@ -709,7 +709,7 @@
 								<button type="button" class="key on" disabled={!!busy[key] || !!sheetDirty[key] || gaps.length > 0} title={gaps.length ? `Fill in ${gaps.join(', ')} first` : item.state.workflow?.stage === 'sheet' ? 'Fill the fixed template without a model rewrite' : 'The Agent looks at the images, gives each one its job and writes the prompt'} onclick={() => void writePrompt(item)}>{item.state.workflow?.stage === 'sheet' ? 'Build prompt from template' : 'Write prompt'}</button>
 							{/if}
 							{#if approvals[key]}
-								<StillApprovalCard title={`${item.entry.name} · ${item.template}`} approval={approvals[key]} busy={!!busy[key] || !!sheetDirty[key]} busyLabel={busy[key] ?? ''} onapprove={(approval) => void make(key, approval)} />
+								<StillApprovalCard projectId={project.project_id} title={`${item.entry.name} · ${item.template}`} approval={approvals[key]} busy={!!busy[key] || !!sheetDirty[key]} busyLabel={busy[key] ?? ''} onapprove={(approval) => void make(key, approval)} />
 							{/if}
 						{/if}
 					</div>

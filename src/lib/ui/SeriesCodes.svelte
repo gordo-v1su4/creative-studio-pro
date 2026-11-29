@@ -205,7 +205,7 @@
 			<span class="state">{hfPreview ? (hfPreview.not_filed ? `${takes(hfPreview.not_filed)} not filed` : 'All filed') : `Linked ${new Date(hfLinked.linked_at).toLocaleDateString()}`}</span>
 			{#if hfPreview?.not_filed && !hfAsking}<button type="button" class="key accent" onclick={() => (hfAsking = true)} disabled={!!saving} title="Show where they go first; nothing is written until you say yes">File now</button>{/if}
 		{:else}
-			<span class="state">No Higgsfield project linked</span>
+			<span class="state one" title={`Make “${series.title}” in the Higgsfield web app, keep it private, then Find project. Renders still go ahead; they are filed once it is linked.`}>No Higgsfield project linked · make “{series.title}”, keep it private</span>
 		{/if}
 		<button type="button" class="key" onclick={() => void findHiggsfield()} disabled={!!saving} title="List your Higgsfield projects and find this show's (reads only)">{saving === 'hf-look' ? 'Looking…' : hfLinked ? 'Change' : 'Find project'}</button>
 	</div>
@@ -261,6 +261,7 @@
 	.field:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	.confirm { border: 0; border-radius: 6px; background: var(--color-raised); padding: 8px 10px; color: var(--color-nr-text); font-size: 12px; }
 	.state.locked { color: var(--color-nr-accent); }
+	.state.one { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.linked { color: var(--color-nr-ink); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 	.confirm b, .filing b { color: var(--color-nr-ink); font-weight: 400; }
 	.filing { display: grid; gap: 8px; border-radius: 6px; background: var(--color-raised); padding: 8px 10px; color: var(--color-nr-text); font-size: 12px; }
