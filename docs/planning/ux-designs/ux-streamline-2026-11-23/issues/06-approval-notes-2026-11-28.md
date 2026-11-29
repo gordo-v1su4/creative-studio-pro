@@ -66,3 +66,5 @@ Good overall ("the locations are great", "prompts are good"). Names white, teal 
 - 3 (level tabs that fit their panels) goes into the Story + bottom band round. Cut not reviewed this round (Cut
   editing tickets #75–#83 are running in Look fix 7's thread).
 - The operator reviews everything together at the end, not piece by piece.
+- **Merged 2026-11-28:** Approval fix 1 (`34bd3de`) and Approval fix 2 (`eca3410`) into `ux-streamline`. Cut editing's
+  chain (#76–#78, #82 done; #79, #81, #80, #83 to build in one session) merges as one when its last ticket is done.
