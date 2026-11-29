@@ -19,16 +19,17 @@ const check = { ok: true, missing: [], wrongType: [], optionalMissing: [] };
 
 /** A fake Higgsfield that can be told to fail every call; it records what was attached where. */
 function fakeHiggsfield() {
-	const state = { failing: false, hold: null as Promise<void> | null, calls: [] as string[][], attached: new Map<string, string>(), folders: new Map<string, string>() };
+	const state = { failing: false, hold: null as Promise<void> | null, calls: [] as string[][], attached: new Map<string, string>(), folders: new Map<string, string>(), parents: new Map<string, string>() };
 	let next = 0;
 	const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 	const run: CliRunner = async (args) => {
 		state.calls.push(args);
 		if (state.hold) await state.hold;
 		if (state.failing) throw new Error('Higgsfield CLI: spawn higgsfield ENOENT');
-		if (args[1] === 'folders' && args[2] === 'create') { const id = `f${++next}`; state.folders.set(id, flag(args, '--name')); return { id }; }
-		if (args[1] === 'folders' && args[2] === 'list') return { items: [], has_more: false };
-		if (args[1] === 'assets' && args[2] === 'add') { state.attached.set(flag(args, '--source'), state.folders.get(flag(args, '--folder'))!); return {}; }
+		const parent = args.includes('--parent') ? flag(args, '--parent') : 'root';
+		if (args[1] === 'folders' && args[2] === 'create') { const id = `f${++next}`; state.folders.set(id, flag(args, '--name')); state.parents.set(id, parent); return { all_succeeded: true, results: [{ operation: 'create', status: 'succeeded' }] }; }
+		if (args[1] === 'folders' && args[2] === 'list') return { items: [...state.folders].filter(([id]) => state.parents.get(id) === parent).map(([id, name]) => ({ id, name })), has_more: false };
+		if (args[1] === 'assets' && args[2] === 'add') { state.attached.set(flag(args, '--source'), state.folders.get(flag(args, '--folder'))!); return { all_succeeded: true, results: [{ status: 'succeeded' }] }; }
 		throw new Error(`forbidden call: ${args.join(' ')}`);
 	};
 	return { run, state };

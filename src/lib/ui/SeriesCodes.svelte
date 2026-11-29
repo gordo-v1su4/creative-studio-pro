@@ -98,8 +98,8 @@
 	async function fileNow() {
 		if (!hfPreview) return;
 		hfAsking = false; hfNote = null;
-		const done = (await post({ action: 'higgsfield_file', expected_not_filed: hfPreview.not_filed }, 'hf-file')) as unknown as { filed: number; folders_made: number; failed: unknown[]; not_filed: number } | null;
-		if (done) hfNote = `Filed ${takes(done.filed)}${done.folders_made ? `, ${done.folders_made} new folder${done.folders_made === 1 ? '' : 's'}` : ''}.${done.not_filed ? ` ${done.not_filed} still not filed; File now tries them again.` : ''}`;
+		const done = (await post({ action: 'higgsfield_file', expected_not_filed: hfPreview.not_filed }, 'hf-file')) as unknown as { filed: number; folders_made: number; failed: unknown[]; not_filed: number; stopped: string | null } | null;
+		if (done) hfNote = `Filed ${takes(done.filed)}${done.folders_made ? `, ${done.folders_made} new folder${done.folders_made === 1 ? '' : 's'}` : ''}.${done.stopped ? ` ${done.stopped}.` : done.not_filed ? ` ${done.not_filed} still not filed; File now tries them again.` : ''}`;
 		await loadPreview();
 	}
 	let confirming = $state(false);

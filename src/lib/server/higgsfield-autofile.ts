@@ -37,6 +37,7 @@ export async function fileAfterLanding(deps: AutoFileDeps, project: Project): Pr
 		if (!jobs.some((job) => job && !filed[job])) return;
 		const outcome = await fileShowTakes(deps, record.series_id);
 		if (!outcome.ok) log(`Higgsfield filing for ${record.title}: ${outcome.message}`);
+		else if (outcome.stopped) log(`Higgsfield filing for ${record.title}: ${outcome.stopped}`);
 		else if (outcome.failed.length) log(`Higgsfield filing for ${record.title}: ${outcome.failed.length} not filed (${outcome.failed[0].error}); the next run tries again`);
 	} catch (cause) {
 		log(`Higgsfield filing stopped: ${cause instanceof Error ? cause.message : String(cause)}; the next run tries again`);
