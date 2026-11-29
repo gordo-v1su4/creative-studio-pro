@@ -72,3 +72,12 @@ test('Cut’s player: Space plays and pauses, Delete and Backspace drop the pick
 	expect(cutKey({ key: 'Backspace', metaKey: true })).toBeNull();
 	expect(cutKey({ key: 'q' })).toBeNull();
 });
+
+test("Cut's player: Cmd or Ctrl+Z undoes, with Shift redoes; Alt or a plain Z do nothing", () => {
+	expect(cutKey({ key: 'z', metaKey: true })).toEqual({ type: 'undo' });
+	expect(cutKey({ key: 'z', ctrlKey: true })).toEqual({ type: 'undo' });
+	expect(cutKey({ key: 'Z', metaKey: true, shiftKey: true })).toEqual({ type: 'redo' });
+	expect(cutKey({ key: 'z', ctrlKey: true, shiftKey: true })).toEqual({ type: 'redo' });
+	expect(cutKey({ key: 'z', metaKey: true, altKey: true })).toBeNull();
+	expect(cutKey({ key: 'z' })).toBeNull();
+});

@@ -34,6 +34,7 @@
 	import Pick from '$lib/ui/controls/Pick.svelte';
 	import { cutKey, framesElapsed, frameTimecode, timecode } from '$lib/domain/viewer-keys';
 	import { cutFps, dropPicked, moveRun, pickEntries, wholeFrame, type Picking } from '$lib/domain/cut-edits';
+	import { canRedo, canUndo, emptyHistory, record, redo, redoLabel, undo, undoLabel } from '$lib/domain/undo-history';
 	import { shotCardFacts } from '$lib/domain/shot-card';
 	import { pickFor } from '$lib/domain/takes';
 
@@ -512,6 +513,7 @@
 
 	function trim(i: number, edge: 'in' | 'out', seconds: number) {
 		if (frozen) return;
+		trimBefore ??= snapshot();
 		const clip = clips[i];
 		// Edges land on whole frames of the cut (the timeline has already snapped them); the take's own end is the one exception.
 		const frame = 1 / editFps;
@@ -528,6 +530,8 @@
 
 	function trimEnd() {
 		if (frozen) return;
+		if (trimBefore && JSON.stringify(entriesOf(trimBefore)) !== JSON.stringify(entriesOf(clips))) remember('trim', trimBefore);
+		trimBefore = null;
 		scrubbing = false;
 		if (clips[index]) pruneSuggestions(clips[index].id);
 		playhead = clips[index].in;
@@ -563,6 +567,7 @@
 			if (voice) { releaseVoice(voice); voices.delete(clip.id); }
 		}
 		const first = clips.findIndex((clip) => !kept.has(clip.id));
+		remember('drop');
 		clips = next;
 		picking = NO_PICKS;
 		startClip(Math.min(Math.max(0, first), clips.length - 1));
@@ -573,6 +578,7 @@
 		if (frozen) return;
 		const next = moveRun(clips, from, count, to);
 		const playing = clips[index]?.id;
+		remember('move');
 		clips = next;
 		index = Math.max(0, next.findIndex((c) => c.id === playing));
 		// A cut keeps its order; a selection's order lives in the card badges.
@@ -600,6 +606,7 @@
 			const out = Math.min(clip.out, bank.duration);
 			const voice = voices.get(clip.id);
 			if (voice) { releaseVoice(voice); voices.delete(clip.id); }
+			remember('take');
 			clips[i] = { ...clip, ...metadata, assetId: asset.asset_id, src: asset.url, bank, duration: bank.duration, out, in: Math.max(0, Math.min(clip.in, out - MIN_SPAN)), pending: false };
 			// Suggestions were for the old take.
 			const { [clip.id]: _stale, ...rest } = suggestions;
@@ -616,6 +623,7 @@
 	/** Remove an entry from the cut (the take itself stays on its beat). A cut keeps at least one entry. */
 	function dropEntry(i: number) {
 		if (clips.length < 2) return;
+		remember('drop');
 		const [gone] = clips.splice(i, 1);
 		const voice = voices.get(gone.id);
 		if (voice) { releaseVoice(voice); voices.delete(gone.id); }
@@ -668,6 +676,7 @@
 	function acceptSuggestion(i: number, suggestion: TrimSuggestion) {
 		const clip = clips[i];
 		const next = acceptAll({ in_s: clip.in, out_s: clip.out }, [suggestion]);
+		remember('suggested trim');
 		clips[i] = { ...clip, in: next.in_s, out: next.out_s };
 		dismissSuggestion(clip.id, suggestion);
 		pruneSuggestions(clip.id);
@@ -676,6 +685,7 @@
 	}
 
 	function acceptAllSuggestions() {
+		remember('suggested trims');
 		clips = clips.map((clip) => {
 			const list = suggestions[clip.id];
 			if (!list?.length) return clip;
@@ -746,7 +756,9 @@
 	}
 
 	function keepMatch() {
+		const before = matchPreview?.before;
 		matchPreview = null;
+		if (before) remember('music match', before);
 		scheduleSave();
 	}
 
@@ -759,8 +771,60 @@
 
 	function speed(i: number, points: SpeedPoint[]) {
 		if (frozen) return;
+		// A drag on the speed lane sends many changes: one undo step per gesture (a pause of a second starts another).
+		if (performance.now() - lastSpeedAt > 1000) remember('speed');
+		lastSpeedAt = performance.now();
 		clips[i] = { ...clips[i], speed: isFlat(points) ? undefined : normalizeSpeed(points) };
 		scheduleSave();
+	}
+
+	// --- Undo (V1S-558): what the entries were before each edit to the open cut, kept while it and its version stay
+	// open. The player is remounted for each cut and version, so another one (or a reload) starts with none. Nothing
+	// is recorded on a locked or read-only cut, or for a selection; lock and unlock are never part of it.
+	let history = $state.raw(emptyHistory<Clip[]>());
+	let trimBefore: Clip[] | null = null;
+	let lastSpeedAt = -Infinity;
+	const undoable = $derived(source.kind === 'cut' && !frozen && !readOnly && !matchPreview);
+	const snapshot = () => clips.map((clip) => ({ ...clip }));
+
+	/** An edit labelled `label` is about to change the entries (from `before`, else as they are now). */
+	function remember(label: string, before: Clip[] = snapshot()) {
+		if (source.kind !== 'cut' || frozen || readOnly) return;
+		history = record(history, label, before);
+	}
+
+	/** Put the entries back as a step held them, keeping what has been read of each take since, and save that. */
+	function restore(list: Clip[]) {
+		const media = new Map(clips.map((clip) => [clip.src, clip]));
+		const next = list.map((clip) => {
+			const now = media.get(clip.src);
+			return now ? { ...clip, bank: now.bank, duration: now.duration, fps: now.fps, hasAudio: now.hasAudio, pending: now.pending } : { ...clip };
+		});
+		const kept = new Set(next.map((clip) => clip.id));
+		for (const [id, voice] of voices) if (!kept.has(id)) { releaseVoice(voice); voices.delete(id); }
+		const playing = clips[index]?.id;
+		clips = next;
+		picking = { ...picking, picked: picking.picked.filter((id) => kept.has(id)), anchor: picking.anchor && kept.has(picking.anchor) ? picking.anchor : null, selected: picking.selected && kept.has(picking.selected) ? picking.selected : null };
+		for (const id of Object.keys(suggestions)) pruneSuggestions(id);
+		const at = next.findIndex((clip) => clip.id === playing);
+		startClip(at >= 0 ? at : Math.min(index, next.length - 1));
+		scheduleSave();
+	}
+
+	function undoEdit() {
+		if (!undoable) return;
+		const step = undo(history, snapshot());
+		if (!step) return;
+		history = step.history;
+		restore(step.entries);
+	}
+
+	function redoEdit() {
+		if (!undoable) return;
+		const step = redo(history, snapshot());
+		if (!step) return;
+		history = step.history;
+		restore(step.entries);
 	}
 
 	/** Step whole frames, pausing; crossing a clip edge continues into the neighbouring clip. */
@@ -820,6 +884,7 @@
 		const action = cutKey(event);
 		if (action?.type === 'toggle-play') { event.preventDefault(); togglePause(); return; }
 		if (action?.type === 'drop') { if (source.kind === 'cut') { event.preventDefault(); dropPickedEntries(); } return; }
+		if (action?.type === 'undo' || action?.type === 'redo') { if (source.kind === 'cut') { event.preventDefault(); if (action.type === 'undo') undoEdit(); else redoEdit(); } return; }
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		if (event.key === 'Escape') { if (!inline) close(); }
 		else if (event.key === 'ArrowRight') { event.preventDefault(); step(event.shiftKey ? 10 : 1); }
@@ -1069,6 +1134,12 @@
 		<div class="deck">
 		<div class="transport" role="group" aria-label="Transport">
 			{@render transportKeys()}
+			{#if lanes === 'edit' && source.kind === 'cut'}
+				<span class="ukeys">
+					<button type="button" class="tg" onclick={undoEdit} disabled={!undoable || !canUndo(history)} title={frozen ? 'A locked cut can’t change' : 'Undo (⌘/Ctrl Z)'}>{undoable ? undoLabel(history) : 'Undo'}</button>
+					<button type="button" class="tg" onclick={redoEdit} disabled={!undoable || !canRedo(history)} title={frozen ? 'A locked cut can’t change' : 'Redo (⇧ ⌘/Ctrl Z)'}>{undoable ? redoLabel(history) : 'Redo'}</button>
+				</span>
+			{/if}
 			{#if current}<span class="code where">clip {index + 1} / {clips.length} · frame {frameNumber + 1} / {frameTotal}{rate > 1.001 ? ` · ${rate.toFixed(2)}×` : ''}</span>{/if}
 			<button type="button" class="tc code" onclick={swapReadout} title={showFrames ? 'Frames elapsed · click for timecode' : 'Timecode (minutes:seconds:frames) · click for frames elapsed'}>{#if showFrames}<b>{framesElapsed(programTime, editFps)}</b><span>/ {framesElapsed(total, editFps)}</span>{:else}<b>{frameTimecode(programTime, editFps)}</b><span>/ {frameTimecode(total, editFps)}</span>{/if}</button>
 			{#if mixUrl}
@@ -1406,7 +1477,8 @@
 	.inline .tc:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	.inline .tc b { font-weight: 400; color: var(--color-amber); }
 	.inline .zm { min-width: 30px; text-align: center; }
-	.inline .zkeys { display: inline-flex; flex: none; align-items: center; }
+	.inline .zkeys, .inline .ukeys { display: inline-flex; flex: none; align-items: center; }
+	.inline .ukeys { gap: 1px; margin-left: 6px; }
 	.inline .lanes { flex: none; padding: 6px 14px 12px; }
 	.inline.edit .lanes { padding: 4px 10px 12px; }
 	.inline .empty { height: 100px; }

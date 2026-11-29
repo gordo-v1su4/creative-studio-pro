@@ -16,7 +16,7 @@ export type ViewerAction =
 	| { type: 'status'; status: ReviewStatus }
 	| { type: 'close' };
 
-type KeyLike = { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean };
+type KeyLike = { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean };
 
 const STATUS_KEYS: Record<string, ReviewStatus> = { '1': 'awaiting_review', '2': 'in_progress', '3': 'needs_changes', '4': 'approved' };
 
@@ -77,12 +77,17 @@ export function frameTimecode(seconds: number, fps: number): string {
 	return `${pad(Math.floor(whole / 60))}:${pad(whole % 60)}:${pad(frames % rate)}`;
 }
 
-export type CutAction = { type: 'toggle-play' } | { type: 'drop' };
+export type CutAction = { type: 'toggle-play' } | { type: 'drop' } | { type: 'undo' } | { type: 'redo' };
 
-/** Cut's player (spec: Cut editing tools): Space plays and pauses, Delete or Backspace drops the picked entries. */
+/**
+ * Cut's player (spec: Cut editing tools): Space plays and pauses, Delete or Backspace drops the picked entries,
+ * Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z redoes.
+ */
 export function cutKey(event: KeyLike): CutAction | null {
-	if (event.metaKey || event.ctrlKey || event.altKey) return null;
-	if (event.key === ' ') return { type: 'toggle-play' };
-	if (event.key === 'Delete' || event.key === 'Backspace') return { type: 'drop' };
+	if (event.altKey) return null;
+	const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+	if (event.metaKey || event.ctrlKey) return key === 'z' ? { type: event.shiftKey ? 'redo' : 'undo' } : null;
+	if (key === ' ') return { type: 'toggle-play' };
+	if (key === 'Delete' || key === 'Backspace') return { type: 'drop' };
 	return null;
 }
