@@ -1,4 +1,5 @@
 import type { CapabilityReport, Project } from '$lib/domain/schemas';
+import type { StoryLevel } from '$lib/domain/story-levels';
 
 /**
  * Shared UI chrome state (drawers, palette, capability cache). UI-only:
@@ -17,6 +18,12 @@ class AppUiState {
 	chatOpen = $state(false);
 	chatMode = $state<'focus' | 'dock'>('focus');
 	paletteOpen = $state(false);
+	/** The story plan level open on the Story stage; null follows the next level that is not approved. */
+	storyLevel = $state<StoryLevel | null>(null);
+	/** The story plan on screen has changes that are not saved yet; an Agent action elsewhere would replace them. */
+	storyDirty = $state(false);
+	/** What the Agent does first for a project just started at the front door, unasked (story 6). Taken once, by the screen that does it. */
+	agentAsk = $state<{ projectId: string; action: 'draft_brief' | 'pitch' } | null>(null);
 	capabilitiesOpen = $state(false);
 	/** Canvas page context surfaced in global chrome (agent drawer). */
 	activeProjectTitle = $state('');
@@ -35,6 +42,16 @@ class AppUiState {
 	adoptActiveProject(project: Project): void {
 		if (this.activeProjectUpdater) this.activeProjectUpdater(project);
 		else this.activeProject = project;
+	}
+
+	/**
+	 * Adopts a project only while it is the one open. Work that ends after the operator moved to another project (an
+	 * Agent action) leaves the open one alone; its own project has the saved result when it is opened again.
+	 */
+	adoptIfOpen(project: Project): boolean {
+		if (this.activeProject?.project_id !== project.project_id) return false;
+		this.adoptActiveProject(project);
+		return true;
 	}
 
 	async refreshCapabilities(): Promise<void> {

@@ -1,15 +1,15 @@
 ---
 name: seedance-teaser-trailer
-description: Turns ONE input image (a single frame, a character sheet, or a grid/storyboard of panels) into a complete teaser trailer for an invented Netflix-style show: an original title, a hidden twist shown through one visual contradiction, a soundtrack, and a finished, lint-clean Seedance 2.0 or 2.5 prompt in the house format. Use whenever someone gives an image and wants a teaser, a trailer, a fake-show concept, or "make a Netflix trailer from this", even if they just say "make a teaser from this frame", "turn this storyboard into a trailer" or "what show could this be". Also use when someone wants a Seedance prompt built around inventing a concept and a twist from a reference image rather than from a written scene.
+description: "Turns ONE input image (a single frame, a character sheet, or a grid/storyboard of panels) into a complete teaser trailer for an invented Netflix-style show: an original title, a hidden twist shown through one visual contradiction, a soundtrack, and a finished, lint-clean Seedance 2.0 or 2.5 prompt in the house format. Use whenever someone gives an image and wants a teaser, a trailer, a fake-show concept, or \"make a Netflix trailer from this\", even if they just say \"make a teaser from this frame\", \"turn this storyboard into a trailer\" or \"what show could this be\". Also use when someone wants a Seedance prompt built around inventing a concept and a twist from a reference image rather than from a written scene."
 ---
 
 # Image-to-Seedance Teaser Trailer
 
-Updated: 2026-10-23
+Updated: 2026-11-28
 
 One image in; a show concept and a Seedance prompt out. Same structure and creative depth every time.
 
-This skill is self-contained. The Seedance formats in `references/` are exact copies of the `seedance-higgsfield` skill's, and `scripts/` holds the operator's linter. If another file anywhere describes a teaser or a Seedance prompt differently, this skill wins.
+This skill is self-contained. The Seedance formats in `references/` are this skill's own, and `scripts/` holds the operator's linter (shared with `nano-banana-pro`). If another file anywhere describes a teaser or a Seedance prompt differently, this skill wins.
 
 ## Inputs
 

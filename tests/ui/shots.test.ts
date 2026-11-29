@@ -107,8 +107,9 @@ test('the grid, the outline and the selection strip all ask the one resolver wha
 
 test('G makes a group with no dialog, in the grid and on the canvas', () => {
 	expect(workspace).toContain('const name = nextGroupName(project.production);');
-	expect(workspace).toContain("if (group) { event.preventDefault(); void groupGathered(); return; }");
-	expect(page).toContain('<svelte:window onkeydown={canvasKey} />');
+	expect(workspace).toContain("if (key === 'g') { event.preventDefault(); void groupGathered(); return; }");
+	// The window's keydown runs canvasKey first (hold V for the Agent, Shots look 3, and the rail's keys, Shots look 4, share it).
+	expect(page).toContain('<svelte:window onkeydown={(event) => { canvasKey(event); onAgentKeydown(event); onRailKeydown(event); }}');
 	const boxed = page.slice(page.indexOf('function groupBoxed()'), page.indexOf('function canvasKey'));
 	expect(boxed).toContain('nextGroupName(activeProject.production)');
 	expect(boxed).not.toContain('newGroupName');
@@ -118,12 +119,12 @@ const node = readFileSync('src/lib/ui/nodes/StoryCardNode.svelte', 'utf8');
 const brief = readFileSync('src/lib/ui/shots/ShotBrief.svelte', 'utf8');
 
 test('a shot on the canvas is the grid card, and its actions float beside it instead of changing its size', () => {
-	expect(markup(node)).toContain('<ShotCard {card} {facts} pick={shown} {selected}');
+	expect(markup(node)).toContain('<ShotCard {card} {facts} {takes} onpick={(takeId) => story.onPick?.(takeId)} pick={shown} {selected}');
 	expect(markup(node)).toContain('draggable={false}');
 	expect(markup(node)).toContain('<NodeToolbar position={Position.Bottom}');
-	// Everything the old card carried is in the bar: takes, bench, hold, animate, finalize, split, exclude, references.
+	// Everything the old card carried is in the bar: takes, bench, hold, animate, split, exclude, references.
 	const bar = markup(node).slice(markup(node).indexOf('<NodeToolbar'), markup(node).indexOf('</NodeToolbar>'));
-	for (const action of ['step(-1)', 'onBench', 'openHold', 'onAnimate', 'onFinalize', 'onSplit', 'restore', 'reject', 'onAttachPrevious', 'onRemoveReference']) expect(bar).toContain(action);
+	for (const action of ['step(-1)', 'onBench', 'openHold', 'onAnimate', 'onSplit', 'restore', 'reject', 'onAttachPrevious', 'onRemoveReference']) expect(bar).toContain(action);
 	expect(node).not.toContain('face-tab');
 });
 
@@ -133,4 +134,52 @@ test('on the canvas the dock shows the selected shot read-only, and canvas drops
 	expect(brief).not.toContain('onedit');
 	expect(page).toContain("dropMeaning({ kind: 'shots', cardIds: beats }, { kind: 'group', groupId: target }, dropContext)");
 	expect(page).toContain("cardId ? { kind: 'shot', cardId } : { kind: 'space', groupId: space }, dropContext)");
+});
+
+test('takes can be seen and chosen on the canvas card: marks open into chips, with nothing added or removed on click', () => {
+	const cardStyle = card.slice(card.indexOf('<style>'));
+	// The chips are always in the card; hovering, selecting or focusing it only shows them in place of the marks.
+	expect(cardStyle).toMatch(/\.chips \{[^}]*position: absolute;[^}]*display: none;/);
+	expect(cardStyle).toContain('.shot:hover .chips, .shot.selected .chips, .shot:focus-within .chips { display: flex; }');
+	expect(markup(card)).toContain("onpointerenter={() => (looking = take.id)}");
+	expect(markup(card)).toContain('if (choosable) onpick(take.id);');
+	// The pick and excluded takes cannot be chosen, and nothing can while a pick is being saved.
+	expect(markup(card)).toContain('{@const choosable = !take.pick && !take.excluded && !pickBusy}');
+	// Shots look 6: on the Shots grid the card shows its takes as marks only (the takes band chooses); the canvas keeps the chips.
+	expect(workspace).not.toContain('onpick={(takeId) => void makePick(card.card_id, takeId)}');
+	expect(workspace).toContain('onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)}');
+});
+
+test('a pick that does not reach Review Room is reported, kept and sent again', () => {
+	const board = readFileSync('src/routes/api/projects/[projectId]/board/+server.ts', 'utf8');
+	const state = readFileSync('src/lib/ui/review-room-state.svelte.ts', 'utf8');
+	expect(board).toContain('room_error: failed');
+	expect(board).not.toContain('.catch(() => {})');
+	expect(state).toContain("JSON.stringify({ action: 'current', take_id: change.take_id })");
+	expect(workspace).toContain('roomState.keepPick(result);');
+	expect(page).toContain('roomState.keepPick(result);');
+});
+
+test('double-click or Enter grows a shot in place; Esc shrinks it, arrows move it, M mutes (Shots look 7)', () => {
+	const shotPlayer = readFileSync('src/lib/ui/shots/ShotPlayer.svelte', 'utf8');
+	// A single click only selects; a double-click grows (or shrinks) the card.
+	expect(card).toContain('onclick={(event) => onselect(event.shiftKey)}');
+	expect(card).toContain('ondblclick={(event) => { if (event.shiftKey) return; if (ongrow) ongrow(); else onopen(); }}');
+	expect(card).toContain('<ShotPlayer take={pick}');
+	// The other cards slide aside over 260ms instead of jumping (the slide is shared with Prep's open reference, Prep look 4).
+	const grow = readFileSync('src/lib/ui/grow-in-place.ts', 'utf8');
+	expect(grow).toContain('export const GROW_MS = 260;');
+	expect(grow).toContain("{ duration: GROW_MS, easing: EASE }");
+	expect(workspace).toContain('slideFrom(before, cardsOnGrid(), keyOf);');
+	expect(workspace).toContain("if (key === 'Escape') { event.preventDefault(); toggleGrown(grownId); return; }");
+	expect(workspace).toContain("stepGrown(key === 'ArrowDown' ? 1 : -1)");
+	expect(workspace).toContain("if (key === 'm') { event.preventDefault(); muted = !muted; return; }");
+	// A scene's cards are one dense grid, so neighbours fill in around the grown card without crossing a heading.
+	expect(workspace).toMatch(/\.run \{[^}]*grid-auto-flow: dense;/);
+	// The picture keeps 16:9 and fits the grid's height, leaving room under the lanes for the scrub preview.
+	expect(shotPlayer).toContain('aspect-ratio: 16 / 9');
+	expect(shotPlayer).toContain('<ScrubLanes {take} {time} {length} {aspect} peek="below" onseek={seek} />');
+	expect(workspace).toContain('Math.max(0, PREVIEW - around.below)');
+	// A visible mute control sits with the play controls.
+	expect(shotPlayer).toContain("onclick={() => (muted = !muted)}");
 });

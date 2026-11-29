@@ -13,5 +13,8 @@ Each `.html` file is one artboard of that canvas in its authoring format. `/*SHA
 | `Main.html` | Shots (grid) |
 | `Canvas.html` | Shots on the canvas |
 | `Viewer.html` | Viewer |
+| `Cut.html` | Cut: Picture, Sound and Export, three artboards in one file |
+
+`Cut.html` was drawn on 2026-11-24 for slice 7 and agreed by the operator as drawn the same day. It is not on the canvas.
 
 They are reference pictures, not code to copy: the app is built in Svelte with the tokens in `../DESIGN.md`.

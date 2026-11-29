@@ -7,7 +7,7 @@
  * plus target syntax (`@` never on Nano Banana; `@Image_N` on Seedance), the
  * universal operator rejections, and the project's own bans and rule pack.
  *
- * Source of truth: the Hermes vault, `10-Infrastructure/Agent Skills/skills/seedance-higgsfield/scripts/prompt-lint.ts`.
+ * Source of truth: the Hermes vault, `10-Infrastructure/Agent Skills/skills/nano-banana-pro/scripts/prompt-lint.ts`.
  * Every other copy (each prompt skill, Creative Studio Pro's `src/lib/domain/prompt-lint.ts`) is synced from it.
  */
 

@@ -16,17 +16,22 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { isFlat, programElapsed } from '$lib/media/speed-curve';
+	import { edgeSnaps, inTrimStarts, pickedRun, placeEdge, rulerTicks, takeSecondsFor } from '$lib/domain/cut-edits';
 	import Filmstrip from './Filmstrip.svelte';
-	import SpeedLane from './SpeedLane.svelte';
 	import Waveform from './Waveform.svelte';
 
 	/**
 	 * One-track review timeline. Clips butt end to end in sequence order, each block as
 	 * long as its kept span plays (speed ramps included). Hover a block's edge to trim it
-	 * (the trimmed-off media shows as a ghost while you drag), drag a block's body to move
-	 * it, click to jump there. The selected clip's speed ramp sits in the lane below it.
+	 * (the trimmed-off media shows as a ghost while you drag; edges land on whole frames and
+	 * snap to the playhead and the other blocks' edges, Alt for no snapping), drag a block's
+	 * body to move it (a picked run of side-by-side blocks moves as one). A click picks a block
+	 * (Shift for a run, Cmd/Ctrl to add or remove one); the player moves the playhead to its start.
+	 * The frame ruler on top scrubs, and so does Alt-drag anywhere over the lanes. A double-click opens
+	 * the Modify window (the player's) for the block, or for the picked run it belongs to; ramps are
+	 * made there, so the timeline has no speed lane (V1S-561). A ramped block keeps its small mark.
 	 * Zoom (buttons, or ⌘/Ctrl + wheel or a pinch around the pointer) widens the track
 	 * inside a scrolling view; while it plays, the view keeps the playhead on screen.
 	 */
@@ -34,39 +39,68 @@
 		clips,
 		index,
 		programTime,
-		phase = 0,
 		onseek,
 		onseekstart,
 		onseekend,
 		ontrim,
 		ontrimend,
 		onmove,
-		onspeed,
+		onmodify,
+		onpick,
+		picked = [],
+		selected = null,
 		marks = {},
 		locked = false,
 		beats = [],
-		song = null
+		song = null,
+		songName = '',
+		songOn = true,
+		zoom = $bindable(1),
+		zoomMax = $bindable(1),
+		showZoom = true,
+		rows = 'all',
+		fps = 24
 	}: {
 		clips: TimelineClip[];
 		index: number;
 		programTime: number;
-		/** Playing clip's position through its kept span, 0..1. */
-		phase?: number;
 		onseek: (programSeconds: number) => void;
 		onseekstart?: () => void;
 		onseekend?: () => void;
 		ontrim: (clip: number, edge: 'in' | 'out', seconds: number) => void;
 		ontrimend: () => void;
-		onmove: (from: number, to: number) => void;
-		onspeed: (clip: number, points: SpeedPoint[]) => void;
+		/** Move `count` clips from `from` (a picked run, or one) to place `to` among the others. */
+		onmove: (from: number, to: number, count: number) => void;
+		/** A double-click on a clip: open the Modify window, given what was picked before the double-click's clicks. */
+		onmodify?: (clip: number, pickedBefore: string[]) => void;
+		/** A click on a clip: 'only' plain, 'run' with Shift, 'toggle' with Cmd/Ctrl. */
+		onpick?: (clip: number, mode: 'only' | 'run' | 'toggle') => void;
+		/** The picked entries' ids (the player keeps them). */
+		picked?: string[];
+		/** The selected entry's id, the last clicked. */
+		selected?: string | null;
 		/** Suggested trims per clip id: a new in- or out-point in take seconds, drawn with what it would cut. */
 		marks?: Record<string, Array<{ at: number; edge: 'in' | 'out' }>>;
-		/** A locked cut: click to seek and look at ramps, but nothing can be trimmed, moved or ramped. */
+		/** A locked cut: click to pick, but nothing can be trimmed, moved or ramped. */
 		locked?: boolean;
 		/** The attached song's beats, in cut seconds, ticked on the ruler. */
 		beats?: number[];
 		/** The attached song's peaks: drawn as the main audio lane under the clips, from the cut's start. */
 		song?: number[] | null;
+		/** The song's name, shown on its lane. */
+		songName?: string;
+		/** Whether the song is heard (the player's Song key). */
+		songOn?: boolean;
+		/** 1 = the whole cut fits the view; above 1 the track is that many views wide. Bindable, for zoom keys drawn elsewhere. */
+		zoom?: number;
+		/** The most the track may be zoomed, written here for zoom keys drawn elsewhere. */
+		zoomMax?: number;
+		/** Draw the zoom keys above the lanes. */
+		showZoom?: boolean;
+		/** 'all': ruler, picture, take sound and song lanes. 'picture': ruler and picture only, always fitted. */
+		rows?: 'all' | 'picture';
+		/** The cut's frame rate: the ruler counts these frames and trims land on them. */
+		fps?: number;
 	} = $props();
 
 	/** Where a take time sits inside a clip's block, in pixels from its left edge (speed ramp included). */
@@ -76,6 +110,13 @@
 	}
 
 	const EDGE = 7;
+	/** How close, in pixels, a dragged edge comes to a target before it snaps there. */
+	const SNAP_PX = 6;
+	/** Sound lanes drawn like SVS Studio (V1S-554): two greys, the peaks darker and the body lighter; what has played in the timecode's amber. */
+	const WAVE = { peak: 'oklch(.31 .004 70)', body: 'oklch(.52 .0045 70)' };
+	const WAVE_PLAYED = { peak: '#f5b84a66', body: '#f5b84a' };
+	/** The loudest peak takes this much of a sound lane's height, so peaks sit inside it instead of looking cut off (operator). */
+	const WAVE_FILL = 0.62;
 	/** Most a clip block may be stretched: one second of program as wide as the view. */
 	const MAX_PX_PER_S = 900;
 	/** A long cut opens zoomed in enough that an average clip is about this wide. */
@@ -83,28 +124,35 @@
 	let host = $state<HTMLDivElement>();
 	let scroller = $state<HTMLDivElement>();
 	let width = $state(900);
-	/** 1 = the whole cut fits the view; above 1 the track is that many views wide. */
-	let zoom = $state(1);
+	/** How far the lanes are scrolled, so the sound lanes' names stay at the view's left edge. */
+	let scrollX = $state(0);
 	let zoomTouched = false;
 	type Gesture =
-		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[] }
-		| { kind: 'move'; clip: number; startX: number; dx: number; moved: boolean; scale: number; starts: number[] }
+		| { kind: 'trim'; clip: number; edge: 'in' | 'out'; startX: number; start: number; scale: number; starts: number[]; length: number; snaps: number[] }
+		| { kind: 'move'; clip: number; from: number; count: number; startX: number; dx: number; moved: boolean; scale: number; starts: number[] }
 		| { kind: 'seek' };
 	let gesture = $state<Gesture | null>(null);
-	/** The clip whose speed ramp is open — set by clicking or trimming a clip, not by playback. */
-	let focusId = $state<string | null>(null);
-	const focus = $derived(Math.max(0, clips.findIndex((clip) => clip.id === (focusId ?? clips[0]?.id))));
+	/** Alt is held: the lanes scrub instead of picking up a block. */
+	let alt = $state(false);
+	/** The selected entry (the last clicked), not the one playing. */
+	const focus = $derived(Math.max(0, clips.findIndex((clip) => clip.id === (selected ?? clips[0]?.id))));
+	const pickedSet = $derived(new Set(picked));
 
 	const lengths = $derived(clips.map((clip) => programElapsed(clip.speed, Math.max(0, clip.out - clip.in))));
 	const liveStarts = $derived(lengths.reduce<number[]>((starts, _l, i) => [...starts, i === 0 ? 0 : starts[i - 1] + lengths[i - 1]], []));
 	const total = $derived(lengths.reduce((sum, length) => sum + length, 0));
 	// Freeze the layout mid-gesture so blocks don't slide under the pointer.
 	const scale = $derived(gesture && gesture.kind !== 'seek' ? gesture.scale : (width * zoom) / Math.max(1, total));
-	const maxZoom = $derived(Math.max(1, (MAX_PX_PER_S * Math.max(1, total)) / width));
+	const maxZoom = $derived(rows === 'picture' ? 1 : Math.max(1, (MAX_PX_PER_S * Math.max(1, total)) / width));
+	$effect(() => { zoomMax = maxZoom; });
+	// A zoom asked for from outside (the keys drawn elsewhere) counts as the operator's own.
+	let lastZoom = 1;
+	$effect(() => { if (Math.abs(zoom - lastZoom) > 1e-6 && untrack(() => clips.length)) zoomTouched = true; lastZoom = zoom; });
 	// A long cut opens readable, until the operator picks a zoom themselves.
 	$effect(() => {
+		if (rows === 'picture') { zoom = 1; return; }
 		if (zoomTouched || !clips.length) return;
-		zoom = Math.min(maxZoom, Math.max(1, (clips.length * OPEN_CLIP_PX) / width));
+		zoom = lastZoom = Math.min(maxZoom, Math.max(1, (clips.length * OPEN_CLIP_PX) / width));
 	});
 
 	/** Zoom keeping one program time (the pointer's, else the playhead's) at the same place in the view. */
@@ -116,14 +164,14 @@
 		const rect = view.getBoundingClientRect();
 		const offset = anchorClientX !== undefined ? anchorClientX - rect.left : Math.min(rect.width, Math.max(0, programTime * scale - view.scrollLeft));
 		const time = (view.scrollLeft + offset) / scale;
-		zoom = target;
+		zoom = lastZoom = target;
 		const nextScale = (width * target) / Math.max(1, total);
 		requestAnimationFrame(() => (view.scrollLeft = Math.max(0, time * nextScale - offset)));
 	}
 
 	function wheel(event: WheelEvent) {
 		// ⌘/Ctrl + wheel, and a trackpad pinch (which arrives as Ctrl + wheel), zoom; plain wheel scrolls.
-		if (!(event.ctrlKey || event.metaKey)) return;
+		if (!(event.ctrlKey || event.metaKey) || rows === 'picture') return;
 		event.preventDefault();
 		setZoom(zoom * Math.exp(-event.deltaY * 0.01), event.clientX);
 	}
@@ -135,22 +183,38 @@
 		const x = programTime * scale;
 		if (x < view.scrollLeft || x > view.scrollLeft + view.clientWidth - 24) view.scrollLeft = Math.max(0, x - view.clientWidth * 0.2);
 	});
-	const starts = $derived(gesture && gesture.kind !== 'seek' ? gesture.starts : liveStarts);
+	/**
+	 * Where the blocks sit. Mid-gesture the layout is frozen so blocks don't slide under the pointer; dragging an in-edge
+	 * moves that edge with the pointer and leaves a gap, which closes on release (V1S-557).
+	 */
+	const starts = $derived.by(() => {
+		const g = gesture;
+		if (!g || g.kind === 'seek') return liveStarts;
+		if (g.kind === 'trim' && g.edge === 'in') return inTrimStarts(g.starts, g.clip, g.length, lengths[g.clip]);
+		return g.starts;
+	});
+	/** Where the last block ends: past `total` while an in-trim's gap is open. */
+	const extent = $derived(clips.length ? starts[clips.length - 1] + lengths[clips.length - 1] : 0);
+	/** The playhead as drawn: on the in-edge being dragged, which has moved off the entry's frozen start. */
+	const headTime = $derived(gesture?.kind === 'trim' && gesture.edge === 'in' && index === gesture.clip ? programTime + starts[gesture.clip] - gesture.starts[gesture.clip] : programTime);
 
-	const tickStep = $derived([0.5, 1, 2, 5, 10, 15, 30].find((step) => step * scale >= 56) ?? 60);
-	const ticks = $derived(Array.from({ length: Math.floor(total / (tickStep / 2)) + 1 }, (_, i) => (i * tickStep) / 2));
+	/** Some clip has its own sound to draw. */
+	const heard = $derived(clips.some((clip) => clip.wave));
 
-	/** Where the dragged block would land, as an index into the sequence. */
+	/** Is clip i in the block being dragged? */
+	const inRun = (g: Gesture | null, i: number) => g?.kind === 'move' && i >= g.from && i < g.from + g.count;
+	/** Where the dragged block (one clip or a picked run) would land, as a place among the other clips. */
 	const dropIndex = $derived.by(() => {
 		if (gesture?.kind !== 'move' || !gesture.moved) return null;
 		const g = gesture;
-		const center = starts[g.clip] + lengths[g.clip] / 2 + g.dx / g.scale;
-		return clips.reduce((target, _clip, i) => (i !== g.clip && starts[i] + lengths[i] / 2 < center ? target + 1 : target), 0);
+		const runEnd = starts[g.from + g.count - 1] + lengths[g.from + g.count - 1];
+		const center = (starts[g.from] + runEnd) / 2 + g.dx / g.scale;
+		return clips.reduce((target, _clip, i) => (!inRun(g, i) && starts[i] + lengths[i] / 2 < center ? target + 1 : target), 0);
 	});
 	const dropX = $derived.by(() => {
 		const g = gesture;
 		if (dropIndex === null || g?.kind !== 'move') return 0;
-		const others = clips.map((_, i) => i).filter((i) => i !== g.clip);
+		const others = clips.map((_, i) => i).filter((i) => !inRun(g, i));
 		return dropIndex < others.length ? starts[others[dropIndex]] * scale : total * scale;
 	});
 
@@ -161,37 +225,59 @@
 
 	function seekDown(event: PointerEvent) {
 		if (event.button !== 0) return;
+		event.stopPropagation();
 		gesture = { kind: 'seek' };
 		onseekstart?.();
 		onseek(programAt(event.clientX));
 	}
 
+	/** What was picked before the first click of a possible double-click: its clicks re-pick, the double-click wants the run. */
+	let pickedBefore: string[] = [];
+	let lastDown = { at: -Infinity, clip: -1 };
 	function blockDown(event: PointerEvent, clip: number) {
 		if (event.button !== 0) return;
 		event.stopPropagation();
+		if (event.timeStamp - lastDown.at > 500 || clip !== lastDown.clip) pickedBefore = [...picked];
+		lastDown = { at: event.timeStamp, clip };
+		if (event.altKey) { seekDown(event); return; }
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		const offset = event.clientX - rect.left;
-		focusId = clips[clip].id;
-		if (locked) { seekDown(event); return; }
+		// Shift picks a run, Cmd/Ctrl adds or removes one: picking only, nothing is picked up.
+		if (event.shiftKey || event.metaKey || event.ctrlKey) { onpick?.(clip, event.shiftKey ? 'run' : 'toggle'); return; }
+		const id = clips[clip].id;
+		if (locked) { onpick?.(clip, 'only'); return; }
 		if (offset < EDGE || rect.right - event.clientX < EDGE) {
+			if (!pickedSet.has(id)) onpick?.(clip, 'only');
 			const edge = offset < EDGE ? 'in' : 'out';
-			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts] };
+			// Snap targets are program time; through the clip's ramp they become take seconds for this edge, so a snapped
+			// edge sits on its target in the cut at any speed. The edge follows the pointer the same way.
+			const snaps = edgeSnaps(liveStarts, lengths, clip, programTime, edge, clips[clip]);
+			gesture = { kind: 'trim', clip, edge, startX: event.clientX, start: clips[clip][edge], scale, starts: [...liveStarts], length: lengths[clip], snaps };
 		} else {
-			gesture = { kind: 'move', clip, startX: event.clientX, dx: 0, moved: false, scale, starts: [...liveStarts] };
+			// A picked clip in a side-by-side picked run carries the run; any other clip moves alone and is picked.
+			const run = pickedSet.has(id) ? pickedRun(clips.map((c) => c.id), picked) : null;
+			if (!run) onpick?.(clip, 'only');
+			const { from, count } = run ?? { from: clip, count: 1 };
+			gesture = { kind: 'move', clip, from, count, startX: event.clientX, dx: 0, moved: false, scale, starts: [...liveStarts] };
 		}
 	}
 
 	function windowMove(event: PointerEvent) {
 		if (!gesture) return;
 		if (gesture.kind === 'seek') onseek(programAt(event.clientX));
-		else if (gesture.kind === 'trim') ontrim(gesture.clip, gesture.edge, gesture.start + (event.clientX - gesture.startX) / gesture.scale);
+		else if (gesture.kind === 'trim') {
+			const g = gesture;
+			const speed = clips[g.clip]?.speed;
+			const raw = g.start + takeSecondsFor(speed, (event.clientX - g.startX) / g.scale);
+			ontrim(g.clip, g.edge, placeEdge(raw, { fps, snaps: g.snaps, tolerance: takeSecondsFor(speed, SNAP_PX / g.scale), free: event.altKey }));
+		}
 		else {
 			gesture.dx = event.clientX - gesture.startX;
 			gesture.moved ||= Math.abs(gesture.dx) > 4;
 		}
 	}
 
-	function windowUp(event: PointerEvent) {
+	function windowUp() {
 		if (!gesture) return;
 		const done = gesture;
 		const target = dropIndex;
@@ -199,12 +285,23 @@
 		if (done.kind === 'seek') onseekend?.();
 		else if (done.kind === 'trim') ontrimend();
 		else if (done.kind === 'move') {
-			if (done.moved && target !== null && target !== done.clip) onmove(done.clip, target);
-			else if (!done.moved) onseek(programAt(event.clientX));
+			if (done.moved && target !== null && target !== done.from) onmove(done.from, target, done.count);
+			// A click without a drag picks just this clip (and the player puts the playhead at its start).
+			else if (!done.moved) onpick?.(done.clip, 'only');
 		}
 	}
 
-	const fmt = (seconds: number) => (seconds >= 60 ? `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(0).padStart(2, '0')}` : `${seconds % 1 ? seconds.toFixed(1) : seconds.toFixed(0)}s`);
+	/** Alt-drag anywhere over the lanes (the sound lanes and the gaps included) scrubs. */
+	function lanesDown(event: PointerEvent) {
+		if (event.altKey) seekDown(event);
+	}
+
+	function altKey(event: KeyboardEvent) {
+		alt = event.altKey;
+	}
+
+	/** The ruler's ticks for what is on screen (a long cut zoomed in would otherwise draw thousands). */
+	const ruler = $derived(rulerTicks({ from: Math.max(0, scrollX / scale - 1), to: Math.min(total, (scrollX + width) / scale + 1), pxPerSecond: scale, fps }));
 
 	onMount(() => {
 		const resize = new ResizeObserver(([entry]) => (width = Math.max(200, entry.contentRect.width)));
@@ -213,129 +310,184 @@
 	});
 </script>
 
-<svelte:window onpointermove={windowMove} onpointerup={windowUp} onpointercancel={windowUp} />
+<svelte:window onpointermove={windowMove} onpointerup={windowUp} onpointercancel={windowUp} onkeydown={altKey} onkeyup={altKey} onblur={() => (alt = false)} />
 
+<!-- The viewer's lanes (DESIGN.md: Viewer lanes): an 18px frame ruler to scrub on, picture, the takes' own sound and the
+     song, with one 1px playhead across them and its amber tab in the ruler; the selected clip's speed ramp sits under it. -->
 <div class="timeline select-none">
-	<div class="zoombar" aria-label="Timeline zoom">
-		<button type="button" onclick={() => setZoom(zoom / 1.6)} disabled={zoom <= 1} aria-label="Zoom out" title="Zoom out (⌘/Ctrl + scroll)">−</button>
-		<span class="readout" title="How many screens wide the cut is">{zoom < 1.05 ? 'fit' : `${zoom.toFixed(1)}×`}</span>
-		<button type="button" onclick={() => setZoom(zoom * 1.6)} disabled={zoom >= maxZoom} aria-label="Zoom in" title="Zoom in (⌘/Ctrl + scroll, or pinch)">+</button>
-		<button type="button" class="fit" onclick={() => setZoom(1)} disabled={zoom <= 1} title="Show the whole cut">fit</button>
-	</div>
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div bind:this={scroller} class="scroller" onwheel={wheel}>
-	<div class="content" style:width={`${Math.max(width, total * scale)}px`}>
-	<div bind:this={host} class="relative">
-		<!-- Ruler -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="ruler relative h-[38px] cursor-ew-resize touch-none border-b border-nr-line-soft" onpointerdown={seekDown}>
-			{#each beats.filter((b) => b <= total) as b, i (i)}
-				<div class="pointer-events-none absolute bottom-0 h-[5px] w-px bg-nr-mark/70" style:left={`${b * scale}px`}></div>
-			{/each}
-			{#each ticks as t (t)}
-				{@const major = Math.abs(t / tickStep - Math.round(t / tickStep)) < 1e-6}
-				<div class={['absolute bottom-0 w-px', major ? 'h-[10px] bg-nr-faint' : 'h-[5px] bg-nr-line']} style:left={`${t * scale}px`}></div>
-				{#if major}<span class="absolute top-[8px] font-mono text-[11px] text-nr-muted" style:left={`${t * scale + 5}px`}>{fmt(t)}</span>{/if}
-			{/each}
-		</div>
-
-		<!-- Video track -->
-		<div class="relative mt-2 h-[96px]">
-			{#each clips as clip, i (clip.id)}
-				{@const left = starts[i] * scale}
-				{@const w = Math.max(6, lengths[i] * scale - 2)}
-				{@const moving = gesture?.kind === 'move' && gesture.clip === i && gesture.moved}
-				{@const trimming = gesture?.kind === 'trim' && gesture.clip === i}
-				{#if trimming}
-					<!-- Ghosts of the media trimmed off each end -->
-					<div class="ghost absolute inset-y-0 rounded-l-[3px]" style:left={`${left - clip.in * scale}px`} style:width={`${clip.in * scale}px`}></div>
-					<div class="ghost absolute inset-y-0 rounded-r-[3px]" style:left={`${left + w + 2}px`} style:width={`${(clip.duration - clip.out) * scale}px`}></div>
-				{/if}
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div
-					class={['block group absolute inset-y-0 overflow-hidden rounded-[3px] border', i === focus ? 'border-nr-accent/90' : i === index ? 'border-nr-accent/35' : 'border-nr-line', moving ? 'z-20 opacity-90 shadow-[0_6px_18px_rgba(0,0,0,.55)]' : 'z-10', !gesture && 'settle']}
-					style:left={`${left}px`}
-					style:width={`${w}px`}
-					style:transform={moving && gesture?.kind === 'move' ? `translateX(${gesture.dx}px)` : undefined}
-					onpointerdown={(event) => blockDown(event, i)}
-				>
-					<div class="pointer-events-none absolute inset-0 opacity-80"><Filmstrip bank={clip.bank} inS={clip.in} outS={clip.out} /></div>
-					{#if clip.wave}
-						<!-- The take's own audio, as it plays in the cut: line its peaks up with the song lane below. -->
-						<div class="pointer-events-none absolute inset-x-0 bottom-0 h-[16px] bg-black/55"><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color="var(--color-nr-accent)" mirror={false} /></div>
-					{/if}
-					<div class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1.5 bg-gradient-to-b from-black/80 to-transparent px-2 pb-2.5 pt-1.5 font-mono text-[10px] text-nr-ink">
-						<span class="text-nr-accent">{i + 1}</span>
-						<span class="truncate">{clip.title.split(' — ').slice(1).join(' — ') || clip.title}</span>
-						<span class="grow"></span>
-						{#if !isFlat(clip.speed)}<span class="text-nr-accent">⟿</span>{/if}
-						<span class="text-nr-muted">{lengths[i].toFixed(1)}s</span>
-					</div>
-					{#each marks[clip.id] ?? [] as mark, m (m)}
-						{@const x = markX(clip, mark.at)}
-						<!-- A suggested trim: the part it would cut is shaded, the new edge is a line. -->
-						<div class="mark-cut pointer-events-none absolute inset-y-0" style:left={`${mark.edge === 'in' ? 0 : x}px`} style:width={`${mark.edge === 'in' ? x : Math.max(0, w - x)}px`}></div>
-						<div class="mark-line pointer-events-none absolute inset-y-0 w-[2px]" style:left={`${x - 1}px`}></div>
-					{/each}
-					<div class="edge edge-in absolute inset-y-0 left-0 cursor-ew-resize" style:width={`${EDGE}px`}></div>
-					<div class="edge edge-out absolute inset-y-0 right-0 cursor-ew-resize" style:width={`${EDGE}px`}></div>
-				</div>
-			{/each}
-			{#if dropIndex !== null}
-				<div class="pointer-events-none absolute -inset-y-1 z-30 w-[2px] -translate-x-1/2 rounded bg-nr-accent" style:left={`${dropX}px`}></div>
-			{/if}
-		</div>
-
-		{#if song}
-			<!-- The song: the main audio the takes were made with, playing straight through under the cut. -->
-			<div class="relative mt-[4px] h-[30px] overflow-hidden rounded-[3px] border border-nr-mark-line bg-nr-mark-bg" aria-label="Song waveform">
-				<div class="absolute inset-y-0 left-0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="var(--color-nr-mark)" /></div>
-				<span class="pointer-events-none absolute left-1 top-0 font-mono text-[8px] tracking-[.12em] text-nr-mark-dim">SONG</span>
-			</div>
-		{/if}
-		<!-- Playhead -->
-		<div class="pointer-events-none absolute inset-y-0 z-30" style:left={`${programTime * scale}px`}>
-			<div class="absolute left-0 top-0 bottom-0 w-[2px] -translate-x-1/2 bg-nr-accent"></div>
-			<div class="playhead-tip absolute left-0 top-0 h-[10px] w-[14px] -translate-x-1/2 bg-nr-accent"></div>
-		</div>
-	</div>
-
-	<!-- Speed lane under the selected clip (inside the scrolling content, so it stays under its clip) -->
-	{#if clips[focus]}
-		<div class="relative mt-2 h-[86px] border-t border-nr-line-soft pt-1">
-			<span class="absolute left-0 top-1 font-mono text-[8px] tracking-[.12em] text-nr-faint">SPEED · {focus + 1}</span>
-			<div class="absolute top-1" style:left={`${starts[focus] * scale}px`} style:width={`${Math.max(60, lengths[focus] * scale - 2)}px`}>
-				{#key clips[focus].id}
-					<SpeedLane points={clips[focus].speed} phase={focus === index ? Math.min(1, Math.max(0, phase)) : null} onchange={(points) => onspeed(focus, points)} {locked} />
-				{/key}
-			</div>
+	{#if showZoom && rows === 'all'}
+		<div class="zoom" role="group" aria-label="Timeline zoom">
+			<button type="button" class="tg" onclick={() => setZoom(zoom / 1.6)} disabled={zoom <= 1} aria-label="Zoom out" title="Zoom out (⌘/Ctrl + scroll)">−</button>
+			<span class="code" title="How many screens wide the cut is">{zoom < 1.05 ? 'Fit' : `${zoom.toFixed(1)}×`}</span>
+			<button type="button" class="tg" onclick={() => setZoom(zoom * 1.6)} disabled={zoom >= maxZoom} aria-label="Zoom in" title="Zoom in (⌘/Ctrl + scroll, or pinch)">+</button>
 		</div>
 	{/if}
-	</div>
+	<div class="frame">
+		{#if rows === 'all'}
+			<div class="lbs cp" aria-hidden="true">
+				<span class="l-rul"></span><span class="l-pic">Pic</span>
+				{#if heard}<span class="l-wav">Aud</span>{/if}
+				<span class="l-wav">Sco</span>
+				<span class="l-wav">Sfx</span>
+			</div>
+		{/if}
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div bind:this={scroller} class="scroller" onwheel={wheel} onscroll={() => (scrollX = scroller?.scrollLeft ?? 0)}>
+		<div class="content" style:width={`${Math.max(width, Math.max(total, extent) * scale)}px`}>
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div bind:this={host} class={['lanes', alt && 'alt']} onpointerdown={lanesDown}>
+			<!-- Frame ruler: press or drag anywhere to scrub. It counts frames, labels sparser as the view zooms out. -->
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="rul" onpointerdown={seekDown} title="Scrub (or Alt-drag over the lanes)">
+				{#each ruler.ticks as tick (tick.frame)}
+					{@const x = (tick.frame / fps) * scale}
+					<i class={['tick', tick.label && 'major']} style:left={`${x}px`}></i>
+					{#if tick.label}<span class="fr" style:left={`${x + 3}px`}>{tick.frame}</span>{/if}
+				{/each}
+				<b class="tab" style:left={`${headTime * scale}px`}></b>
+			</div>
+			<!-- Picture: one block per clip, as long as it plays -->
+			<div class="pic">
+				{#each clips as clip, i (clip.id)}
+					{@const left = starts[i] * scale}
+					{@const w = Math.max(6, lengths[i] * scale - 2)}
+					{@const moving = gesture?.kind === 'move' && gesture.moved && inRun(gesture, i)}
+					{@const trimming = gesture?.kind === 'trim' && gesture.clip === i}
+					{#if trimming && gesture?.kind === 'trim' && gesture.edge === 'in'}
+						<!-- What the in-trim takes off, inside the entry's own block: never over the entry before it (V1S-557) -->
+						{@const from = gesture.starts[i] * scale}
+						{#if left > from}<div class="ghost" style:left={`${from}px`} style:width={`${left - from}px`}></div>{/if}
+					{:else if trimming}
+						<!-- The take's media past the out-edge -->
+						<div class="ghost" style:left={`${left + w + 2}px`} style:width={`${(clip.duration - clip.out) * scale}px`}></div>
+					{/if}
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						class={['clip', !gesture && 'settle', moving && 'lifted']}
+						data-now={i === index ? '' : undefined}
+						data-focus={i === focus ? '' : undefined}
+						data-picked={pickedSet.has(clip.id) ? '' : undefined}
+						style:left={`${left}px`}
+						style:width={`${w}px`}
+						style:transform={moving && gesture?.kind === 'move' ? `translateX(${gesture.dx}px)` : undefined}
+						title={`${i + 1} · ${clip.title} · ${lengths[i].toFixed(1)}s${isFlat(clip.speed) ? '' : ' · ramped'}`}
+						onpointerdown={(event) => blockDown(event, i)}
+						ondblclick={(event) => { if (!event.altKey) onmodify?.(i, pickedBefore); }}
+					>
+						<div class="strip"><Filmstrip bank={clip.bank} inS={clip.in} outS={clip.out} /></div>
+						<span class="num code">{i + 1}{isFlat(clip.speed) ? '' : ' ⟿'}</span>
+						{#each marks[clip.id] ?? [] as mark, m (m)}
+							{@const x = markX(clip, mark.at)}
+							<!-- A suggested trim: the part it would cut is shaded, the new edge is a line. -->
+							<div class="mark-cut" style:left={`${mark.edge === 'in' ? 0 : x}px`} style:width={`${mark.edge === 'in' ? x : Math.max(0, w - x)}px`}></div>
+							<div class="mark-line" style:left={`${x - 1}px`}></div>
+						{/each}
+						{#if !locked}
+							<div class="edge edge-in" style:width={`${EDGE}px`}></div>
+							<div class="edge edge-out" style:width={`${EDGE}px`}></div>
+						{/if}
+					</div>
+				{/each}
+				{#if dropIndex !== null}<div class="drop" style:left={`${dropX}px`}></div>{/if}
+			</div>
+
+			{#if rows === 'all' && heard}
+				<!-- Each take's own sound, under its clip, through its ramp -->
+				<div class="wav">
+					<span class="say" style:left={`${scrollX + 6}px`}>Take sound · plays with its picture</span>
+					{#each clips as clip, i (clip.id)}
+						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE.peak} body={WAVE.body} fill={WAVE_FILL} /></div>{/if}
+					{/each}
+					<div class="played" style:width={`${headTime * scale}px`}>
+						{#each clips as clip, i (clip.id)}
+							{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} fill={WAVE_FILL} /></div>{/if}
+						{/each}
+					</div>
+				</div>
+			{/if}
+			{#if rows === 'all' && song}
+				<!-- The score: the song, straight through from the cut's start (no beat ticks: no grid lines across the lanes, V1S-554) -->
+				<div class="wav" aria-label="Score waveform">
+					<span class="say" style:left={`${scrollX + 6}px`}>Score{songName ? ` · ${songName}` : ''} · {songOn ? 'plays over the take sound' : 'off'}</span>
+					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE.peak} body={WAVE.body} fill={WAVE_FILL} /></div>
+					<div class="played" style:width={`${headTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} fill={WAVE_FILL} /></div></div>
+				</div>
+			{/if}
+			{#if rows === 'all' && !song}
+				<!-- Room kept for the score until one is attached (operator: two audio lanes, score and sound effects). -->
+				<div class="wav" aria-label="Score lane"><span class="say" style:left={`${scrollX + 6}px`}>Score · none attached yet</span></div>
+			{/if}
+			{#if rows === 'all'}
+				<!-- Room kept for sound effects, which come later (operator). -->
+				<div class="wav" aria-label="Sound effects lane"><span class="say" style:left={`${scrollX + 6}px`}>Sound effects · none yet</span></div>
+			{/if}
+			<!-- Playhead -->
+			<b class="head" style:left={`${headTime * scale}px`}></b>
+		</div>
+
+		</div>
+		</div>
 	</div>
 </div>
 
 <style>
-	.playhead-tip { clip-path: polygon(0 0, 100% 0, 50% 100%); }
-	.scroller { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+	.timeline { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+	.zoom { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+	.code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
+	.frame { display: flex; min-width: 0; gap: 8px; }
+	/* The track names read up the side, so the column takes 12px, not 24 (operator, Look fix 8). */
+	.lbs { display: flex; width: 12px; flex: none; flex-direction: column; gap: 3px; color: var(--color-ink-3); }
+	.frame:has(.lbs) { gap: 4px; }
+	.lbs span { display: flex; align-items: center; justify-content: center; overflow: hidden; letter-spacing: 0.06em; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
+	/* Lane heights (operator, Look fix 7): picture 120, each sound lane 80. The speed lane went to the Modify window; its
+	   room is kept for two audio lanes, the score and sound effects, drawn empty until they have something (operator). */
+	.l-pic { height: 120px; }
+	.l-rul { height: 18px; }
+	.l-wav { height: 80px; }
+	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.content { position: relative; }
-	.zoombar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-bottom: 6px; font: 10px var(--font-mono); color: var(--color-nr-muted); }
-	.zoombar button { min-width: 30px; height: 28px; border: 1px solid var(--color-nr-line); border-radius: 3px; background: transparent; color: var(--color-nr-muted); font: 600 12px/20px var(--font-mono); }
-	.zoombar button.fit { padding: 0 9px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
-	.zoombar button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
-	.zoombar button:disabled { opacity: .35; }
-	.zoombar .readout { min-width: 34px; text-align: center; }
-	.timeline { background: var(--color-nr-deep); }
-	.ghost { background: repeating-linear-gradient(135deg, rgba(153, 246, 228, .07) 0 4px, transparent 4px 8px); border: 1px dashed rgba(153, 246, 228, .25); }
-	.block { background: var(--color-nr-surface); cursor: grab; }
-	.block:active { cursor: grabbing; }
+	.lanes { position: relative; display: flex; flex-direction: column; gap: 3px; }
+	.pic { position: relative; height: 120px; }
+	.clip { position: absolute; top: 0; bottom: 0; z-index: 1; overflow: hidden; border-radius: 4px; background: var(--color-raised); cursor: grab; }
+	.clip:active { cursor: grabbing; }
+	.clip .strip { position: absolute; inset: 0; opacity: 0.55; pointer-events: none; }
+	.clip[data-now] .strip { opacity: 1; }
+	/* Rings (V1S-554): drawn inside the block on all four sides, in its own rounded shape, so nothing reads clipped.
+	   Hover is 1px light grey; picked clips (V1S-556) 1.5px teal over a faint teal tint. Only colour and weight differ. */
+	.clip::after { content: ''; position: absolute; inset: 0; z-index: 4; border-radius: inherit; box-shadow: inset 0 0 0 1px transparent; pointer-events: none; transition: box-shadow 90ms ease; }
+	.clip:hover::after { box-shadow: inset 0 0 0 1px oklch(.78 .004 70 / .75); }
+	.clip[data-picked]::after { box-shadow: inset 0 0 0 1.5px var(--color-teal); background: color-mix(in oklch, var(--color-teal) 13%, transparent); }
+	.clip.lifted { z-index: 3; opacity: 0.9; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
+	.num { position: absolute; left: 4px; top: 4px; z-index: 2; border-radius: 2px; background: #000000b8; padding: 0 3px; color: var(--color-ink-2); pointer-events: none; }
+	.clip[data-focus] .num { background: var(--color-selected); color: var(--color-teal-ink); }
 	/* After a drop or a swap the other clips slide to their new places instead of jumping. */
-	.block.settle { transition: left 180ms cubic-bezier(.2, .7, .2, 1), width 180ms cubic-bezier(.2, .7, .2, 1); }
-	@media (prefers-reduced-motion: reduce) { .block.settle, .edge::after { transition: none; } }
-	.mark-cut { background: repeating-linear-gradient(135deg, rgba(242, 193, 78, .28) 0 3px, rgba(242, 193, 78, .08) 3px 6px); }
-	.mark-line { background: var(--color-nr-mark); box-shadow: 0 0 6px rgba(242, 193, 78, .6); }
-	.edge::after { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--color-nr-accent); opacity: 0; transition: opacity 90ms ease; }
+	.clip.settle { transition: left 180ms cubic-bezier(0.2, 0.7, 0.2, 1), width 180ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+	.ghost { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: oklch(.9 .004 70 / .07); pointer-events: none; }
+	.mark-cut { position: absolute; top: 0; bottom: 0; z-index: 2; background: #f5b84a40; pointer-events: none; }
+	.mark-line { position: absolute; top: 0; bottom: 0; z-index: 2; width: 2px; background: var(--color-amber); pointer-events: none; }
+	.edge { position: absolute; top: 0; bottom: 0; z-index: 3; cursor: ew-resize; }
+	.edge-in { left: 0; }
+	.edge-out { right: 0; }
+	.edge::after { content: ''; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--color-ink); opacity: 0; transition: opacity 90ms ease; }
 	.edge-in::after { left: 0; }
 	.edge-out::after { right: 0; }
 	.edge:hover::after { opacity: 1; }
+	.drop { position: absolute; top: -3px; bottom: -3px; z-index: 4; width: 2px; margin-left: -1px; background: var(--color-ink); pointer-events: none; }
+	/* The frame ruler (V1S-555): a quiet tonal strip that scrubs. Ticks stay inside it; nothing runs down the lanes. */
+	.rul { position: relative; height: 18px; overflow: hidden; border-radius: 2px; background: oklch(.135 .002 70); cursor: ew-resize; touch-action: none; }
+	.tick { position: absolute; bottom: 0; width: 1px; height: 4px; background: oklch(.34 .003 70); pointer-events: none; }
+	.tick.major { height: 8px; background: oklch(.46 .004 70); }
+	.fr { position: absolute; top: 1px; color: var(--color-ink-3); font: 9px/1.2 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; }
+	/* The playhead's handle in the ruler: an amber tab, pointed at the bottom, over the 2px line. */
+	.tab { position: absolute; top: 0; z-index: 6; width: 9px; height: 12px; margin-left: -4.5px; border-radius: 2px 2px 0 0; background: var(--color-amber); opacity: 0.7; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); pointer-events: none; }
+	/* Alt held: every lane scrubs, so every lane shows the scrub cursor. */
+	.lanes.alt, .lanes.alt :global(*) { cursor: ew-resize !important; }
+	.wav { position: relative; height: 80px; overflow: hidden; border-radius: 2px; background: oklch(.155 .002 70); pointer-events: none; }
+	/* What a sound lane is and where it goes, held at the view's left edge. */
+	.say { position: absolute; top: 3px; z-index: 2; border-radius: 3px; background: #000000a6; padding: 1px 5px; color: var(--color-ink-3); font: 9.5px/1.3 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; }
+	.part { position: absolute; top: 0; bottom: 0; }
+	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
+	/* The playhead: 1px, in the timecode's amber, as see-through as its tab (operator 2026-11-28). */
+	.head { position: absolute; top: 0; bottom: -2px; z-index: 5; width: 1px; margin-left: -0.5px; background: var(--color-amber); opacity: 0.7; pointer-events: none; }
+	@media (prefers-reduced-motion: reduce) { .clip.settle, .clip::after, .edge::after { transition: none; } }
 </style>

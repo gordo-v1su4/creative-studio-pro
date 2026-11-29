@@ -183,12 +183,32 @@ The kept span of a take, from its in-point to its out-point.
 _Avoid_: Clip range, cut points (in prose)
 
 **Speed ramp**:
-A curve over a trim that speeds parts of a take up; never slower than real time.
+A curve over a trim, or across a run of entries, that speeds parts of a take up, to at most three times; never slower than real time.
 _Avoid_: Retime, time remap, speed curve (in prose)
 
 **Locked cut**:
 A cut whose picture is frozen for sound; it can no longer be trimmed, ramped or reordered.
 _Avoid_: Final cut, frozen cut, published cut
+
+**Entry**:
+One place in a cut where a take plays, with its own trim and speed ramp; the same take can be in a cut more than once.
+_Avoid_: Clip (in prose), shot (a shot is on the board)
+
+**Picked entries**:
+The entries clicked on a cut's timeline to act on together (loop, move, drop); shift-click picks a run, Cmd/Ctrl-click adds or removes one.
+_Avoid_: Selection (that is the board's), selected clips
+
+**Split**:
+Cutting one entry in two at the playhead; both halves play the same take, one ending and the other starting where the playhead stood.
+_Avoid_: Razor, blade, cut (a cut is the whole edit)
+
+**Loop**:
+Playing the picked entries, or the entry under the playhead, over and over until it is turned off.
+_Avoid_: Repeat, cycle
+
+**Modify window**:
+The pop-up a double-click on an entry opens, for that entry or the picked run, to change them up close: it loops them and holds their speed ramp, which can run across the whole run; Keep brings the change back to the cut. More kinds of change may join it later.
+_Avoid_: Entry room, clip editor, inspector, edit view, cut view (that is the board's)
 
 **Score**:
 The project's song: the music the Agent's first cut is made to. The Agent chooses the shots, their order and how many beats each holds; code puts every cut on a beat.
@@ -243,8 +263,12 @@ A Review Room folder that belongs to a series tree; media can be added inside it
 _Avoid_: Read-only folder, synced folder
 
 **Shot code**:
-A shot's permanent production ID: show code, episode code, scene code, shot number (e.g. `BLR_EP101_PAR_0020`); a take of it adds its version (`_v003`). A shot gets it when it is added to the board, and keeps it wherever the shot later moves.
-_Avoid_: Shot name, asset code, clip ID
+A shot's permanent production ID: show code, episode code, scene code, shot number (e.g. `BLR_EP101_PAR_0020`); a take of it adds its version (`_v003`). A shot gets it when it is added to the board, and keeps it wherever the shot later moves. It is the shot's only name: every screen shows the code (or `PAR_0020` where the whole code does not fit), with the shot's line beneath it.
+_Avoid_: Shot name, shot title, asset code, clip ID
+
+**Shot line**:
+One plain line under a shot's code saying what happens in it, such as "The knock". It is never shown as a name, never stands in for the code, and is not a story beat. Stored as the card's `title`.
+_Avoid_: Title, name, beat, description, purpose
 
 **Show code**:
 The three letters that name a series in every code, such as `BLR`.
@@ -255,7 +279,7 @@ _Avoid_: Prefix, project code
 _Avoid_: EP01 (in codes)
 
 **Trailer code**:
-`TR` plus a number that names one trailer of a show, such as `TR110` or `TR120`; it stands where the episode code would in its shot codes, and the trailer's title carries its length and style.
+`TR` plus a number that names one trailer of a show, such as `TR110` or `TR120`; it stands where the episode code would in its shot codes, and the trailer's title carries its length and style. Wherever a name's parts are spelled out, that part is labelled **Episode** (show, episode, scene, shot, take), trailers included: a trailer is treated as an episode of its own.
 _Avoid_: TR60 (length is not the number), trailer version
 
 **Scene code**:
@@ -263,7 +287,7 @@ A three-letter mnemonic for a scene, unique within its episode, such as `PAR` fo
 _Avoid_: Sequence code, scene number (for the letters)
 
 **Reference**:
-A named image, made to the ONE SHOT standard, that locks how a character, location or prop looks in every shot that uses it; its exact name is printed on the image and written the same way in every prompt. A location's reference also carries the look and grade.
+A named image, made to the ONE SHOT standard, that locks how a character, location or prop looks in every shot that uses it; its exact name is printed on the image and written the same way in every prompt. A location's reference also carries the look and grade. Its name comes from Notion's References and is plain and minimal; a character's is their full first and last name, exactly as printed on the sheet. Changing the name makes a new reference, with a new code and a new sheet.
 _Avoid_: Ref (in prose), sheet (alone), asset, look reference
 
 **Prep**:
@@ -273,6 +297,14 @@ _Avoid_: Setup, pre-production, asset prep
 **Reference spec**:
 The facts a reference is made from that its source images cannot show: for a character the exact name, age, height in cm, build and the hand-off parts (owned element, owned colour, powers, lock); for a place or prop what it is. The operator's notes on changes from the pictures go with it. It never describes the source images: the prompt is written in one pass from the ONE SHOT skill, the images themselves and these facts, and the price card is the only approval.
 _Avoid_: Sheet spec, character brief, description
+
+**Drift check**:
+A comparison of the series' references in Notion, in each project's Prep and in Review Room's reference folders, listing anything found in one and not the others, with a choice for each: add it to Notion, link it to an existing reference, or mark it as old. Nothing changes without the operator's yes.
+_Avoid_: Sync, audit, reconcile
+
+**Old (reference)**:
+A sheet in Review Room that no Notion reference uses any more, such as one made under an earlier name; it stays visible as history (unlike an archived asset) but the drift check ignores it and it is never offered for a shot.
+_Avoid_: Deleted, retired, stale
 
 **Source image**:
 A picture a reference was made from (an earlier sheet, a photo, a test still); it is kept with the reference but never attached to a shot, and source images can look very different from each other.
@@ -302,15 +334,37 @@ _Avoid_: Rejected, invalid, orphan
 One 16:9 image holding a scene's stills in a square layout of 16:9 panels (2×2 keyframes for up to four approved shots; older grids 3×3), generated together for continuity and then split into still takes; spare panels hold closer angles, wide shots render alone instead, and the grid stays attached to its takes as a reference.
 _Avoid_: Contact sheet, storyboard, collage
 
+### Rendering
+
+**Render**:
+One request sent to a render provider to make a take, from the moment it is asked for until it comes back as a take or fails.
+_Avoid_: Generation, job, run (a run is the Agent's pipeline)
+
+**Render provider**:
+Where a render is made: Higgsfield, fal.ai, or SwarmUI on the desktop. Each render names its provider and the model used there.
+_Avoid_: Provider (alone; the Agent's is the model provider), backend, engine
+
+**Render queue**:
+A project's list of its renders, one line each, from waiting for approval through sent and rendering to done or failed; it says where and how each was made.
+_Avoid_: Job list, runs, history, render farm
+
+**Re-render**:
+A new take of a shot made by sending an earlier take's request again (the same still, references and settings) with a changed prompt, to answer review. It is added beside the take it answers and never replaces it.
+_Avoid_: Retake, regenerate, redo, revision
+
+**Requested change**:
+The operator's own words on what a re-render must change, typed when it is queued.
+_Avoid_: Note (those are the reviewers', from Review Room), comment, feedback
+
+**Prompt change**:
+The Agent's edit to a take's prompt for a re-render, written with the skill that wrote the prompt and shown as what was added and what was taken out; the operator approves it before anything is rendered.
+_Avoid_: Diff, patch, rewrite
+
 ### Finishing
 
 **Draft**:
-A low-resolution take (480p) used for review; it can be finalized to full resolution from the same render for a limited time.
-_Avoid_: Preview, proxy, temp
-
-**Finalize**:
-Re-rendering a draft at full resolution from the same generation, keeping its motion and timing.
-_Avoid_: Upscale, up-res (those are different processes)
+A take rendered at 480p first, for review. A higher-resolution take of the same shot is a new render and will not match it frame for frame.
+_Avoid_: Preview, proxy, temp; finalize (a draft can no longer be finished at full resolution from the same render)
 
 **QC report**:
 The automatic check of a rendered cut, run after every export and on demand on any rendered cut: picture (a contact sheet, one frame per entry plus the first and last second), sound present (gaps and loudness), song sync, lip sync against each take's own sound, and length against the plan, each pass, warn or fail with timecodes. A cut is not done until its QC report passes; the report rides into the deliverable's notes in Review Room.

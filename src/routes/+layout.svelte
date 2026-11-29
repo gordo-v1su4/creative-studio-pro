@@ -9,6 +9,7 @@
 	import CommandPalette from '$lib/ui/CommandPalette.svelte';
 	import CapabilityDrawer from '$lib/ui/CapabilityDrawer.svelte';
 	import CapabilityChip from '$lib/ui/CapabilityChip.svelte';
+	import { auditionSelection } from '$lib/ui/selection-audition';
 
 	let { children } = $props();
 
@@ -36,6 +37,13 @@
 	/** A copy running on this machine (ADR 0007): it never holds real projects. */
 	const localCopy = $derived(['localhost', '127.0.0.1', '[::1]'].includes(page.url.hostname) || page.url.hostname.endsWith('.localhost'));
 
+	/* Issue 01, open item 5: on the local copy, `?sel=graphite|solid|<any CSS colour>` tries a selection fill live. */
+	$effect(() => {
+		const value = localCopy ? auditionSelection(page.url.searchParams.get('sel')) : null;
+		if (value) document.documentElement.style.setProperty('--color-selected', value);
+		else document.documentElement.style.removeProperty('--color-selected');
+	});
+
 	function onGlobalKeydown(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
@@ -59,7 +67,7 @@
 		<header class="flex h-12 shrink-0 items-center border-b border-border-default bg-surface-base px-4 max-sm:px-3">
 			<a href="/watch" class="flex min-w-0 items-center gap-2.5">
 				<span class="block h-2 w-2 shrink-0 rounded-[1px] bg-voice-1 shadow-[0_0_8px_color-mix(in_srgb,var(--color-voice-1)_45%,transparent)]"></span>
-				<span class="truncate whitespace-nowrap text-[12px] font-semibold uppercase tracking-[0.22em] text-[#b8c4c8] max-sm:text-[11px] max-sm:tracking-[0.16em]">Creative Studio Pro</span>
+				<span class="truncate whitespace-nowrap text-[12px] font-semibold uppercase tracking-[0.22em] text-[oklch(.812_.004_70)] max-sm:text-[11px] max-sm:tracking-[0.16em]">Creative Studio Pro</span>
 			</a>
 			<span class="ml-3 text-[11px] uppercase tracking-[0.16em] text-text-dim">Watch</span>
 			{#if !page.data.publicSite}
@@ -70,19 +78,14 @@
 		<div class="min-h-0 grow overflow-y-auto">{@render children()}</div>
 	</div>
 {:else}
-<div class="flex h-screen flex-col bg-surface-base text-text-primary">
-	{#if localCopy}
-		<!-- ADR 0007: Hosted Studio is the only home of real projects; a local copy is for testing code. -->
-		<p class="cp shrink-0 px-4 py-1 text-center text-ink-3" role="note">
-			Local test copy<span class="max-sm:hidden"> · your projects live on</span> · <a class="text-teal hover:text-teal-ink" href="https://studio.v1su4.com">studio.v1su4.com</a><span class="max-md:hidden"> · nothing here syncs there</span>
-		</p>
-	{/if}
+<!-- The project screen sits on one glow from the top centre; its panels carry no fills of their own. -->
+<div class={['flex h-screen flex-col text-text-primary', page.url.pathname === '/' ? 'ground-glow' : 'bg-surface-base']}>
 	<!-- The project screen carries its own single navigation bar; other pages share this one. -->
 	{#if page.url.pathname !== '/'}
 		<header class="flex h-12 shrink-0 items-center border-b border-border-default bg-surface-base px-4 max-sm:px-3">
 			<a href="/" class="flex min-w-0 items-center gap-2.5">
 				<span class="block h-2 w-2 shrink-0 rounded-[1px] bg-voice-1 shadow-[0_0_8px_color-mix(in_srgb,var(--color-voice-1)_45%,transparent)]"></span>
-				<span class="truncate whitespace-nowrap text-[12px] font-semibold uppercase tracking-[0.22em] text-[#b8c4c8] max-sm:text-[11px] max-sm:tracking-[0.16em]">Creative Studio Pro</span>
+				<span class="truncate whitespace-nowrap text-[12px] font-semibold uppercase tracking-[0.22em] text-[oklch(.812_.004_70)] max-sm:text-[11px] max-sm:tracking-[0.16em]">Creative Studio Pro</span>
 			</a>
 			<nav class="ml-6 hidden items-center gap-1 md:flex" aria-label="Primary">
 				{#each navItems as item (item.href)}
@@ -112,8 +115,8 @@
 	</div>
 </div>
 
-<!-- On the project screen the docked Agent lives inside the shell's work area; everywhere else, and in focus mode, it is mounted here. -->
-{#if !(page.url.pathname === '/' && ui.chatMode === 'dock')}
+<!-- On the project screen the Agent drops out of the top bar's glass bar (Shots look 3); everywhere else it is mounted here. -->
+{#if page.url.pathname !== '/'}
 	<div class={ui.chatMode === 'dock' ? 'lg:fixed lg:inset-y-12 lg:right-0 lg:z-40 lg:w-[400px]' : 'contents'}>
 		<AgentChat bind:open={ui.chatOpen} projectTitle={ui.activeProjectTitle} project={ui.activeProject} />
 	</div>

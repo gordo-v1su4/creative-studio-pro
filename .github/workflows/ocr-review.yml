@@ -67,7 +67,13 @@ jobs:
           llm_use_anthropic: 'false'
           llm_protocol: openai
           llm_extra_body: '{"thinking":{"type":"enabled"}}'
-          llm_reasoning_effort: max
+          # Two inputs of the action: llm_reasoning_effort is how hard the model thinks; effort is how deep the review goes (ocr review --effort).
+          llm_reasoning_effort: low
+          effort: low
+          # Hard stop at 5M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
+          max_tokens_budget: '5000000'
+          # Only add comments on lines this bot hasn't already commented on, so a re-run doesn't repeat itself.
+          incremental: 'true'
           review_concurrency: '2'
           sticky_summary: 'true'
           base_ref: ${{ steps.context.outputs.base_ref }}
@@ -85,7 +91,13 @@ jobs:
           llm_use_anthropic: 'false'
           llm_protocol: openai
           llm_extra_body: '{"thinking":{"type":"enabled"}}'
-          llm_reasoning_effort: max
+          # Two inputs of the action: llm_reasoning_effort is how hard the model thinks; effort is how deep the review goes (ocr review --effort).
+          llm_reasoning_effort: low
+          effort: low
+          # Hard stop at 5M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
+          max_tokens_budget: '5000000'
+          # Only add comments on lines this bot hasn't already commented on, so a re-run doesn't repeat itself.
+          incremental: 'true'
           review_concurrency: '2'
           sticky_summary: 'true'
           # The primary attempt already uploaded this run's diagnostic artifacts.

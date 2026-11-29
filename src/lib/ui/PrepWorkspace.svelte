@@ -9,6 +9,22 @@
 	import SheetTemplateFields from './SheetTemplateFields.svelte';
 	import StillApprovalCard from './StillApprovalCard.svelte';
 	import Pick from './controls/Pick.svelte';
+	import { seriesIdOf } from '$lib/domain/drift';
+	import type { Standing } from '$lib/domain/drift-standing';
+	import { agentWork } from '$lib/ui/story/agent-work.svelte';
+	import PrepCard from './prep/PrepCard.svelte';
+	import OpenReference from './prep/OpenReference.svelte';
+	import { boxesOf, bringIntoView, slideFrom } from './grow-in-place';
+	import { prepList } from './prep/prep-list.svelte';
+	import JoinedDropdown from './shell/JoinedDropdown.svelte';
+	import { PREP_KINDS, cardCode, cardFacts, kindCount, kindInfo, listedReferences, waitingFacts } from '$lib/domain/prep-cards';
+	import { tick, untrack } from 'svelte';
+	import type { PrepKind } from '$lib/domain/prep';
+	import type { Found, IntakeImage } from '$lib/domain/intake-schema';
+	import { sameName } from '$lib/domain/prep';
+	import { dropLabel, dropMeaning, type DropMeaning, type DropTarget, type Dragged } from '$lib/domain/drops';
+	import { droppedFiles } from './dropped-files';
+	import { mediaKind } from '$lib/domain/media';
 
 	/**
 	 * Prep (V1S-374): the references an episode needs, as a dependency graph per entry — source images →
@@ -16,7 +32,14 @@
 	 * locations, then props added by name. Every sheet goes through the approval card; a finished one lands in
 	 * the series' References drawer.
 	 */
-	let { project, onUpdated, onContinue }: { project: Project; onUpdated: (project: Project) => void; onContinue?: () => void } = $props();
+	let { project, onUpdated, onContinue }: {
+		project: Project;
+		onUpdated: (project: Project) => void;
+		onContinue?: () => void;
+	} = $props();
+	// Which kind shows, the selected card, the open reference: shared with the left column's list (Prep look 3).
+	const list = prepList;
+	$effect(() => { if (list.projectId !== project.project_id) list.reset(project.project_id); });
 
 	type View = { entry: PrepEntry; state: PrepState; template: string; current: { url: string } | null; versions: Array<{ id: string; name?: string; url: string; made_at: string; outside: boolean; current: boolean; removed?: boolean }> };
 	let items = $state<View[]>([]);
@@ -35,7 +58,6 @@
 	const emptyIdentity = (): Identity => ({ sex: '', age: null, height_cm: null, build: '', face: '', eyes: '', hair: '', marks: '' });
 	let promptDrafts = $state<Record<string, string>>({});
 	let sheetDirty = $state<Record<string, boolean>>({});
-	let newNames = $state<Record<string, string>>({ character: '', location: '', prop: '' });
 	/** The earlier project whose references this one reuses (read in place, never copied), and the choice to change it. */
 	let referenceProject = $state<{ project_id: string; title: string } | null>(null);
 	let choosingReference = $state(false);
@@ -66,18 +88,218 @@
 		} catch (cause) { error = cause instanceof Error ? cause.message : 'Could not change the reference project'; }
 		finally { referenceBusy = false; }
 	}
+	/**
+	 * Drift 09 (GitHub #37 / V1S-513, ADR 0012): opening Prep runs the drift check, once per project opened and never
+	 * on a timer (if the Agent is busy, as soon as it is free). Its findings go to the Agent's chat; here each entry
+	 * shows where it stands, with the "only in this project" count.
+	 */
+	let checkedFor: string | null = null;
+	$effect(() => {
+		const id = project.project_id;
+		if (checkedFor === id || agentWork.busy !== null || !seriesIdOf(project)) return;
+		checkedFor = id;
+		void agentWork.checkDrift(project);
+	});
+	const standing = $derived(agentWork.standing?.project_id === project.project_id ? agentWork.standing : null);
+	const standingOf = $derived(new Map(standing?.entries.map((entry) => [entry.key, entry.standing]) ?? []));
+	const STANDING: Record<Standing, string> = { in_review_room: 'In Review Room', waiting_for_picture: 'Waiting for a picture', missing_from_notion: 'Missing from Notion' };
+	const standingCount = (which: Standing) => standing?.entries.filter((entry) => entry.standing === which).length ?? 0;
 	/** The picture shown big (click any picture; Esc or a click closes it). */
 	let zoom = $state<{ src: string; alt: string } | null>(null);
 
 	const base = $derived(`/api/projects/${project.project_id}/prep`);
-	const sections = $derived([
-		{ kind: 'character', label: 'Characters', singular: 'character', list: items.filter((item) => item.entry.kind === 'character') },
-		{ kind: 'location', label: 'Locations', singular: 'location', list: items.filter((item) => item.entry.kind === 'location') },
-		{ kind: 'prop', label: 'Props', singular: 'prop', list: items.filter((item) => item.entry.kind === 'prop') }
-	]);
 
-	function take(body: { data?: { items: View[]; episode_spent: number; reference_project?: { project_id: string; title: string } | null } | null; project?: Project }) {
-		if (body.data) { items = body.data.items; spent = body.data.episode_spent; referenceProject = body.data.reference_project ?? null; }
+	// --- The grid (Prep look 2, GitHub #57 / V1S-535): a work bar, then the cards, which scroll on their own.
+	type Intake = { images: IntakeImage[]; counts: { total: number; sorted: number; unplaced: number }; found: Found[] };
+	const NO_INTAKE: Intake = { images: [], counts: { total: 0, sorted: 0, unplaced: 0 }, found: [] };
+	/** Images dropped on the page and not accepted yet, each with where it is proposed to go. */
+	let intake = $state<Intake>(NO_INTAKE);
+	const ofKind = (which: PrepKind) => items.filter((item) => item.entry.kind === which);
+	// The left column's list (Prep look 3) shows these references, and a row picked there scrolls its card into view.
+	$effect(() => { if (list.projectId === project.project_id) list.refs = listedReferences(items); });
+	$effect(() => {
+		const to = list.scrollTo;
+		if (!to) return;
+		void tick().then(() => document.querySelector(`.prep [data-ref="${CSS.escape(to.key)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+	});
+	// --- An open reference (Prep look 4, GitHub #59 / V1S-537): double-click or Enter grows its card in place to a
+	// block about four columns wide, the next cards fill the space beside it and the earlier ones stay put, all sliding
+	// there over 260ms (Shots look 7's grow). Esc or another double-click shrinks it. The list (Prep look 3) and the
+	// grid both set `list.openKey`; the block follows it here so every change slides.
+	let blockKey = $state<string | null>(null);
+	const blockItem = $derived(blockKey ? (items.find((item) => item.entry.key === blockKey) ?? null) : null);
+	/** The reference's sheet page (making a sheet and its inputs), opened from the block; the grid comes back after it. */
+	let workKey = $state<string | null>(null);
+	const workItem = $derived(workKey ? (items.find((item) => item.entry.key === workKey) ?? null) : null);
+	let gridBox = $state<HTMLElement | null>(null);
+	let gridWidth = $state(0);
+	let gridHeight = $state(0);
+	const GAP = 6, MIN_CARD = 220, DETAILS = 250;
+	const columns = $derived(Math.max(1, Math.floor((gridWidth - 16 + GAP) / (MIN_CARD + GAP))));
+	const blockSpan = $derived(Math.min(4, columns));
+	/** Fewer than three columns (a phone): the block takes the full width and stacks. */
+	const stacked = $derived(columns < 3);
+	/** Measured on the block: its left column's height besides the picture. */
+	let blockRest = $state(120);
+	let blockRows = $state(3);
+	/** The open picture: its columns' width less the details, or narrower so the whole block fits the grid's height. */
+	const pictureWidth = $derived.by(() => {
+		const column = (gridWidth - 16 - (columns - 1) * GAP) / columns;
+		const room = blockSpan * column + (blockSpan - 1) * GAP - 12 - 16 - DETAILS;
+		const fit = gridHeight - 18 - 12 - (list.scope === 'all' ? 44 : 0) - blockRest;
+		return Math.floor(Math.max(Math.min(room, 200), Math.min(room, (fit * 16) / 9)));
+	});
+	const cardsOnGrid = () => [...(gridBox?.querySelectorAll<HTMLElement>('[data-ref]') ?? [])];
+	/** Measures the block and gives it the rows its height covers, so the cards beside it pack tight. */
+	async function settleBlock() {
+		await tick();
+		// Read now, not when the resize observer reports: the list may have just folded (snapped, see `sizing`).
+		if (gridBox && (gridBox.clientWidth !== gridWidth || gridBox.clientHeight !== gridHeight)) { gridWidth = gridBox.clientWidth; gridHeight = gridBox.clientHeight; await tick(); }
+		const block = gridBox?.querySelector<HTMLElement>('.open');
+		if (!block) return;
+		const left = block.querySelector<HTMLElement>('.left'), frame = block.querySelector<HTMLElement>('.frame');
+		const rest = (left?.offsetHeight ?? 0) - (frame?.offsetHeight ?? 0);
+		if (Math.abs(rest - blockRest) > 1) { blockRest = rest; await tick(); }
+		const other = gridBox?.querySelector<HTMLElement>('[data-ref]:not(.open)');
+		blockRows = other && !stacked ? Math.max(1, Math.ceil((block.offsetHeight + GAP) / (other.offsetHeight + GAP))) : 1;
+		await tick();
+	}
+	/** Set for the moment the block lays out, so the shell's columns (the list folding) snap instead of sliding under it. */
+	let sizing = $state(false);
+	/** Opens, shrinks or moves the block and slides every card from where it was to where it lands. */
+	async function moveBlock(to: string | null) {
+		const keyOf = (card: HTMLElement) => card.dataset.ref;
+		const before = boxesOf(cardsOnGrid(), keyOf);
+		sizing = true;
+		blockKey = to;
+		await settleBlock();
+		slideFrom(before, cardsOnGrid(), keyOf);
+		requestAnimationFrame(() => (sizing = false));
+		const block = gridBox?.querySelector<HTMLElement>('.open');
+		if (block && gridBox) {
+			if (!block.contains(document.activeElement)) block.focus({ preventScroll: true });
+			bringIntoView(gridBox, block, list.scope === 'all' ? 44 : 8);
+		}
+	}
+	$effect(() => { const to = list.openKey; if (to !== untrack(() => blockKey)) untrack(() => void moveBlock(to)); });
+	// The block shrinks, without moving anything, when its reference leaves the grid (another kind, removed).
+	$effect(() => {
+		const key = blockKey;
+		if (!key || loading) return;
+		const there = items.some((item) => item.entry.key === key && (list.scope === 'all' || item.entry.kind === list.kind));
+		if (!there) untrack(() => { blockKey = null; list.openKey = null; });
+	});
+	// The grid's size changes the open picture's, so its rows are measured again.
+	$effect(() => { void gridWidth; void gridHeight; void list.scope; if (blockKey) untrack(() => void settleBlock()); });
+
+	/** A version uploaded from the block: saved beside the others, used only on "Use this". */
+	async function addVersions(key: string, files: File[]) {
+		for (const [index, file] of files.entries()) {
+			const form = new FormData();
+			form.set('action', 'attach'); form.set('key', key); form.set('file', file); form.set('use', '0');
+			if (!(await call(key, `Adding ${index + 1}/${files.length}: ${file.name}…`, form))) break;
+		}
+	}
+	/** "Remove reference…", once confirmed: Notion's References page to Notion's Trash, then the series and Prep. */
+	async function removeEntry(key: string) {
+		if (!(await call(key, 'Removing…', { action: 'remove_entry', key }))) return;
+		if (list.selectedKey === key) list.selectedKey = null;
+		list.openKey = null;
+		void agentWork.recheck(project);
+	}
+	let kindOpen = $state(false);
+	let kindButton = $state<HTMLButtonElement>();
+	let addOpen = $state(false);
+	let addButton = $state<HTMLButtonElement>();
+	/** The kind being added from the Add reference menu, once one is chosen; then the menu asks for its name. */
+	let adding = $state<PrepKind | null>(null);
+	let addName = $state('');
+	/** Add reference: Notion's References first (Drift 02), then the Prep entry; its card is selected. */
+	async function addNamed() {
+		const which = adding, name = addName.trim();
+		if (!which || !name) return;
+		const body = await call('add-reference', 'Adding…', { action: 'add_entry', kind: which, name });
+		if (!body) return;
+		addOpen = false; adding = null; addName = '';
+		list.kind = which; list.scope = 'kind';
+		list.selectedKey = items.find((item) => item.entry.kind === which && item.entry.name === name)?.entry.key ?? list.selectedKey;
+		void agentWork.recheck(project);
+	}
+
+	// --- Found in the story (Prep look 5, GitHub #60 / V1S-538): what the story names that has no reference yet, on
+	// one line under the work bar. Clicking one (or "Add all") opens a one-line confirm, since adding writes Notion's
+	// References first (Drift 02); the new reference gets its code at once and a "Needs a sheet" card.
+	let foundOpen = $state(false);
+	let foundTrigger = $state<HTMLElement>();
+	/** What the open confirm adds: one found item, or all of them. */
+	let foundPick = $state<Found | 'all' | null>(null);
+	function pickFound(pick: Found | 'all', trigger: HTMLElement) {
+		const same = foundOpen && foundPick !== null && (pick === 'all' ? foundPick === 'all' : foundPick !== 'all' && foundPick.kind === pick.kind && foundPick.name === pick.name);
+		foundPick = pick; foundTrigger = trigger; foundOpen = !same;
+	}
+	async function addFound() {
+		const pick = foundPick;
+		if (!pick) return;
+		const adding = pick === 'all' ? intake.found : [pick];
+		const body = await call('found', adding.length === 1 ? 'Adding…' : `Adding ${adding.length}…`, { action: 'add_found', items: adding.map(({ kind, name }) => ({ kind, name })) });
+		foundOpen = false;
+		// "Add all" stops at the first refusal; the ones added before it show after a reload, with the refusal kept.
+		if (!body) { const message = error; if (adding.length > 1) { await load(); error = message; } return; }
+		if (pick !== 'all') {
+			list.kind = pick.kind; list.scope = 'kind';
+			list.selectedKey = items.find((item) => item.entry.kind === pick.kind && sameName(item.entry.name, pick.name))?.entry.key ?? list.selectedKey;
+		}
+		void agentWork.recheck(project);
+	}
+
+	// Dropping: pictures on a card are its source images; anywhere else they are taken in to be sorted. An image
+	// waiting in intake is placed by dropping it on a card, or left unsorted by dropping it on open space.
+	const INTAKE_DRAG = 'application/x-csp-intake';
+	let dropHint = $state<string | null>(null);
+	let dropKey = $state<string | null>(null);
+	const NO_CONTEXT = { groupOf: () => null, playable: () => false };
+	function dropOf(event: DragEvent): { meaning: DropMeaning; key: string | null } | null {
+		const types = event.dataTransfer?.types ?? [];
+		const dragged: Dragged | null = types.includes(INTAKE_DRAG) ? { kind: 'intake', imageIds: ['…'] } : types.includes('Files') ? { kind: 'files' } : null;
+		if (!dragged) return null;
+		const key = (event.target as Element | null)?.closest('[data-ref]')?.getAttribute('data-ref') ?? null;
+		const onRef = key && items.some((item) => item.entry.key === key) ? key : null;
+		const target: DropTarget = onRef ? { kind: 'reference', referenceId: onRef } : { kind: 'intake' };
+		return { meaning: dropMeaning(dragged, target, NO_CONTEXT), key: onRef };
+	}
+	function workDragOver(event: DragEvent) {
+		const drop = dropOf(event);
+		if (!drop) return;
+		event.preventDefault();
+		dropKey = drop.key;
+		const name = drop.key ? items.find((item) => item.entry.key === drop.key)?.entry.name : undefined;
+		dropHint = drop.meaning.kind === 'source-image' && name ? `Drop to add to ${name}` : dropLabel(drop.meaning, {});
+	}
+	async function workDrop(event: DragEvent) {
+		const drop = dropOf(event);
+		dropHint = null; dropKey = null;
+		if (!drop) return;
+		event.preventDefault();
+		const moved = event.dataTransfer?.getData(INTAKE_DRAG);
+		if (moved) {
+			if (drop.meaning.kind === 'source-image') await call('intake', 'Placing…', { action: 'place_intake', ids: [moved], target: { key: drop.meaning.referenceId } });
+			else if (drop.meaning.kind === 'unplace') await call('intake', 'Placing…', { action: 'place_intake', ids: [moved], target: { kind: 'unplaced' } });
+			return;
+		}
+		const files = (await droppedFiles(event.dataTransfer)).filter((file) => mediaKind(file.name) === 'image');
+		if (!files.length) { error = 'Only pictures can be dropped in Prep'; return; }
+		if (drop.meaning.kind === 'source-image') { await send(drop.meaning.referenceId, 'source', files); return; }
+		// Taken in one at a time; each is placed by its file name where it can be, and waits for Accept.
+		for (const [index, file] of files.entries()) {
+			const form = new FormData();
+			form.set('action', 'intake'); form.set('file', file);
+			if (!(await call('intake', `Taking in ${index + 1}/${files.length}: ${file.name}…`, form))) break;
+		}
+	}
+
+
+	function take(body: { data?: { items: View[]; episode_spent: number; reference_project?: { project_id: string; title: string } | null; intake?: Intake } | null; project?: Project }) {
+		if (body.data) { items = body.data.items; spent = body.data.episode_spent; referenceProject = body.data.reference_project ?? null; intake = body.data.intake ?? NO_INTAKE; }
 		if (body.project) onUpdated(body.project);
 		for (const item of items) {
 			const s = item.state.spec;
@@ -127,6 +349,9 @@
 	const upload = async (key: string, action: 'source' | 'attach', input: HTMLInputElement) => {
 		const files = Array.from(input.files ?? []);
 		input.value = '';
+		await send(key, action, files);
+	};
+	async function send(key: string, action: 'source' | 'attach', files: File[]) {
 		for (const [index, file] of files.entries()) {
 			const form = new FormData();
 			form.set('action', action); form.set('key', key); form.set('file', file);
@@ -138,7 +363,7 @@
 				break;
 			}
 		}
-	};
+	}
 	const specOf = (item: View): ReferenceSpec => {
 		const d = drafts[item.entry.key];
 		const base = { name: item.entry.name, kind: item.entry.kind, template: item.template as ReferenceSpec['template'], notes: d.notes, description: '', must_hold: [], from_sources: '', owned_element: d.owned_element, powers: d.powers.split(',').map((p) => p.trim()).filter(Boolean), ownership_lock: d.ownership_lock };
@@ -209,14 +434,139 @@
 	const stageLabel: Record<ReturnType<typeof prepStage>, string> = { sources: 'Needs facts', spec: 'Write the prompt', prompt: 'Ready to price', sent: 'Making', made: 'Made' };
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape') zoom = null; }} />
+<svelte:window onkeydown={(event) => { if (event.key !== 'Escape') return; if (zoom) zoom = null; else if (workKey) workKey = null; else if (list.openKey) list.openKey = null; }} />
+{#snippet card(item: View)}
+	{#if blockKey === item.entry.key}
+		{@const key = item.entry.key}
+		<OpenReference entry={item.entry} prep={item.state} versions={item.versions} facts={cardFacts(item)} span={blockSpan} rows={blockRows} {pictureWidth} {stacked} busy={busy[key]}
+			onclose={() => (list.openKey = null)}
+			onuse={(id) => void call(key, 'Using it…', { action: 'use_version', key, version_id: id })}
+			onaside={(id, aside) => void call(key, aside ? 'Setting aside…' : 'Restoring…', { action: 'set_version_removed', key, version_id: id, removed: aside })}
+			onupload={(files) => void addVersions(key, files)}
+			onwork={() => (workKey = key)}
+			onremove={() => void removeEntry(key)}
+			onzoom={(src, alt) => (zoom = { src, alt })} />
+	{:else}
+	<PrepCard facts={cardFacts(item)} selected={list.selectedKey === item.entry.key} dropTarget={dropKey === item.entry.key} onselect={() => (list.selectedKey = item.entry.key)} onopen={() => { list.selectedKey = item.entry.key; list.openKey = list.openKey === item.entry.key ? null : item.entry.key; }} />
+	{/if}
+{/snippet}
 {#if zoom}
 	<button type="button" class="zoom" onclick={() => (zoom = null)} aria-label="Close the big picture">
 		<img src={zoom.src} alt={zoom.alt} />
 		<span class="zoom-cap">{zoom.alt} · click or Esc to close</span>
 	</button>
 {/if}
-<section class="prep" aria-label="Prep">
+<section class="prep" data-sizing={sizing ? '' : undefined} aria-label="Prep">
+{#if !workItem}
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div class="work" ondragover={workDragOver} ondragleave={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) { dropHint = null; dropKey = null; } }} ondrop={workDrop}>
+		<!-- The work bar: one quiet line. Dropping pictures anywhere on the page takes them in for sorting. -->
+		<div class="workbar">
+			{#if list.scope === 'kind'}
+				<button type="button" class="kindpick" bind:this={kindButton} aria-haspopup="menu" aria-expanded={kindOpen} onclick={() => (kindOpen = !kindOpen)} title="Show another kind">
+					<span class="sc">{kindInfo(list.kind).code}</span><span class="ttl">{kindInfo(list.kind).label}</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg>
+				</button>
+				<JoinedDropdown bind:open={kindOpen} trigger={kindButton} width={200} label="Kind">
+					<div class="jm">
+						{#each PREP_KINDS as one (one.kind)}
+							<button type="button" class="jm-item" role="menuitemradio" aria-checked={one.kind === list.kind} onclick={() => { list.kind = one.kind; kindOpen = false; }}><span class="kc">{one.code}</span><span>{one.label}</span><span class="kn">{ofKind(one.kind).length}</span></button>
+						{/each}
+					</div>
+				</JoinedDropdown>
+				<span class="ct">{kindCount(ofKind(list.kind))}</span>
+			{:else}
+				<span class="sc">All references</span><span class="ct">{kindCount(items)}</span>
+			{/if}
+			<span class="grow"></span>
+			<div class="seg" role="group" aria-label="Show">
+				<button type="button" class="tg" aria-pressed={list.scope === 'kind'} onclick={() => (list.scope = 'kind')}>Kind</button>
+				<button type="button" class="tg" aria-pressed={list.scope === 'all'} onclick={() => (list.scope = 'all')}>All</button>
+			</div>
+			<button type="button" class="tg add" bind:this={addButton} aria-haspopup="menu" aria-expanded={addOpen} onclick={() => { addOpen = !addOpen; adding = null; }}><span aria-hidden="true">+</span><span class="lbl">Add reference</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg></button>
+			<JoinedDropdown bind:open={addOpen} trigger={addButton} width={260} align="end" label="Add reference">
+				<div class="jm">
+					{#if adding}
+						<p class="jm-head cp">New {kindInfo(adding).singular.toLowerCase()}</p>
+						<form class="name-row" onsubmit={(event) => { event.preventDefault(); void addNamed(); }}>
+							<!-- svelte-ignore a11y_autofocus -->
+							<input bind:value={addName} placeholder="Its exact name" aria-label={`New ${kindInfo(adding).singular.toLowerCase()} name`} maxlength="200" autofocus />
+							<button type="submit" class="key go" disabled={!addName.trim() || !!busy['add-reference']}>Add</button>
+						</form>
+						<p class="jm-note">Goes to Notion's References first, then gets its code and a "Needs a sheet" card.</p>
+					{:else}
+						<p class="jm-head cp">Add a reference</p>
+						{#each PREP_KINDS as one (one.kind)}
+							<button type="button" class="jm-item" role="menuitem" onclick={() => { adding = one.kind; addName = ''; }}><span>{one.singular}…</span></button>
+						{/each}
+						<p class="jm-note">Or drop sheets anywhere on this page; the Agent sorts them by kind. New references go to Notion first.</p>
+					{/if}
+				</div>
+			</JoinedDropdown>
+		</div>
+		{#if intake.found.length}
+			<!-- Found in the story: one line at any width; the items scroll sideways inside it, the label never wraps. -->
+			<div class="found" aria-label="Found in the story">
+				<span class="found-lab cp">Found<span class="long">{' in the story'}</span> · {intake.found.length}</span>
+				<div class="found-items">
+					{#each intake.found as one (`${one.kind}:${one.name}`)}
+						<button type="button" class="found-item" aria-haspopup="menu" aria-expanded={foundOpen && foundPick !== 'all' && foundPick?.kind === one.kind && foundPick?.name === one.name} title={one.scene ? `${one.name} · first named in ${one.scene}` : one.name} disabled={!!busy.found} onclick={(event) => pickFound(one, event.currentTarget)}><span class="kc">{kindInfo(one.kind).code}</span>{one.name}</button>
+					{/each}
+				</div>
+				{#if busy.found}<span class="cp found-busy">{busy.found}</span>{/if}
+				<button type="button" class="tg found-all" aria-haspopup="menu" aria-expanded={foundOpen && foundPick === 'all'} disabled={!!busy.found} onclick={(event) => pickFound('all', event.currentTarget)}>Add all</button>
+				<JoinedDropdown bind:open={foundOpen} trigger={foundTrigger} width={260} align={foundPick === 'all' ? 'end' : 'start'} label="Add from the story">
+					<div class="jm">
+						{#if foundPick === 'all'}
+							<p class="jm-head cp">All {intake.found.length} found in the story</p>
+							<button type="button" class="jm-item" role="menuitem" disabled={!!busy.found} onclick={() => void addFound()}><span>Add {intake.found.length} to Notion and Prep</span></button>
+						{:else if foundPick}
+							<p class="jm-head cp">{kindInfo(foundPick.kind).code} · {foundPick.name}</p>
+							<button type="button" class="jm-item" role="menuitem" disabled={!!busy.found} onclick={() => void addFound()}><span>Add to Notion and Prep</span></button>
+						{/if}
+						<p class="jm-note">Goes to Notion's References first, then gets its code at once and a "Needs a sheet" card.</p>
+					</div>
+				</JoinedDropdown>
+			</div>
+		{/if}
+		{#if intake.images.length}
+			<p class="notice">
+				<span class="grow">{intake.counts.total} dropped · {intake.counts.sorted} sorted{#if intake.counts.unplaced}{' · '}<span class="amber">{intake.counts.unplaced} not sorted</span>{/if}</span>
+				{#if intake.counts.unplaced}<button type="button" class="tg" disabled={!!busy.intake} onclick={() => void call('intake', 'The Agent is sorting…', { action: 'sort_intake' })}>Sort with the Agent</button>{/if}
+				{#if intake.counts.sorted}<button type="button" class="tg" disabled={!!busy.intake} onclick={() => void call('intake', 'Accepting…', { action: 'accept_intake' })}>Accept {intake.counts.sorted}</button>{/if}
+				{#if busy.intake}<span class="cp">{busy.intake}</span>{/if}
+			</p>
+		{/if}
+		{#if error}<p class="notice bad" role="alert"><span class="grow">{error}</span><button type="button" class="tg" onclick={() => (error = null)}>Dismiss</button></p>{/if}
+		<!-- Each section's cards are a grid of their own, so an open reference's neighbours fill in around it (dense) without crossing a heading. -->
+		<div class="grid-scroll" bind:this={gridBox} bind:clientWidth={gridWidth} bind:clientHeight={gridHeight}>
+			<div class="ref-grid">
+				{#if intake.images.length}
+					<h3 class="sech"><span class="sc">IN</span><span class="ttl">Waiting to be accepted</span><span class="ct">{intake.images.length}</span></h3>
+					<div class="run">
+						{#each intake.images as image (image.id)}
+							<PrepCard facts={waitingFacts(image)} drag={{ type: INTAKE_DRAG, id: image.id }} selected={list.selectedKey === image.id} onselect={() => (list.selectedKey = image.id)} onopen={() => (zoom = { src: image.url, alt: image.name })} />
+						{/each}
+					</div>
+				{/if}
+				{#if list.scope === 'kind'}
+					<div class="run">{#each ofKind(list.kind) as item (item.entry.key)}{@render card(item)}{/each}</div>
+				{:else}
+					{#each PREP_KINDS as one (one.kind)}
+						<h3 class="sech"><button type="button" class="sech-go" title={`Show only ${one.label.toLowerCase()}`} onclick={() => { list.kind = one.kind; list.scope = 'kind'; }}><span class="sc">{one.code}</span><span class="ttl">{one.label}</span></button><span class="ct">{kindCount(ofKind(one.kind))}</span></h3>
+						<div class="run">{#each ofKind(one.kind) as item (item.entry.key)}{@render card(item)}{/each}</div>
+					{/each}
+				{/if}
+			</div>
+			{#if loading}<p class="cp nothing">Loading references…</p>
+			{:else if list.scope === 'kind' && !ofKind(list.kind).length}<p class="cp nothing">No {kindInfo(list.kind).label.toLowerCase()} yet · Add reference, or drop sheets here</p>{/if}
+		</div>
+		{#if dropHint}<div class="drop-hint cp" aria-hidden="true">{dropHint}</div>{/if}
+	</div>
+{:else}
+	<!-- A reference's sheet page, opened from its block ("Sheet page", a change of clothes, a new look from a prompt). -->
+	<div class="page">
+	<p class="back"><button type="button" class="tg" onclick={() => (workKey = null)}>← References</button><span class="cp">{cardCode(workItem.entry.kind, workItem.entry.name)}</span></p>
+
 	<header class="top">
 		<div>
 			<div class="cap accent">PREP · REFERENCES</div>
@@ -235,24 +585,18 @@
 				</div>
 				{#if referenceProject}<p class="lede">Every reference from {referenceProject.title} is listed below, read from that project in place (nothing is copied). Use one as a source to refresh it for this project; {referenceProject.title} stays intact.</p>{/if}
 			{/if}
+			{#if standing}<p class="standings" aria-label="Where the references stand"><span>{standingCount('in_review_room')} in Review Room</span><span>{standingCount('waiting_for_picture')} waiting for a picture</span><span class={standing.only_here ? 'missing_from_notion' : ''}>{standing.only_here} only in this project</span>{#if !standing.review_room_read}<span>Review Room not read here</span>{/if}</p>{/if}
 		</div>
 		<div><span class="mono">project spend {spent} cr</span>{#if onContinue}<button type="button" class="key" onclick={onContinue}>Continue to shot plan</button>{/if}</div>
 	</header>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
-	{#if loading}<p class="muted">Loading references…</p>{/if}
-
-	{#each sections as section (section.kind)}
-		<div class="section-head"><span class="cap">{section.label}</span><span class="line"></span><span class="mono">{section.list.length}</span></div>
-		<form class="add" onsubmit={async (event) => { event.preventDefault(); const name = newNames[section.kind].trim(); if (name && await call(`add-${section.kind}`, 'Adding…', { action: 'add_entry', kind: section.kind, name })) newNames[section.kind] = ''; }}>
-			<input bind:value={newNames[section.kind]} placeholder={`Name this ${section.singular}`} aria-label={`New ${section.singular} name`} maxlength="200" />
-			<button type="submit" class="key" disabled={!newNames[section.kind].trim() || !!busy[`add-${section.kind}`]}>Add {section.singular}</button>
-		</form>
-		{#each section.list as item (item.entry.key)}
+	{#each [workItem] as item (item.entry.key)}
 			{@const key = item.entry.key}
 			{@const stage = prepStage(item.state)}
 			<article class={['entry', stage === 'made' && 'made']} aria-label={item.entry.name}>
 				<div class="entry-head">
 					<b class="name">{item.entry.name}</b>
+					{#if standingOf.get(item.entry.key)}{@const at = standingOf.get(item.entry.key)!}<span class={['standing', at]}>{STANDING[at]}</span>{/if}
 					<span class="chip">{item.state.result ? 'Reference made' : item.state.sources.length ? 'Images supplied' : item.current ? 'Existing reference available' : 'Needs image or design'}</span>
 					{#if item.entry.role}<span class="role">{item.entry.role}</span>{/if}
 					<span class={['chip', stage]}>{item.state.workflow?.stage === 'sheet' && stage === 'sources' ? (item.state.prompt ? 'Ready to price' : 'Template inputs') : stageLabel[stage]}</span>
@@ -439,66 +783,121 @@
 					</div>
 				</div>
 			</article>
-		{:else}
-			{#if section.kind !== 'prop'}<p class="muted">Nothing listed.</p>{/if}
-		{/each}
 	{/each}
+	</div>
+{/if}
 </section>
 
 <style>
-	.prep { margin: 0 auto; max-width: 1280px; padding: 20px; display: grid; gap: 12px; }
+	/* Prep (Prep look 2): the work bar, then the cards, which scroll on their own; the Shots grid's shape. */
+	.prep { position: relative; display: flex; height: 100%; min-height: 0; min-width: 0; flex-direction: column; }
+	/* While a reference opens or closes, the shell's columns (the folding list) snap, so the cards' own slide is the only motion. */
+	:global(.work-area:has(.prep[data-sizing])) { transition: none !important; }
+	.work { position: relative; display: flex; min-height: 0; min-width: 0; flex: 1; flex-direction: column; }
+	.workbar { position: relative; z-index: 20; display: flex; height: 40px; flex: none; align-items: center; gap: 10px; min-width: 0; padding: 0 10px 0 14px; white-space: nowrap; }
+	.workbar .sc, .sech .sc { flex: none; color: var(--color-ink); font: 12px var(--font-mono); }
+	.sech .sc { color: var(--color-teal); }
+	.workbar .ttl, .sech .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); }
+	.workbar .ct, .sech .ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-3); font: 10.5px var(--font-mono); }
+	.kindpick { display: flex; min-width: 0; flex: none; align-items: baseline; gap: 10px; border: 0; border-radius: 5px; background: none; padding: 2px 6px; margin-left: -6px; font: inherit; font-size: 12.5px; cursor: pointer; }
+	.kindpick:hover, .kindpick[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); }
+	.kindpick svg, .add svg { width: 10px; height: 10px; flex: none; align-self: center; fill: none; stroke: var(--color-ink-3); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+	.jm-item .kc { width: 34px; flex: none; color: var(--color-ink-3); font: 10.5px var(--font-mono); }
+	.jm-item .kn { margin-left: auto; color: var(--color-ink-3); font: 10.5px var(--font-mono); }
+	.jm-note { margin: 4px 0 2px; padding: 6px 8px 2px; color: var(--color-ink-3); font-size: 11.5px; line-height: 1.5; white-space: normal; }
+	.name-row { display: flex; gap: 6px; padding: 0 2px; }
+	.name-row input { min-width: 0; flex: 1; height: 24px; border: 0; border-radius: 5px; background: var(--color-raised); padding: 0 8px; color: var(--color-ink); font: 12.5px var(--font-sans); outline: none; }
+	.name-row input:focus-visible { background: var(--color-control); }
+	.name-row .key { height: 24px; }
+	.grow { flex: 1; }
+	.seg { display: flex; flex: none; gap: 2px; }
+	.workbar .tg[aria-pressed='true'] { color: var(--color-ink); }
+	.add { gap: 6px; }
+	.add[aria-expanded='true'] { color: var(--color-ink); }
+	/* Found in the story (Prep look 5): label, items that scroll inside the row (faded at the right edge), Add all. */
+	.found { position: relative; z-index: 19; display: flex; height: 28px; flex: none; align-items: center; gap: 6px; min-width: 0; padding: 0 10px 4px 14px; white-space: nowrap; }
+	.found-lab { flex: none; color: var(--color-ink-3); }
+	.found-items { display: flex; min-width: 0; flex: 1; gap: 2px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
+	.found-items::-webkit-scrollbar { display: none; }
+	.found-item { display: inline-flex; flex: none; align-items: center; height: 22px; border: 0; border-radius: 5px; background: none; padding: 0 8px; color: var(--color-ink-2); font: 12px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background-color 110ms ease-out, color 110ms ease-out; }
+	.found-item:hover:not(:disabled), .found-item[aria-expanded='true'] { background: oklch(.2 .0036 70 / .7); color: var(--color-ink); }
+	.found-item:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
+	.found-item:disabled { opacity: 0.5; cursor: default; }
+	.found-item .kc { margin-right: 6px; color: var(--color-amber); font: 10px var(--font-mono); }
+	.found-busy { flex: none; color: var(--color-ink-3); }
+	.found-all[aria-expanded='true'] { color: var(--color-ink); }
+	.notice { display: flex; flex: none; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 0 10px 6px 14px; color: var(--color-ink-2); font-size: 12px; white-space: nowrap; }
+	.notice .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.notice.bad .grow { color: #ff7a6b; }
+	.amber { color: var(--color-amber); }
+	.grid-scroll { position: relative; min-height: 0; flex: 1; overflow-y: auto; padding: 2px 8px 16px; }
+	.ref-grid { display: flex; flex-direction: column; gap: 6px; }
+	.run { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); grid-auto-flow: dense; gap: 6px; align-items: start; }
+	.sech { position: sticky; top: 0; z-index: 4; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; padding: 14px 6px 4px; white-space: nowrap; font-size: 12.5px; font-weight: 400; background: linear-gradient(oklch(.15 .005 65 / .85) 60%, transparent); backdrop-filter: blur(8px); }
+	.sech-go { display: flex; min-width: 0; align-items: baseline; gap: 10px; border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
+	.sech-go:hover .ttl { color: var(--color-ink); }
+	.nothing { margin: 0; padding: 18px 6px; color: var(--color-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	/* What letting go will do, said in one line; the card under the pointer is tinted by its card. */
+	.drop-hint { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 6; width: fit-content; border-radius: 6px; background: var(--color-selected); padding: 5px 10px; color: var(--color-teal-ink); pointer-events: none; }
+	@media (max-width: 760px) { .workbar .ct, .add .lbl, .found-lab .long { display: none; } .found { padding-left: 10px; } }
+	/* The open reference's old page (until Prep look 4). */
+	.page { min-height: 0; flex: 1; overflow-y: auto; margin: 0 auto; width: 100%; max-width: 1280px; padding: 12px 20px 20px; display: grid; align-content: start; gap: 12px; }
+	.back { display: flex; align-items: center; gap: 10px; margin: 0; }
+	.back .cp { color: var(--color-ink-3); }
 	.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-	.cap { color: var(--color-nr-dim); font: 600 10px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
-	.cap.accent { color: var(--color-nr-accent); }
-	.title { margin-top: 4px; color: var(--color-nr-mark); font-size: 18px; font-weight: 600; }
+	.cap { color: var(--color-nr-dim); font: 10px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+	.cap.accent { color: var(--color-ink-2); }
+	.title { margin-top: 4px; color: var(--color-nr-mark); font-size: 18px; font-weight: 400; }
 	.lede { margin-top: 4px; max-width: 720px; color: var(--color-nr-muted); font-size: 12.5px; line-height: 1.6; }
-	.reference-project { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--color-nr-text); } .reference-project b { font-weight: 600; } .reference-pick { width: 280px; } .reference-project .link { border: 0; background: none; padding: 0; color: var(--color-nr-accent); font-size: 11.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+	.reference-project { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--color-nr-text); } .reference-project b { font-weight: 400; } .reference-pick { width: 280px; } .reference-project .link { border: 0; background: none; padding: 0; color: var(--color-nr-accent); font-size: 11.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 	.mono { color: var(--color-nr-muted); font: 11px var(--font-mono); white-space: nowrap; }
 	.muted { color: var(--color-nr-muted); font-size: 11.5px; }
-	.error { border: 1px solid var(--color-nr-danger-line); border-radius: 2px; padding: 8px 10px; color: var(--color-nr-danger-text); font-size: 12px; }
-	.section-head { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
-	.section-head .line { flex: 1; height: 1px; background: var(--color-nr-line-soft); }
-	.add { display: flex; gap: 8px; }
-	.add input { width: 280px; border: 1px solid var(--color-nr-line); border-radius: 2px; background: var(--color-nr-deep); padding: 4px 8px; color: var(--color-nr-ink); font-size: 12px; outline: none; }
-	.add input:focus { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); }
-	.entry { display: grid; gap: 8px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 10px; }
-	.entry.made { background: color-mix(in srgb, var(--color-nr-accent) 4%, transparent); }
+	.error { border: 0; border-radius: 6px; background: var(--color-nr-danger-bg); padding: 8px 10px; color: var(--color-nr-danger-text); font-size: 12px; }
+	.entry { display: grid; gap: 8px; border: 0; border-radius: 6px; background: var(--color-panel); padding: 10px; }
+	.entry.made { background: var(--color-graphite-600); }
 	.entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-	.name { color: var(--color-nr-ink); font-size: 13.5px; font-weight: 600; }
+	.name { color: var(--color-nr-ink); font-size: 13.5px; font-weight: 400; }
 	.role { color: var(--color-nr-muted); font-size: 12px; }
-	.chip { border: 1px solid var(--color-nr-line); border-radius: 2px; padding: 0 6px; color: var(--color-nr-dim); font: 10px/16px var(--font-mono); }
-	.chip.spec, .chip.approved, .chip.prompt { border-color: color-mix(in srgb, #4ab8ff 45%, transparent); color: #4ab8ff; }
-	.chip.sent { border-color: color-mix(in srgb, #8174e8 50%, transparent); color: #a99ff2; }
-	.chip.made { border-color: color-mix(in srgb, var(--color-nr-accent) 40%, transparent); color: var(--color-nr-accent); }
+	/* Drift 09: where a reference stands, as coloured text with the word; no box, one line. */
+	.standing { color: var(--color-ink-3); font: 9.5px/1 var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; white-space: nowrap; }
+	.standing.in_review_room { color: var(--color-teal); }
+	.standing.waiting_for_picture { color: var(--color-amber); }
+	.standing.missing_from_notion, .standings .missing_from_notion { color: #ff7a6b; }
+	.standings { display: flex; gap: 0 14px; overflow: hidden; text-overflow: ellipsis; margin-top: 6px; color: var(--color-ink-3); font: 9.5px/1.6 var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; white-space: nowrap; }
+	.chip { border: 0; border-radius: 3px; background: var(--color-raised); padding: 0 6px; color: var(--color-nr-dim); font: 10px/16px var(--font-mono); }
+	.chip.spec, .chip.approved, .chip.prompt { color: var(--color-ink-2); }
+	.chip.approved { color: var(--color-teal); }
+	.chip.sent { color: #a99ff2; }
+	.chip.made { color: var(--color-nr-accent); }
 	.graph { display: grid; grid-template-columns: minmax(180px, 1fr) 18px minmax(280px, 2fr) 18px minmax(180px, 1fr) 18px minmax(120px, 0.7fr); align-items: start; }
-	.edge { align-self: center; height: 2px; background: linear-gradient(90deg, #4ee8d2, #4ab8ff 60%, #8174e8); opacity: 0.6; }
-	.node { display: grid; gap: 6px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: var(--color-nr-deep); padding: 8px; min-width: 0; }
-	.node-cap { color: var(--color-nr-dim); font: 600 9px var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase; }
+	.edge { align-self: center; height: 2px; background: linear-gradient(90deg, var(--color-graphite-600), var(--color-graphite-400)); opacity: 0.6; }
+	.node { display: grid; gap: 6px; border: 0; border-radius: 5px; background: var(--color-nr-deep); padding: 8px; min-width: 0; }
+	.node-cap { color: var(--color-nr-dim); font: 9px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
 	.node-cap.sub { margin-top: 6px; }
 	.thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
 	.thumbs figure { position: relative; margin: 0; display: grid; gap: 2px; }
-	.thumbs img { width: 72px; height: 54px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; object-fit: cover; }
-	.thumbs figcaption { color: #4ab8ff; font: 600 9px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
+	.thumbs img { width: 72px; height: 54px; border: 0; border-radius: 3px; object-fit: cover; }
+	.thumbs figcaption { color: var(--color-ink-3); font: 9px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
 	/* A small x on the picture's top-right corner. */
-	.remove { z-index: 1; position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--color-nr-line); border-radius: 2px; background: rgb(5 7 10 / 0.8); padding: 0; color: var(--color-nr-ink); font: 600 11px/1 var(--font-sans); cursor: pointer; }
-	.remove:hover:not(:disabled) { border-color: var(--color-nr-danger-line); color: var(--color-nr-danger-text); }
+	.remove { z-index: 1; position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 16px; height: 16px; border: 0; border-radius: 2px; background: rgb(5 7 10 / 0.8); padding: 0; color: var(--color-nr-ink); font: 11px/1 var(--font-sans); cursor: pointer; }
+	.remove:hover:not(:disabled) { background: var(--color-nr-danger-bg); color: var(--color-nr-danger-text); }
 	.remove:disabled { opacity: 0.4; cursor: default; }
-	.sheet { width: 100%; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; object-fit: contain; background: #000; }
+	.sheet { width: 100%; border: 0; border-radius: 2px; object-fit: contain; background: #000; }
 	.sheet.old { opacity: 0.55; }
-	.versions { min-width: 0; border-top: 1px solid var(--color-nr-line-soft); padding-top: 6px; }
+	.versions { min-width: 0;  padding-top: 6px; }
 	.versions summary { cursor: pointer; color: var(--color-nr-accent); font-size: 11px; }
-	.version { display: grid; gap: 4px; margin-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--color-nr-line-soft); }
+	.version { display: grid; gap: 4px; margin-top: 8px; padding-bottom: 8px;  }
 	.version-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 	.version-actions .key { min-width: 0; padding: 4px 6px; font-size: 10px; line-height: 1.2; white-space: nowrap; }
 	.pic { display: block; border: 0; background: transparent; padding: 0; cursor: zoom-in; }
-	.pic:hover img { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); }
+	.pic:hover img { filter: brightness(1.08); }
 	.zoom { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; gap: 8px; border: 0; background: rgb(5 7 10 / 0.92); padding: 24px; cursor: zoom-out; }
-	.zoom img { max-width: 100%; max-height: calc(100vh - 80px); object-fit: contain; border: 1px solid var(--color-nr-line); border-radius: 2px; }
+	.zoom img { max-width: 100%; max-height: calc(100vh - 80px); object-fit: contain; border: 0; border-radius: 2px; }
 	.zoom-cap { color: var(--color-nr-muted); font: 11px var(--font-mono); }
 	.note { color: #a99ff2; font-size: 11px; }
-	.overlay { width: 100%; max-height: 220px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; object-fit: contain; background: #fff; }
+	.overlay { width: 100%; max-height: 220px; border: 0; border-radius: 2px; object-fit: contain; background: #fff; }
 	.scale { font-size: 11px; }
-	.scale.ok { color: #4ee8d2; }
+	.scale.ok { color: var(--color-teal); }
 	.scale.off { color: var(--color-nr-danger-text); }
 	.identity { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 	.identity label { display: grid; gap: 2px; min-width: 0; }
@@ -506,33 +905,33 @@
 	.identity label.full { grid-column: 1 / -1; }
 	.identity span { color: var(--color-nr-dim); font-size: 10.5px; }
 	.identity em { color: var(--color-nr-muted); font: normal 10px var(--font-mono); }
-	.identity input { min-width: 0; border: 1px solid var(--color-nr-line); border-radius: 2px; background: #0b0d11; padding: 3px 6px; color: var(--color-nr-ink); font: 12px var(--font-sans); outline: none; }
-	.identity input:focus { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); }
-	.handoff { border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: #0b0d11; padding: 6px 8px; color: var(--color-nr-text); font: 11px/1.5 var(--font-mono); }
-	.job { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid color-mix(in srgb, #8174e8 50%, transparent); border-radius: 2px; padding: 6px 8px; color: #a99ff2; font-size: 12px; }
-	.job.returned { border-color: color-mix(in srgb, #4ee8d2 45%, transparent); color: #4ee8d2; }
+	.identity input { min-width: 0; border: 0; border-radius: 4px; background: var(--color-raised); padding: 3px 6px; color: var(--color-nr-ink); font: 12px var(--font-sans); outline: none; }
+	.identity input:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
+	.handoff { border: 0; border-radius: 5px; background: var(--color-raised); padding: 6px 8px; color: var(--color-nr-text); font: 11px/1.5 var(--font-mono); }
+	.job { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; border-radius: 6px; background: var(--color-panel); padding: 6px 8px; color: #a99ff2; font-size: 12px; }
+	.job.returned { color: var(--color-teal); }
 	.bar { flex-basis: 100%; height: 3px; border-radius: 2px; background: var(--color-nr-line-soft); overflow: hidden; }
-	.bar span { display: block; height: 100%; background: linear-gradient(90deg, #4ee8d2, #4ab8ff 60%, #8174e8); transition: width 900ms linear; }
-	.new { border: 1px solid color-mix(in srgb, #4ee8d2 50%, transparent); border-radius: 2px; padding: 0 5px; color: #4ee8d2; font: 600 9px/15px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
-	.job.failed { border-color: var(--color-nr-danger-line); color: var(--color-nr-danger-text); }
-	.working { display: flex; align-items: center; gap: 8px; border: 1px solid color-mix(in srgb, #4ab8ff 40%, transparent); border-radius: 2px; padding: 6px 8px; color: #4ab8ff; font-size: 12px; }
+	.bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--color-graphite-600), var(--color-graphite-400)); transition: width 900ms linear; }
+	.new { border: 0; border-radius: 3px; background: var(--color-raised); padding: 0 5px; color: var(--color-teal); font: 9px/15px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+	.job.failed { background: var(--color-nr-danger-bg); color: var(--color-nr-danger-text); }
+	.working { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 6px; background: var(--color-panel); padding: 6px 8px; color: var(--color-amber); font-size: 12px; }
 	.row { display: flex; flex-wrap: wrap; gap: 6px; }
 	.field { display: grid; gap: 3px; min-width: 0; }
 	.field select { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; height: 28px; background: var(--color-nr-deep); }
 	.field select option { background: var(--color-nr-deep); color: var(--color-nr-ink); }
 	.node p { overflow-wrap: anywhere; }
 	.field span { color: var(--color-nr-dim); font-size: 10.5px; }
-	textarea { width: 100%; resize: vertical; border: 1px solid var(--color-nr-line); border-radius: 2px; background: #0b0d11; padding: 6px 8px; color: var(--color-nr-ink); font: 12px/1.5 var(--font-sans); outline: none; }
-	textarea:focus { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); }
+	textarea { width: 100%; resize: vertical; border: 0; border-radius: 5px; background: var(--color-raised); padding: 6px 8px; color: var(--color-nr-ink); font: 12px/1.5 var(--font-sans); outline: none; }
+	textarea:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	textarea.prompt { font: 11px/1.55 var(--font-mono); }
 	.scenes { display: flex; flex-wrap: wrap; gap: 4px; }
-	.scene-chip { border: 1px solid var(--color-nr-line); border-radius: 2px; padding: 0 6px; color: var(--color-nr-text); font: 10.5px/18px var(--font-sans); }
-	.key { position: relative; display: inline-flex; align-items: center; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 10px; color: var(--color-nr-muted); font: 600 9px/24px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; transition: border-color 140ms ease, color 140ms ease; }
-	.key:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
-	.key.on { border-color: color-mix(in srgb, var(--color-nr-accent) 45%, transparent); color: var(--color-nr-accent); }
+	.scene-chip { border: 0; border-radius: 3px; background: var(--color-raised); padding: 0 6px; color: var(--color-nr-text); font: 10.5px/18px var(--font-sans); }
+	.key { position: relative; display: inline-flex; align-items: center; border: 0; border-radius: 4px; background: var(--color-control); padding: 0 9px; color: var(--color-ink-2); font: 9.5px/22px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
+	.key:hover:not(:disabled) { background: oklch(.26 .0039 70); color: var(--color-ink); }
+	.key.on { background: var(--color-selected); color: var(--color-ink); }
 	.key:disabled { opacity: 0.5; cursor: default; }
 	.hidden-input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-	.pulse { width: 6px; height: 6px; border-radius: 50%; background: #4ab8ff; animation: pulse 1.2s ease-in-out infinite; }
+	.pulse { width: 6px; height: 6px; border-radius: 1px; background: var(--color-ink-2); animation: pulse 1.2s ease-in-out infinite; }
 	@keyframes pulse { 50% { opacity: 0.25; } }
 	@media (max-width: 900px) { .graph { grid-template-columns: 1fr; gap: 8px; } .edge { display: none; } }
 	@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

@@ -15,7 +15,7 @@
 	import { dropMeaning } from '$lib/domain/drops';
 	import { groupOf } from '$lib/domain/groups';
 	import { playItemFor, isSlateId } from '$lib/domain/slate';
-	import { shotCardFacts, takeLabel } from '$lib/domain/shot-card';
+	import { shortName, shotCardFacts, shotCode, takeName } from '$lib/domain/shot-card';
 	import { step } from '$lib/domain/viewer-keys';
 	import { posterUrl } from '$lib/media/gpu/clipBanks';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
@@ -50,8 +50,9 @@
 		const take = at >= 0 ? takes[at] : null;
 		return {
 			item,
-			number: card ? shotCardFacts(card, project.production.assets, null).number : '',
-			version: take && item.auditioned ? takeLabel(take, at) : '',
+			code: card ? shotCode(project, card) : '',
+			number: card ? shotCardFacts(card, project.production.assets, null, shotCode(project, card)).short : '',
+			version: take && item.auditioned && card ? takeName(shotCode(project, card), take, at) : '',
 			still: take ? posterUrl(take.url, take.in_s ?? 0) : null,
 			slate: isSlateId(item.assetId),
 			seconds: itemSeconds(project, item, read) ?? 3
@@ -144,7 +145,7 @@
 				onclick={() => onselect(entry.item.id)} onkeydown={(event) => clipKey(event, entry.item.id, at)}
 				ondragstart={(event) => { event.dataTransfer?.setData(SHOT_DRAG, entry.item.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; }}>
 				{#if entry.still}<img src={entry.still} alt="" draggable="false" loading="lazy" decoding="async" />{/if}
-				<span class="code">{entry.number}{entry.version ? ` ${entry.version}` : ''}</span>
+				<span class="code" title={entry.version || entry.code}>{entry.version ? shortName(entry.version) : entry.number}</span>
 			</button>
 		{:else}
 			<span class="cp hint">Shift-click shots, or drag them here</span>
@@ -158,7 +159,7 @@
 </div>
 
 <style>
-	.strip { display: flex; height: 56px; min-width: 0; flex: none; align-items: center; gap: 4px; overflow: hidden; border-radius: 8px; background: var(--color-raised); padding: 0 10px; white-space: nowrap; }
+	.strip { display: flex; height: 56px; min-width: 0; flex: none; align-items: center; gap: 4px; overflow: hidden; border-radius: 8px; background: none; padding: 0 10px; white-space: nowrap; }
 	.who { display: flex; width: 86px; flex: none; flex-direction: column; gap: 1px; overflow: hidden; margin-right: 6px; color: var(--color-ink); }
 	.code { font: 10.5px var(--font-mono); letter-spacing: 0.01em; }
 	.who .code { overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-3); }
@@ -168,9 +169,9 @@
 	.clip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.78; pointer-events: none; }
 	.clip.current img { opacity: 1; }
 	.clip .code { position: absolute; bottom: 2px; left: 3px; border-radius: 2px; background: rgb(0 0 0 / 0.72); padding: 0 3px; color: var(--color-ink-2); }
-	.clip.current .code { background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.clip.current .code { background: var(--color-selected); color: var(--color-teal-ink); }
 	.clip:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
-	.drop { position: absolute; top: -2px; bottom: -2px; width: 3px; background: var(--color-teal); pointer-events: none; }
+	.drop { position: absolute; top: -2px; bottom: -2px; width: 3px; background: var(--color-ink); pointer-events: none; }
 	/* Shift-click and dragging need a mouse; on touch the selected shot is added with this button, which is always there. */
 	.add { display: none; width: 62px; }
 	@media (pointer: coarse) { .add { display: inline-flex; } }

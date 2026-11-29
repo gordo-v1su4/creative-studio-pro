@@ -17,6 +17,7 @@ import {
 	saveBriefCommandSchema,
 	lockBriefCommandSchema,
 	setPickCommandSchema,
+	pickPitchCommandSchema,
 	rejectTakeCommandSchema,
 	restoreTakeCommandSchema,
 	benchBeatCommandSchema,
@@ -28,7 +29,7 @@ import {
 	setTakeTagsCommandSchema,
 	linkDraftJobsCommandSchema
 } from '$lib/domain/schemas';
-import { applyForceAdvance, applyInterviewRound, evaluateInterviewRound, applyBriefLock, isCurrentBriefLocked } from '$lib/domain/gates';
+import { applyForceAdvance, applyInterviewRound, evaluateInterviewRound, applyBriefLock, isCurrentBriefLocked, isInterviewStage } from '$lib/domain/gates';
 import { applyProjectModelChoice, applyProjectModelLock } from '$lib/domain/model-provider';
 import { uuid7ish, randomSeedHex } from '$lib/domain/ids';
 import { DEFAULT_ROSTER_COUNT, selectRoster } from '$lib/domain/roster';
@@ -39,13 +40,14 @@ import { applyRewire } from '$lib/domain/spine';
 import { applyAddBeat, applyAddTake, applyRemoveBeats } from '$lib/domain/media';
 import { applySetTakeTags } from '$lib/domain/shot-tags';
 import { applyRecordGeneration, applySettleGeneration } from '$lib/domain/animate';
-import { applyLinkDraftJobs } from '$lib/domain/finalize';
+import { applyLinkJobs } from '$lib/domain/job-links';
 import type { Generation, ProductionAsset, StillSend, StoryCard, TrailerHouse } from '$lib/domain/schemas';
 import { storyCardSchema, trailerHouseSchema } from '$lib/domain/schemas';
 import { FIT_MAX_SHOTS, insertIntoGroup, removeFitted } from '$lib/domain/episode-fit';
 import { CODE_PATTERN, fillEpisodeCodes } from '$lib/domain/shot-codes';
+import { applyLevelApproval, keepFixedNames, LevelRefusal, lockViolations, planNames, STORY_LEVELS, type StoryLevel } from '$lib/domain/story-levels';
 import { z } from 'zod';
-import { applyTrailerHouse } from '$lib/domain/trailer-house';
+import { applyPitchPick, applyTrailerHouse } from '$lib/domain/trailer-house';
 import type { Project, ProjectSummary, CanvasLayout, Voice, LedgerEvent } from '$lib/domain/schemas';
 import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setSoundPlanCommandSchema, groupCommandSchema } from '$lib/domain/schemas';
 import { applyCreateAssembly, applyCreateGroup, applyMoveBeats, applyRemoveAssembly, applyRemoveGroup, applyRenameGroup, applySplitIntoShots, applyUpdateAssembly, MAIN_GROUP } from '$lib/domain/groups';
@@ -86,6 +88,8 @@ function withCodes(project: Project): Project {
 	const filled = fillEpisodeCodes(project.series.scenes, project.production.cards);
 	return { ...project, series: { ...project.series, scenes: filled.scenes }, production: { ...project.production, cards: filled.cards } };
 }
+
+/** Marks a store error raised because a save would change a fixed name. */
 
 const invalid = (message: string): CommandFailure => ({
 	ok: false,
@@ -280,18 +284,38 @@ export class ProjectCommandGateway {
 	async saveProduction(raw: unknown, syncedReviewRoom?: Project['review_room']): Promise<CommandOutcome<Project>> {
 		const parsed = saveProductionCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'Invalid production workspace');
+		let locked: string | null = null;
 		try {
 			const project = await this.store.updateProject(
 				parsed.data.project_id,
 				parsed.data.expected_version,
 				// Cuts change only through cut commands: a whole-production save keeps the stored ones.
-				(current) => ({ ...current, ...(syncedReviewRoom ? { review_room: syncedReviewRoom } : {}), production: { ...keepStoredCuts(parsed.data.production, current.production), updated_at: new Date().toISOString() } }),
+				// Names fixed by an approved story plan level hold too: one that is missing is put back, one that is changed is refused.
+				(current) => {
+					const next = { ...current, ...(syncedReviewRoom ? { review_room: syncedReviewRoom } : {}), production: { ...keepFixedNames(current.production, keepStoredCuts(parsed.data.production, current.production)), updated_at: new Date().toISOString() } };
+					const broken = lockViolations(current.production.story_levels?.approved ?? {}, planNames(current), planNames(next));
+					if (broken.length) { locked = broken[0]; throw new Error(`${locked} is fixed`); }
+					return next;
+				},
 				'project.production_updated.v1'
 			);
 			return { ok: true, data: project };
 		} catch (e) {
-			return this.storeError(e);
+			return locked ? invalid(`${locked}: its level is approved, so only the title can change`) : this.storeError(e);
 		}
+	}
+
+	/**
+	 * Approve a story plan level (decision 22, ADR 0010): record it and give that level's things their codes, once.
+	 * `syncedReviewRoom` carries the Review Room folders made for a connected trailer's new scenes and shots.
+	 */
+	async approveStoryLevel(projectId: string, expectedVersion: number, input: { level: StoryLevel; show_code?: string; project_code?: string }, syncedReviewRoom?: Project['review_room']): Promise<CommandOutcome<Project>> {
+		if (!STORY_LEVELS.includes(input.level)) return invalid(`Unknown story plan level: ${String(input.level)}`);
+		return this.updateRefusable(projectId, expectedVersion, 'project.story_level_approved.v1', (current, refuse) => {
+			// Only the approval's own refusals are the operator's to fix; anything else it throws is a fault.
+			try { return { ...applyLevelApproval(current, input.level, new Date().toISOString(), input), ...(syncedReviewRoom ? { review_room: syncedReviewRoom } : {}) }; }
+			catch (cause) { if (cause instanceof LevelRefusal) refuse(cause.message); throw cause; }
+		});
 	}
 
 	async setPick(raw: unknown): Promise<CommandOutcome<Project>> {
@@ -330,24 +354,11 @@ export class ProjectCommandGateway {
 		return this.updateBoard(parsed.data, (production) => applySetShotReferences(production, parsed.data.card_id, parsed.data.references), 'project.shot_references_set.v1');
 	}
 
-	/** Animate (server-internal, after the send gate passed and the provider accepted): note the pending generation. */
+	/** Record which Higgsfield job each existing take came from, so it can be re-rendered by reuse. */
 	async linkDraftJobs(raw: unknown): Promise<CommandOutcome<Project>> {
 		const parsed = linkDraftJobsCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
-		return this.updateBoard(parsed.data, (production) => applyLinkDraftJobs(production, parsed.data.links), 'project.take_drafts_linked.v1');
-	}
-
-	/** Finalize (server-internal, after the price was confirmed and the provider accepted each job): note them as pending. */
-	async recordFinalizes(projectId: string, expectedVersion: number, generations: Generation[]): Promise<CommandOutcome<Project>> {
-		return this.updateBoard({ project_id: projectId, expected_version: expectedVersion }, (production) => {
-			let next = production;
-			for (const generation of generations) {
-				const result = applyRecordGeneration(next, generation);
-				if (!result.ok) return result;
-				next = result.production;
-			}
-			return { ok: true, production: next };
-		}, 'project.finalize_sent.v1');
+		return this.updateBoard(parsed.data, (production) => applyLinkJobs(production, parsed.data.links), 'project.take_drafts_linked.v1');
 	}
 
 	async recordGeneration(projectId: string, expectedVersion: number, generation: Generation): Promise<CommandOutcome<Project>> {
@@ -582,6 +593,17 @@ export class ProjectCommandGateway {
 		}
 	}
 
+	/** "Make this": pick one of the pitched loglines; it becomes the logline and what the brief is drafted from. */
+	async pickPitch(projectId: string, expectedVersion: number, raw: unknown): Promise<CommandOutcome<Project>> {
+		const parsed = pickPitchCommandSchema.safeParse(raw);
+		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'Invalid pick');
+		const { round, index } = parsed.data;
+		return this.updateRefusable(projectId, expectedVersion, 'project.pitch_picked.v1', (current, refuse) => {
+			if (!current.trailer_house?.rounds[round]?.pitches[index]) return refuse('That pitch is not on record');
+			return applyPitchPick(current, round, index, new Date().toISOString());
+		});
+	}
+
 	async changeGroups(raw: unknown): Promise<CommandOutcome<Project>> {
 		const parsed = groupCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
@@ -612,15 +634,29 @@ export class ProjectCommandGateway {
 	private async updateBoard(
 		command: { project_id: string; expected_version: number },
 		apply: (production: Project['production']) => TakeResult,
-		eventType: Extract<LedgerEventType, `project.take_${string}` | `project.beat_${string}` | 'project.spine_rewired.v1' | `project.generation_${string}` | 'project.finalize_sent.v1' | 'project.group_changed.v1' | 'project.shot_references_set.v1'>
+		eventType: Extract<LedgerEventType, `project.take_${string}` | `project.beat_${string}` | 'project.spine_rewired.v1' | `project.generation_${string}` | 'project.group_changed.v1' | 'project.shot_references_set.v1'>
+	): Promise<CommandOutcome<Project>> {
+		return this.updateRefusable(command.project_id, command.expected_version, eventType, (current, refuse) => {
+			const result = apply(current.production);
+			if (!result.ok) return refuse(result.message);
+			return { ...current, production: { ...result.production, updated_at: new Date().toISOString() } };
+		});
+	}
+
+	/**
+	 * One project change through the store. What the change refuses with `refuse` is the operator's to fix and comes
+	 * back as INVALID_COMMAND; anything else it throws, or the store throws, is a fault.
+	 */
+	private async updateRefusable(
+		projectId: string,
+		expectedVersion: number,
+		eventType: LedgerEventType,
+		apply: (current: Project, refuse: (message: string) => never) => Project
 	): Promise<CommandOutcome<Project>> {
 		let refusal: string | null = null;
+		const refuse = (message: string): never => { refusal = message; throw new Error(message); };
 		try {
-			const project = await this.store.updateProject(command.project_id, command.expected_version, (current) => {
-				const result = apply(current.production);
-				if (!result.ok) { refusal = result.message; throw new Error(result.message); }
-				return { ...current, production: { ...result.production, updated_at: new Date().toISOString() } };
-			}, eventType);
+			const project = await this.store.updateProject(projectId, expectedVersion, (current) => apply(current, refuse), eventType);
 			return { ok: true, data: project };
 		} catch (e) {
 			return refusal ? invalid(refusal) : this.storeError(e);
@@ -670,11 +706,9 @@ export class ProjectCommandGateway {
 				parsed.data.project_id,
 				parsed.data.expected_version,
 				(current) => {
-					const preInterview = current.interview.rounds.length === 0 && (current.stage.id === 'S0' || current.stage.id === 'S1');
-					const legacyPostInterview = current.interview.status === 'PASSED' && current.stage.id === 'S2' && current.stage.state !== 'PASSED';
-					if (!preInterview && !legacyPostInterview) {
-						throw new Error('The brief cannot change after interview evidence has been recorded');
-					}
+					// The brief is a story plan level now: it can be redrafted at any time, before or after the interview.
+					// Only a version carrying the older owner lock, with interview evidence recorded against it, stays as it was.
+					const preInterview = current.interview.rounds.length === 0 && isInterviewStage(current.stage.id);
 					if (isCurrentBriefLocked(current) && !preInterview) {
 						throw new Error('The locked brief is immutable');
 					}
@@ -1072,18 +1106,12 @@ export class ProjectCommandGateway {
 		apply: (production: Project['production'], now: string) => TakeResult,
 		eventType: Extract<LedgerEventType, `project.cut_${string}`>
 	): Promise<CommandOutcome<Project>> {
-		let refusal: string | null = null;
-		try {
-			const project = await this.store.updateProject(command.project_id, command.expected_version, (current) => {
-				const now = new Date().toISOString();
-				const result = apply(current.production, now);
-				if (!result.ok) { refusal = result.message; throw new Error(result.message); }
-				return { ...current, production: { ...result.production, updated_at: now } };
-			}, eventType);
-			return { ok: true, data: project };
-		} catch (e) {
-			return refusal ? invalid(refusal) : this.storeError(e);
-		}
+		return this.updateRefusable(command.project_id, command.expected_version, eventType, (current, refuse) => {
+			const now = new Date().toISOString();
+			const result = apply(current.production, now);
+			if (!result.ok) return refuse(result.message);
+			return { ...current, production: { ...result.production, updated_at: now } };
+		});
 	}
 
 	private storeError(e: unknown): CommandFailure {

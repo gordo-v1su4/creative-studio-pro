@@ -1,4 +1,5 @@
 import { env } from '$env/dynamic/private';
+import { createRenderProviders, type RenderProviders } from './render-providers';
 import type { EssentiaConfig } from '$lib/server/essentia';
 import { ProjectStore } from '$lib/adapters/project-store';
 import type { ProjectStoreConfig } from '$lib/adapters/project-store';
@@ -10,7 +11,7 @@ import { createStageAgent } from '$lib/server/stage-agent';
 import type { StageAgentResolution } from '$lib/server/stage-agent-handler';
 import { createStoryBuilder } from '$lib/server/story-builder';
 import type { StoryBuilder } from '$lib/server/story-builder';
-import { AppSettingsStore, appSettingsPath } from '$lib/server/app-settings';
+import { AppSettingsStore, appSettingsPath, notionSettingsView, notionTokenFrom, type NotionSettingsView } from '$lib/server/app-settings';
 import { SeriesStore } from '$lib/server/series';
 import { createOpenAICompatibleClient, resolveAgentModel } from '$lib/server/model-provider';
 import type { ModelResolution, ProviderEnvironment, RaycastBridgeAccess } from '$lib/server/model-provider';
@@ -141,6 +142,11 @@ export function getVideoGenerator(): VideoGenerator | null {
 	return bin ? createHiggsfieldCli(cliRunner(bin)) : null;
 }
 
+/** The render providers (slice 8): Higgsfield through its CLI, fal.ai once FAL_KEY is set, SwarmUI listed only. */
+export function getRenderProviders(): RenderProviders {
+	return createRenderProviders({ higgsfield: getHiggsfieldRunner(), falKey: env.FAL_KEY });
+}
+
 /** The operator's caption gateway (Qwen3-VL) for shot tags, or null when it isn't set up. */
 export function getCaptionGateway(): { url: string; token: string } | null {
 	const url = env.SCENE_CAPTION_SMART_GATEWAY_URL?.trim(), token = env.SCENE_CAPTION_SMART_GATEWAY_TOKEN?.trim();
@@ -172,16 +178,24 @@ export async function getSfxFolder(): Promise<string | null> {
 }
 
 /** Animate's dependencies. */
-/** The Notion integration token (server-side only; the integration sees only the series root shared with it). */
-export function getNotionToken(): string | null {
-	return env.NOTION_TOKEN?.trim() || null;
+/**
+ * The Notion key (server-side only; the integration sees only the pages shared with it): the one entered in
+ * Settings, else the NOTION_TOKEN variable. Null means no Notion: nothing is read from it or written to it.
+ */
+export async function getNotionToken(): Promise<string | null> {
+	return notionTokenFrom(await getAppSettingsStore().read(), env.NOTION_TOKEN);
+}
+
+/** What the browser may know about Notion: whether a key is set and the public template's address. */
+export async function getNotionView(): Promise<NotionSettingsView> {
+	return notionSettingsView(await getAppSettingsStore().read(), env.NOTION_TOKEN);
 }
 
 /** Prep (V1S-374): references made from approved specs with the app's ONE SHOT skill, through the still path. */
 export async function getPrepDeps(): Promise<PrepDeps> {
 	const bin = higgsfieldCliPath(env.HIGGSFIELD_CLI);
 	const animate = await getAnimateDeps();
-	const token = getNotionToken();
+	const token = await getNotionToken();
 	return {
 		store: getProjectStore(), gateway: getGateway(), projectRoot: getProjectRoot(), series: getSeriesStore(),
 		images: bin ? createHiggsfieldImages(cliRunner(bin)) : null, download: animate.download,
@@ -191,7 +205,7 @@ export async function getPrepDeps(): Promise<PrepDeps> {
 	};
 }
 
-/** Grid stills (V1S-278): GPT Image 2.5 through the Higgsfield CLI (V1S-373), split by the splitter service. */
+/** Grid stills (V1S-278): ChatGPT Image 2.6 through the Higgsfield CLI (V1S-373), split by the splitter service. */
 export async function getGridDeps(): Promise<GridDeps> {
 	const bin = higgsfieldCliPath(env.HIGGSFIELD_CLI);
 	const animate = await getAnimateDeps();
@@ -209,11 +223,16 @@ export function getReferenceCacheDir(): string {
 	return joinPath(dirname(getProjectRoot()), 'series', 'reference-cache');
 }
 
+/** Full-size sheets kept when Review Room gets their 2K (Drift 07, V1S-509; ADR 0012); durable, unlike the cache. */
+export function getReferenceSourceDir(): string {
+	return joinPath(dirname(getProjectRoot()), 'series', 'reference-sources');
+}
+
 export function getReferenceFileDeps(): ReferenceFileDeps | null {
 	const config = getReviewRoomConfig();
 	if (!config) return null;
 	return {
-		client: createReviewRoomClient(config), store: getSeriesStore(), cacheDir: getReferenceCacheDir(), probe: probeMedia,
+		client: createReviewRoomClient(config), store: getSeriesStore(), cacheDir: getReferenceCacheDir(), sourceDir: getReferenceSourceDir(), probe: probeMedia,
 		poster: (input, output) => runFfmpeg(['-y', '-i', input, '-frames:v', '1', '-vf', 'scale=min(1280\\,iw):-2', '-q:v', '3', output]),
 		prepareReference: prepareReferenceVariants, normalizeSheet: normalizeReferenceSheet
 	};

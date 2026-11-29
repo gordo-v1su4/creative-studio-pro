@@ -21,20 +21,29 @@
 	import SequencePlayer from '$lib/ui/SequencePlayer.svelte';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import ProductionWorkspace from '$lib/ui/ProductionWorkspace.svelte';
-	import NewProjectFlow from '$lib/ui/NewProjectFlow.svelte';
+	import FrontDoor, { type DoorFiles } from '$lib/ui/story/FrontDoor.svelte';
+	import type { DoorStart } from '$lib/domain/front-door';
 	import AgentChat from '$lib/ui/chat/AgentChat.svelte';
 	import ProjectMenu from '$lib/ui/shell/ProjectMenu.svelte';
+	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
+	import { projectCrumb, type SeriesName } from '$lib/domain/crumb';
 	import Outline from '$lib/ui/shell/Outline.svelte';
+	import { prepList } from '$lib/ui/prep/prep-list.svelte';
 	import { STAGES, restoreTab, stageOfTab, tabForStage, viewsOfStage } from '$lib/domain/stages';
+	import { cutNext, openCutOf, shownVersion, stepOfTab } from '$lib/domain/cut-stage';
+	import CutOutline from '$lib/ui/cut/CutOutline.svelte';
+	import { cutsOf } from '$lib/domain/cuts';
+	import { cutView } from '$lib/ui/cut/cut-view.svelte';
 	import type { StageId, WorkspaceTab } from '$lib/domain/stages';
 	import { nextLine } from '$lib/domain/next-line';
+	import { sceneLabel, shotCodeOf, storyNextLine } from '$lib/domain/story-levels';
 	import type { ProductionTab } from '$lib/ui/ProductionWorkspace.svelte';
+	import { agentWork } from '$lib/ui/story/agent-work.svelte';
 	import { ui } from '$lib/ui/app-state.svelte';
 	import { stageName } from '$lib/domain/gates';
 	import { voiceStatusColor, voiceSurfaceStatus } from '$lib/ui/voice-display';
 	import { pickFor, takesFor } from '$lib/domain/takes';
 	import { isMissingShot, playItemFor, slateAssetId, slateUrl } from '$lib/domain/slate';
-	import { shortShotCode } from '$lib/domain/story-plan';
 	import { benchedBeats } from '$lib/domain/bench';
 	import { mediaKind } from '$lib/domain/media';
 	import { dropMeaning, type DropContext } from '$lib/domain/drops';
@@ -44,16 +53,13 @@
 	import { droppedFiles } from '$lib/ui/dropped-files';
 	import { pendingGenerations } from '$lib/domain/animate';
 	import AnimatePanel from '$lib/ui/AnimatePanel.svelte';
-	import FinalizePanel from '$lib/ui/FinalizePanel.svelte';
 	import { ASSEMBLY_VIEW, assemblyPlay, assemblyViews, type AssemblyItem, CUT_VIEW, cutShots, cutViews, groupOf, groupsOf, isAssemblyView, isBoardView, isCutView, MAIN_GROUP, sceneGlimpse, sceneShots, nextGroupName } from '$lib/domain/groups';
 	import { readingOrder } from '$lib/domain/board-order';
-	import Pick from '$lib/ui/controls/Pick.svelte';
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { CLOSING_MS, draftsClosingSoon, finalizingIds, timeLeft } from '$lib/domain/finalize';
-	import { clock } from '$lib/ui/clock.svelte';
-	import { SEED, connect, deriveSpine, disconnect, linksOf, spineOf, type SpineLink } from '$lib/domain/spine';
+	import { sceneRoomLink } from '$lib/domain/review-room-links';
+	import { SEED, connect, deriveSpine, disconnect, linksOf, orderLinks, putAfter, spineOf, takeOut, type SpineLink } from '$lib/domain/spine';
 	import type { Project, ProjectSummary, CanvasLayout, ShotReference } from '$lib/domain/schemas';
 	import { previousPick } from '$lib/domain/shot-references';
 	import { prepEntries } from '$lib/domain/prep';
@@ -168,8 +174,16 @@
 		railCollapsed = collapsed;
 		try { localStorage.setItem('csp.rail-collapsed', collapsed ? '1' : '0'); } catch { /* private mode */ }
 	}
-	let canvasOpen = $state(true);
+	// Starts closed so a reload never flashes the canvas and its rail before the saved view is restored (Look fix 8).
+	let canvasOpen = $state(false);
 	let productionTab = $state<ProductionTab>('story');
+	/** The scene list folded to codes ([, or while a shot is grown on Shots); `outlineFoldedBefore` is what a grown shot gives back. */
+	let outlineFolded = $state(false);
+	let outlineFoldedBefore = false;
+	function shotGrown(grown: boolean) {
+		if (grown) { outlineFoldedBefore = outlineFolded; outlineFolded = true; }
+		else outlineFolded = outlineFoldedBefore;
+	}
 
 	// Seed editing (update_seed command; user-authored fields only).
 	let editTitle = $state('');
@@ -192,14 +206,77 @@
 	const currentStage = $derived(stageOfTab(currentTab));
 	const stageViews = $derived(viewsOfStage(currentStage));
 	let menuOpen = $state(false);
-	/** The dock holds the Agent and the selected shot's details. */
-	let dockTab = $state<'agent' | 'details'>('agent');
+	/** Shots look 2: a stage with more than one view (Shots: Grid, Canvas) opens them from a menu joined to the bar. */
+	let viewsOpen = $state(false);
+	let stageButtons = $state<Partial<Record<StageId, HTMLButtonElement>>>({});
+	let crumbButton = $state<HTMLButtonElement>();
+	function pressStage(stage: StageId) {
+		if (currentStage === stage && viewsOfStage(stage).length > 1) viewsOpen = !viewsOpen;
+		else { viewsOpen = false; openStage(stage); }
+	}
+	/** The series names, for the crumb ("Blood Rush / TR130"); read once, from this machine's series list. */
+	let seriesNames = $state<SeriesName[]>([]);
+	const crumb = $derived(activeProject ? projectCrumb(activeProject, seriesNames) : null);
+	/** The dock holds the selected shot's details (the Agent left it for the top bar's glass bar, Shots look 3). */
 	let detailsHost = $state<HTMLElement | null>(null);
-	/** The Agent is docked beside the work; whether it is open is remembered on this machine. */
-	let agentRestored = $state(false);
-	const dockOpen = $derived(ui.chatOpen && ui.chatMode === 'dock');
-	$effect(() => { if (agentRestored) localStorage.setItem('csp.agent-open', ui.chatOpen ? '1' : '0'); });
-	const next = $derived(nextLine(activeProject ? { production: activeProject.production, reviewed: !!(activeProject.series || activeProject.review_room) } : null));
+	let detailsOpen = $state(false);
+	/** The Agent's glass bar in the top bar: the chat drops out of it (ui.chatOpen). */
+	let agentButton = $state<HTMLButtonElement>();
+	/** V is held down: the Agent opens and dictation runs while it is held. */
+	let agentTalk = $state(false);
+	/** The Agent has something to say for this project: an action running, or a draft, teaser or drift report waiting. */
+	const agentNews = $derived(Boolean(agentWork.busy) || (!!activeProject && [agentWork.drift, agentWork.teaser, agentWork.briefDraft].some((item) => item?.projectId === activeProject?.project_id)));
+	function editing(target: EventTarget | null) {
+		const element = target as HTMLElement | null;
+		return !!element && (element.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName));
+	}
+	function onAgentKeydown(event: KeyboardEvent) {
+		if (event.key !== 'v' && event.key !== 'V') return;
+		if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || editing(event.target) || ui.paletteOpen) return;
+		event.preventDefault();
+		ui.chatOpen = true;
+		agentTalk = true;
+	}
+	/** The icon rail's keys: / opens Search (the palette), I shows or hides the details column. */
+	function onRailKeydown(event: KeyboardEvent) {
+		if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || editing(event.target) || ui.paletteOpen) return;
+		if (event.key === '/') { event.preventDefault(); ui.paletteOpen = true; }
+		// After every other handler has had the key: the player takes I as its in point and claims it.
+		else if ((event.key === 'i' || event.key === 'I') && window.matchMedia('(min-width: 1024px)').matches) setTimeout(() => { if (!event.defaultPrevented) detailsOpen = !detailsOpen; });
+	}
+	function onAgentKeyup(event: KeyboardEvent) {
+		if (event.key === 'v' || event.key === 'V') agentTalk = false;
+	}
+	// The front door: the one way into a new project (decision 3). It takes the place of the work, never a dialog.
+	let doorOpen = $state(false);
+	/** The project list has been read and it is empty. */
+	let noProjects = $state(false);
+	const doorShown = $derived(doorOpen || (!activeProject && noProjects));
+	/** A reload before the project has arrived: no side columns, only the quiet word (Look fix 8). */
+	const opening = $derived(!activeProject && !doorShown);
+	/** Where the word starts: in line with the Agent's purple mark in the top bar. */
+	let openingAt = $state<{ left: number } | null>(null);
+	$effect(() => {
+		if (!opening || !agentButton) return;
+		const place = () => {
+			const box = agentButton!.getBoundingClientRect();
+			const phone = window.matchMedia('(max-width: 640px)').matches;
+			// On a phone the Agent is a button at the far right, so the word stays on the screen's centre.
+			openingAt = phone ? null : { left: box.left + 10 };
+		};
+		place();
+		window.addEventListener('resize', place);
+		return () => window.removeEventListener('resize', place);
+	});
+	// On the Cut stage the Next line speaks of the version on screen.
+	const cutNextLine = $derived.by(() => {
+		if (!activeProject || currentStage !== 'cut') return null;
+		const step = stepOfTab(currentTab);
+		const open = openCutOf(cutsOf(activeProject.production), cutView.cutId);
+		return cutNext(open, open ? shownVersion(open, cutView.version, step) : null, step);
+	});
+	const next = $derived(cutNextLine ?? (doorShown ? 'Say the idea, or ask for a pitch' : nextLine(activeProject ? { production: activeProject.production, reviewed: !!(activeProject.series || activeProject.review_room), story: storyNextLine(activeProject) } : null)));
+	
 	const secondaryNav = [
 		{ label: 'Series', href: '/series', hint: 'Series from Notion: connect a show, check it, import episodes as projects' },
 		{ label: 'Watch', href: '/watch', hint: 'The public, read-only pages: what you have published' },
@@ -207,6 +284,12 @@
 		{ label: 'Runs', href: '/runs', hint: 'Agent and generation runs, with their cost and results' },
 		{ label: 'Settings', href: '/settings', hint: 'App settings: the Agent\'s model, video generation (Higgsfield), the sound-effects folder' }
 	];
+
+	// Drift 08: "remake" in the Agent's drift message opens Prep of the project it was found in, once.
+	$effect(() => {
+		const want = agentWork.openPrep;
+		if (want && activeProject?.project_id === want) { agentWork.openPrep = null; openWorkspace('prep'); }
+	});
 
 	function openWorkspace(tab: WorkspaceTab) {
 		canvasOpen = tab === 'canvas';
@@ -260,6 +343,7 @@
 				: cutView ? cutShots(project.production, activeGroup.slice(CUT_VIEW.length)) : project.production.cards.filter((card) => groupOf(card) === activeGroup)).map((card) => ({ id: card.card_id, card }))
 			: Array.from({ length: 6 }, (_, order) => ({ id: `story-placeholder-${order}`, card: null }));
 		const chain = spineOf(project.production).chain.map((card) => card.card_id);
+		const lined = linedShots(project);
 		const storyNodes: Node[] = cardRecords.map(({ id, card }, index) => {
 			const savedNode = asm ? asmPlace(id) : cutView ? undefined : saved?.nodes.find((n) => n.node_id === id);
 			const takes = card ? takesFor(project.production, card.card_id, true) : [];
@@ -268,10 +352,11 @@
 			return {
 				id,
 				type: 'story_card',
-				position: { x: savedNode?.x ?? 760 + (index % 5) * 260, y: savedNode?.y ?? Math.floor(index / 5) * 300 },
+				position: lined.includes(id) ? linedPlace(lined.indexOf(id)) : { x: savedNode?.x ?? 760 + (index % 5) * 260, y: savedNode?.y ?? Math.floor(index / 5) * 300 },
 				data: {
 					card, order: index, spineIndex: spineIndex < 0 ? null : spineIndex, takes, pickId: pick?.asset_id ?? null,
-					code: card ? shortShotCode(project.review_room?.shots?.[card.card_id]?.code) : null,
+					flip: lined.includes(id) && Math.floor(lined.indexOf(id) / LINED_COLUMNS) % 2 === 1,
+					code: card ? shotCodeOf(project, card) : null,
 					slate: card && isMissingShot(project.production, card) ? { src: slateUrl(project.project_id, card.card_id), assetId: slateAssetId(card.card_id) } : null,
 					onPick: (takeId: string) => card && pickTake(card.card_id, takeId),
 					onReject: (takeId: string) => sendBoardCommand({ command: 'reject_take', take_id: takeId }),
@@ -287,9 +372,7 @@
 					onAnimate: () => card && (animateCardId = card.card_id),
 					onSplit: (takeId: string) => card && void splitTake(takeId),
 					splitting: splittingTake,
-					animating: card ? pendingGenerations(project.production).some((generation) => generation.card_id === card.card_id && !generation.finalizes) : false,
-					onFinalize: (takeId: string) => card && (finalizing = { takeIds: [takeId], title: card.title }),
-					finalizing: [...finalizingIds(project.production)]
+					animating: card ? pendingGenerations(project.production).some((generation) => generation.card_id === card.card_id) : false
 				},
 				ariaLabel: card
 					? `Story card ${spineIndex < 0 ? 'off the spine' : spineIndex + 1}, ${card.title}${card.benched ? ', benched' : ''}`
@@ -329,11 +412,11 @@
 				type: 'scene',
 				position: { x: place.x, y: place.y },
 				data: {
-					name: group.name, shots: shots.length, benched: shots.filter((card) => card.benched).length, seconds, glimpses,
+					name: sceneLabel(project, group), shots: shots.length, benched: shots.filter((card) => card.benched).length, seconds, glimpses,
 					onRemove: () => saveAssemblyScenes(assembly.scenes.filter((s) => s.group_id !== group.group_id)),
 					onOpen: () => { const from = activeGroup; showGroup(group.group_id); cameFrom = from; }
 				},
-				ariaLabel: `Scene ${group.name}`
+				ariaLabel: `Scene ${sceneLabel(project, group)}`
 			} satisfies Node];
 		});
 	}
@@ -405,6 +488,25 @@
 	let renamingAssembly = $state<{ id: string; name: string } | null>(null);
 	/** The "+ Add to assembly" menu on the selection bar. */
 	let addMenuOpen = $state(false);
+	let moveMenuOpen = $state(false);
+	let addMenuButton = $state<HTMLButtonElement>();
+	let moveMenuButton = $state<HTMLButtonElement>();
+	/** The shots of the group on show, in story order: the spine's order first, shots off the spine after. */
+	function linedShots(project: Project): string[] {
+		if (isBoardView(activeGroup) || project.production.cards.length === 0) return [];
+		const inGroup = new Set(project.production.cards.filter((card) => groupOf(card) === activeGroup).map((card) => card.card_id));
+		const { chain, offSpine } = spineOf(project.production);
+		return [...chain, ...offSpine].map((card) => card.card_id).filter((id) => inGroup.has(id));
+	}
+	/** A group's shots are laid out in story order, four to a row, and linked one to the next (Look fix 6, operator
+	 *  2026-11-28: "already lined up and then connected from the one to the next"). The rows snake: every other row runs
+	 *  right to left, so the link at a row's end drops straight down instead of crossing the board. */
+	const LINED_COLUMNS = 4;
+	const linedPlace = (index: number) => {
+		const row = Math.floor(index / LINED_COLUMNS);
+		const col = row % 2 ? LINED_COLUMNS - 1 - (index % LINED_COLUMNS) : index % LINED_COLUMNS;
+		return { x: 760 + col * 320, y: row * 290 };
+	};
 	function renameAssembly() {
 		const editing = renamingAssembly;
 		renamingAssembly = null;
@@ -431,6 +533,14 @@
 				return { id: `${source}->${id}`, source, target: id, animated: true, deletable: false };
 			})];
 		}
+		// A group's board: one link from each shot to the next in story order, between the shots on the spine (a shot taken
+		// out of the order sits unlinked at the end). Unhook, Delete and dragging an end edit the order (takeOut, putAfter).
+		if (linedShots(project).length) {
+			const ordered = deriveSpine(project.production.cards, orderLinks(project.production));
+			const onSpine = new Set(ordered.ok ? ordered.chain.map((card) => card.card_id) : []);
+			const linked = linedShots(project).filter((id) => onSpine.has(id));
+			return [...voiceEdges.map((edge) => ({ ...edge, deletable: false })), ...linked.slice(1).map((to, i) => ({ id: `${linked[i]}->${to}`, type: 'spine', source: linked[i], target: to, reconnectable: true, data: { spine: true, lined: true } }))];
+		}
 		// Spine links are the editable connectors: drag an end to rehook, drop it on empty canvas or press Delete to unhook.
 		const storyEdges = linksOf(project.production).map(({ from, to }) => {
 			const source = from === SEED ? project.seed.seed_id : from;
@@ -447,9 +557,12 @@
 		sendBoardCommand({ command: 'rewire_spine', links });
 	}
 
+	/** On a lined-up group board a link says "this shot comes next": hooking one puts the shot there (putAfter). */
+	const linedBoard = () => !!activeProject && linedShots(activeProject).length > 0;
+
 	function wouldConnect(from: string, to: string): SpineLink[] | null {
 		if (!activeProject || !isBeat(to) || (from !== SEED && !isBeat(from)) || from === to) return null;
-		const links = connect(linksOf(activeProject.production), from, to);
+		const links = linedBoard() ? putAfter(orderLinks(activeProject.production), from, to) : connect(linksOf(activeProject.production), from, to);
 		return deriveSpine(activeProject.production.cards, links).ok ? links : null;
 	}
 
@@ -465,6 +578,12 @@
 	function onSpineReconnect(oldEdge: Edge, connection: { source: string; target: string }) {
 		if (!activeProject) return;
 		const from = linkEnd(connection.source);
+		if (oldEdge.data?.lined) {
+			const moved = wouldConnect(from, connection.target);
+			if (moved) rewire(moved);
+			else adoptProject(activeProject);
+			return;
+		}
 		const links = connect(disconnect(linksOf(activeProject.production), linkEnd(oldEdge.source), oldEdge.target), from, connection.target);
 		if (deriveSpine(activeProject.production.cards, links).ok) rewire(links);
 		else adoptProject(activeProject);
@@ -473,6 +592,7 @@
 	function onSpineReconnectEnd(_event: MouseEvent | TouchEvent, edge: Edge, _handle: unknown, state: { isValid: boolean | null }) {
 		// Dropped on empty canvas: the connector comes off.
 		if (!activeProject || state.isValid || !edge.data?.spine) return;
+		if (edge.data?.lined) return rewire(takeOut(orderLinks(activeProject.production), edge.target));
 		rewire(disconnect(linksOf(activeProject.production), linkEnd(edge.source), edge.target));
 	}
 
@@ -480,7 +600,7 @@
 		// Only spine connectors can be deleted from the board; shots, seed and voices stay.
 		const spine = doomed.filter((edge) => edge.data?.spine);
 		if (spine.length === 0 || !activeProject) return false;
-		rewire(spine.reduce((links, edge) => disconnect(links, linkEnd(edge.source), edge.target), linksOf(activeProject.production)));
+		rewire(spine.reduce((links, edge) => (edge.data?.lined ? takeOut(links, edge.target) : disconnect(links, linkEnd(edge.source), edge.target)), linedBoard() ? orderLinks(activeProject.production) : linksOf(activeProject.production)));
 		return { nodes: [], edges: spine };
 	}
 
@@ -493,6 +613,8 @@
 		}
 		ui.activeProjectTitle = project.title;
 		ui.activeProject = project;
+		// A project renamed by its brief reads by its new name in the picker at once.
+		if (projects.some((entry) => entry.project_id === project.project_id && entry.title !== project.title)) projects = projects.map((entry) => (entry.project_id === project.project_id ? { ...entry, title: project.title } : entry));
 		layout = nextLayout;
 		// Keep what's selected on the board across project updates (polling, saves).
 		const keep = new Set(nodes.filter((node) => node.selected).map((node) => node.id));
@@ -532,6 +654,8 @@
 					if (fresh.project) result = (await (await send(fresh.project)).json()) as Answer;
 				}
 				if (!result.ok) throw new Error(result.error.message);
+				// A pick saved here that did not reach Review Room is kept and sent again with the next check.
+				roomState.keepPick(result);
 				adopted?.(result);
 				if (activeProject?.project_id === project.project_id) adoptProject(withPendingPicks(result.data));
 			} catch (e) {
@@ -567,6 +691,17 @@
 					roomState.mark(body.changed ?? []);
 				}
 				roomState.error = null;
+				// Once per opened project: make sure Review Room's locked folders link back here (a no-op when they do).
+				if (!linkedBack.has(project.project_id) && project.review_room) {
+					linkedBack.add(project.project_id);
+					void fetch(`/api/projects/${project.project_id}/review-room`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'link_back' }) })
+						.then((response) => response.json())
+						.then((answer: { ok?: boolean; data?: Project; pending?: string }) => {
+							if (answer.pending) linkedBack.delete(project.project_id);
+							if (answer.ok && answer.data && activeProject?.project_id === project.project_id && answer.data.version > activeProject.version) adoptProject(withPendingPicks(answer.data));
+						})
+						.catch(() => linkedBack.delete(project.project_id));
+				}
 				// Reviews that could not be sent earlier go out again, oldest first.
 				for (const entry of [...roomState.outbox]) {
 					const current = activeProject;
@@ -583,6 +718,8 @@
 			}
 		})();
 	}
+	/** Projects whose link back has been checked in this session. */
+	const linkedBack = new Set<string>();
 	/** Changes only when another project is opened, so the check below is not restarted by every update of this one. */
 	const roomProjectId = $derived(activeProject?.project_id ?? '');
 	$effect(() => {
@@ -614,6 +751,8 @@
 
 	// --- Board groups (V1S-131): which set of shots the board shows (remembered per project).
 	let activeGroup = $state<string>(MAIN_GROUP);
+	/** The rail's Review Room icon: the open scene's folder there, else the project's; none when it is not stored there. */
+	const roomHref = $derived(activeProject && !doorShown ? sceneRoomLink(page.data.reviewRoomUrl, activeProject, isBoardView(activeGroup) ? MAIN_GROUP : activeGroup) : null);
 	const activeAssembly = $derived(activeProject && isAssemblyView(activeGroup) ? (activeProject.production.assemblies ?? []).find((a) => `${ASSEMBLY_VIEW}${a.assembly_id}` === activeGroup) ?? null : null);
 	/** Selected scene nodes in reading order, and the shots they play (story order within, benched skipped). */
 	/** Selected assembly items (scenes and single shots) in reading order. */
@@ -653,6 +792,8 @@
 	const selectedBeats = $derived(readingOrder(nodes.filter((node) => node.selected && isBeat(node.id)).map((node) => ({ id: node.id, x: node.position.x, y: node.position.y }))).map((item) => item.id));
 	const beatTitle = (cardId: string) => activeProject?.production.cards.find((card) => card.card_id === cardId)?.title ?? 'the shot';
 	const groupName = (groupId: string) => (activeProject ? groupsOf(activeProject.production).find((g) => g.group_id === groupId)?.name : null) ?? 'that group';
+	/** What a group is called on screen (a plan scene by its code and title). */
+	const groupLabel = (groupId: string) => { const group = activeProject ? groupsOf(activeProject.production).find((g) => g.group_id === groupId) : null; return group && activeProject ? sceneLabel(activeProject, group) : 'that group'; };
 	const beatsLabel = (ids: string[]) => (ids.length === 1 ? beatTitle(ids[0]) : `${ids.length} beats`);
 
 	function clearSelection() {
@@ -707,7 +848,7 @@
 		const moving = ids.filter((id) => { const card = activeProject?.production.cards.find((c) => c.card_id === id); return card && groupOf(card) !== groupId; });
 		if (!moving.length) return;
 		sendBoardCommand({ command: 'move_beats', group_id: groupId, card_ids: moving });
-		notify(`Moved ${beatsLabel(moving)} to ${groupName(groupId)}.`);
+		notify(`Moved ${beatsLabel(moving)} to ${groupLabel(groupId)}.`);
 		clearSelection();
 	}
 
@@ -819,10 +960,6 @@
 			if (activeProject) adoptProject(activeProject);
 		}
 	}
-	// Finalize: the takes in the open priced confirm, and the board banner of drafts closing within three days.
-	let finalizing = $state<{ takeIds: string[]; title: string } | null>(null);
-	let closingDrafts = $derived(activeProject ? draftsClosingSoon(activeProject.production, clock.now) : []);
-	let bannerHiddenFor = $state<string | null>(null);
 	let animatePolling = false;
 
 	$effect(() => {
@@ -839,11 +976,6 @@
 					adoptProject(withPendingPicks(result.data));
 					for (const generation of landed) {
 						const title = result.data.production.cards.find((card) => card.card_id === generation.card_id)?.title ?? 'a shot';
-						if (generation.finalizes) {
-							const take = result.data.production.assets.find((asset) => asset.asset_id === generation.finalizes);
-							notify(generation.status === 'completed' ? `${title} is finalized: ${take?.name ?? 'the take'} is now 1080p.` : `Finalize on ${title} ended: ${generation.status}${generation.error ? ` (${generation.error})` : ''}. The 480p draft is unchanged.`);
-							continue;
-						}
 						notify(generation.status === 'completed' ? `Animate finished on ${title}: it's the new pick.` : `Animate on ${title} ended: ${generation.status}${generation.error ? ` (${generation.error})` : ''}. Nothing was charged for it.`);
 					}
 				}
@@ -1046,6 +1178,7 @@
 			if (!response.ok) throw new Error(`GET /api/projects/${projectId} failed: ${response.status}`);
 			const body = (await response.json()) as { project: Project; layout: CanvasLayout | null };
 			const switching = activeProject?.project_id !== projectId;
+			if (switching) ui.storyLevel = null;
 			adoptProject(body.project, body.layout);
 			viewport = body.layout?.viewport ?? { x: 0, y: 0, zoom: 1 };
 			// A project (or group, in showGroup) that just opened is centered on its shots; a reload keeps the view.
@@ -1072,11 +1205,10 @@
 		...(archivedCount ? [{ value: SHOW_ARCHIVED, label: showArchived ? 'Hide archived projects' : `Show archived projects (${archivedCount})`, hint: '' }] : []),
 		...(activeProject ? [{ value: ARCHIVE_OPEN, label: activeProject.archived_at ? `Unarchive “${activeProject.title}”` : `Archive “${activeProject.title}”…`, hint: activeProject.archived_at ? 'back to the list' : 'nothing is deleted' }] : [])
 	]);
-	/** Bumped after a menu action so the picker shows the open project again, not the action it ran. */
-	let pickKey = $state(0);
 	function pickProject(id: string) {
-		if (id === SHOW_ARCHIVED) { showArchived = !showArchived; pickKey += 1; return; }
-		if (id === ARCHIVE_OPEN) { pickKey += 1; if (!archiving) void setArchived(!activeProject?.archived_at); return; }
+		// Showing the archived projects keeps the menu open on the longer list.
+		if (id === SHOW_ARCHIVED) { showArchived = !showArchived; menuOpen = true; return; }
+		if (id === ARCHIVE_OPEN) { if (!archiving) void setArchived(!activeProject?.archived_at); return; }
 		void switchProject(id);
 	}
 	let archiving = $state(false);
@@ -1100,6 +1232,7 @@
 		await openProject(projectId);
 		const url = new URL(location.href);
 		url.searchParams.set('project', projectId);
+		url.searchParams.delete('new');
 		replaceState(url, page.state);
 		void loadProjects();
 	}
@@ -1123,10 +1256,39 @@
 		finally { publishing = false; }
 	}
 
-	async function createProject() {
-		newProjectOpen = true;
+	let doorError = $state<string | null>(null);
+	let doorSeries = $state<Array<{ series_id: string; title: string }>>([]);
+	function createProject() {
+		doorOpen = true; doorError = null;
+		void fetch('/api/series').then((response) => response.json()).then((body) => { doorSeries = body.data?.series ?? []; }).catch(() => { /* the door works without the list */ });
 	}
-	let newProjectOpen = $state(false);
+
+	/** Start a project from what the front door gathered, then let the Agent lead: its dock opens and it gets to work. */
+	async function startFromDoor(start: DoorStart, files: DoorFiles) {
+		if (creating) return;
+		creating = true; doorError = null;
+		try {
+			const response = await fetch('/api/projects/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: start.path, title: start.title, text: start.text, ...(start.series_id ? { series_id: start.series_id } : {}), ...(start.notion_root ? { notion_root: start.notion_root } : {}) }) });
+			const body = (await response.json()) as { ok: true; data: Project } | { ok: false; error?: { message?: string } };
+			if (!body.ok) throw new Error(body.error?.message ?? 'The project could not be started');
+			const id = body.data.project_id;
+			await loadProjects();
+			await switchProject(id);
+			doorOpen = false;
+			ui.storyLevel = 'brief';
+			openWorkspace('story');
+			ui.chatOpen = true;
+			ui.agentAsk = { projectId: id, action: start.then };
+			// What was dropped: the song becomes the score, pictures and clips become shots (unplaced until they are put in a scene).
+			if (files.song && activeProject?.project_id === id) {
+				const query = new URLSearchParams({ name: files.song.name, expected_version: String(activeProject.version) });
+				const scored = (await (await fetch(`/api/projects/${id}/cuts/music?${query}`, { method: 'POST', headers: { 'content-type': files.song.type || 'audio/*' }, body: files.song })).json()) as { ok: true; data: Project } | { ok: false; error: { message: string } };
+				if (scored.ok) adoptProject(scored.data, layout); else notify(`The song was not added: ${scored.error.message}`);
+			}
+			if (files.media.length) importFiles(files.media, { unbenched: true });
+		} catch (cause) { doorError = cause instanceof Error ? cause.message : 'The project could not be started'; }
+		finally { creating = false; }
+	}
 
 	async function saveSeed() {
 		if (!activeProject || !seedDirty || savingSeed) return;
@@ -1160,6 +1322,8 @@
 	async function persistLayout() {
 		// A cut view lays shots out in play order for the moment; their places in their own groups stay as saved.
 		if (!activeProject || isBoardView(activeGroup)) return;
+		// Shots laid out in story order keep the places saved for them; only places of their own are written.
+		const lined = new Set(linedShots(activeProject));
 		savingLayout = true;
 		try {
 			const next: CanvasLayout = {
@@ -1173,8 +1337,8 @@
 						node_id: n.id,
 						type,
 						lane: previous?.lane ?? (type === 'voice' ? 'voices' : type === 'story_card' ? 'storyboard' : 'seeds'),
-						x: n.position.x,
-						y: n.position.y,
+						x: lined.has(n.id) && previous ? previous.x : n.position.x,
+						y: lined.has(n.id) && previous ? previous.y : n.position.y,
 						width: previous?.width ?? 320,
 						height: previous?.height ?? (type === 'voice' ? 280 : 400)
 					};
@@ -1319,18 +1483,18 @@
 	onMount(() => {
 		const savedWorkspace = localStorage.getItem('csp.workspace-tab');
 		const restored = restoreTab(savedWorkspace);
-		if (restored) {
-			openWorkspace(restored);
-		}
-		// The Agent sits in the dock; on a narrow screen it starts closed so it does not cover the work.
-		ui.chatMode = 'dock';
-		ui.chatOpen = localStorage.getItem('csp.agent-open') !== '0' && window.innerWidth >= 1024;
-		agentRestored = true;
+		// With no saved view the canvas is still the first one, as before.
+		if (restored) openWorkspace(restored);
+		else canvasOpen = true;
+		// The Agent drops out of the top bar when asked; it starts closed so it never covers the work.
+		ui.chatOpen = false;
 		ui.activeProjectUpdater = (project) => adoptProject(project, layout);
 		ui.pageActions = [
 			{ id: 'new-project', label: 'new project', hint: 'seed · s0', run: () => void createProject() },
-			{ id: 'toggle-inspector', label: 'toggle inspector', hint: 'panel', run: () => (inspectorOpen = !inspectorOpen) }
+			{ id: 'toggle-inspector', label: 'toggle inspector', hint: 'panel', run: () => (inspectorOpen = !inspectorOpen) },
+			{ id: 'toggle-details', label: 'toggle details', hint: 'shot', run: () => (detailsOpen = !detailsOpen) }
 		];
+		void fetch('/api/series').then((response) => response.json()).then((body) => { seriesNames = body?.data?.series ?? []; }).catch(() => {});
 		void loadProjects().then(() => {
 			// ?project=<id> opens that project (the Series page links imported episodes this way); else the newest.
 			const params = new URLSearchParams(location.search);
@@ -1341,6 +1505,9 @@
 			// A link may open an archived project; the default is the newest one that isn't archived.
 			const newest = projects.find((p) => !p.archived_at) ?? projects[0];
 			if (projects.length > 0) void openProject(wanted && projects.some((p) => p.project_id === wanted) ? wanted : newest.project_id);
+			// With no project at all, the front door is the app. A link can also ask for it (?new).
+			else noProjects = true;
+			if (params.has('new')) createProject();
 		});
 		return () => {
 			if (layoutSaveTimer) clearTimeout(layoutSaveTimer);
@@ -1352,54 +1519,23 @@
 	});
 </script>
 
-{#if newProjectOpen}<NewProjectFlow onClose={() => newProjectOpen = false} onCreated={async (id) => { await loadProjects(); await switchProject(id); openWorkspace('story'); newProjectOpen = false; }} />{/if}
 
 <svelte:head><title>{activeProject ? `${activeProject.title} — Creative Studio Pro` : 'Creative Studio Pro'}</title></svelte:head>
-<svelte:window onkeydown={canvasKey} />
+<svelte:window onkeydown={(event) => { canvasKey(event); onAgentKeydown(event); onRailKeydown(event); }} onkeyup={onAgentKeyup} onblur={() => (agentTalk = false)} />
 
-<div class="grid h-full min-w-0 overflow-x-hidden bg-ground" style="grid-template-rows: auto minmax(0,1fr) 24px">
-	<!-- The top bar (34px, wrapping on a narrow screen): the project, the four stages, the views of the open stage, then the Agent and the menu. It never clips, so its menus can hang below it. -->
-	<div class="topbar relative z-40 flex min-h-[34px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-0.5 px-3">
-		<span class="wordmark cp shrink-0" aria-label="Creative Studio Pro">Studio</span>
-		{#if projects.length}
-			<!-- Every project, newest first: the way back to any of them (the trailer, an imported episode…). -->
-			<span class="project-pick w-[170px] shrink-0 max-w-[300px] sm:w-auto sm:min-w-0 sm:shrink" title={activeProject?.title}>
-				{#key pickKey}<Pick label="Open a project" value={activeProject?.project_id} options={projectOptions} wide onchange={pickProject} />{/key}
-			</span>
-		{:else}
-			<b class="project-name min-w-0 max-w-[260px] truncate">No project open</b>
-		{/if}
-		{#if activeProject?.archived_at}
-			<span class="cp shrink-0 text-amber" title="Archived {new Date(activeProject.archived_at).toLocaleDateString()}. Unarchive it from the project menu.">archived</span>
-		{/if}
-		<nav class="mx-auto flex shrink-0 items-center gap-px" aria-label="Stages">
-			{#each STAGES as stage (stage.id)}
-				<button type="button" class="stage" aria-current={currentStage === stage.id ? 'page' : undefined} onclick={() => openStage(stage.id)}>{stage.label}</button>
-			{/each}
-		</nav>
-		{#if stageViews.length > 1}
-			<span class="flex shrink-0 items-center gap-px" role="group" aria-label="View">
-				{#each stageViews as view (view.tab)}
-					<button type="button" class="tg" aria-pressed={currentTab === view.tab} onclick={() => openWorkspace(view.tab)}>{view.label}</button>
-				{/each}
-			</span>
-		{/if}
-		<span class="cp hidden shrink-0 text-ink-3 lg:inline" title={roomState.error ?? (roomState.outbox[0]?.error ? `Not sent: ${roomState.outbox[0].error}` : "Every take's media is stored in Review Room. Its changes are read every ten seconds; yours are sent at once.")} aria-live="polite">Review Room <b class={['font-normal', roomStatus.tone === 'ok' ? 'text-teal' : roomStatus.tone === 'bad' ? 'text-[#ff7a6b]' : 'text-ink-3']} style="display: inline-block; min-width: 9ch;">{roomStatus.text}</b></span>
-		<button type="button" class="shell-tab agent" disabled={!activeProject} aria-pressed={dockOpen} title="The Agent: your assistant for this project. It drafts the brief, shots and prompts, suggests effects, and makes judgment calls inside your rules." onclick={() => { ui.chatMode = 'dock'; ui.chatOpen = !ui.chatOpen; }}>Agent</button>
-		<span class="relative shrink-0">
-			<button type="button" class="tg" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => { menuOpen = !menuOpen; publishOpen = false; }}>Menu</button>
-			<ProjectMenu
-				bind:open={menuOpen}
-				links={secondaryNav}
-				version={activeProject?.version ?? null}
-				hasProject={!!activeProject}
-				{creating}
-				refsOpen={inspectorOpen}
-				onNew={() => void createProject()}
-				onPublish={() => { publishOpen = true; publishResult = null; publishError = null; }}
-				onRefs={() => (inspectorOpen = !inspectorOpen)}
-				onStatus={() => (ui.capabilitiesOpen = true)}
-			/>
+<div class="grid h-full min-w-0 overflow-x-hidden" style="grid-template-rows: auto minmax(0,1fr) 24px">
+	<!-- The top bar (Shots look 2): the crumb (series / project, its menu), the four stages (one with views opens them
+	     in a menu joined to the bar) and Review Room's state. It never clips, so its menus can hang below it. -->
+	<div class="topbar relative z-40 flex h-[40px] min-w-0 flex-nowrap items-center gap-x-3 pr-3 pl-3.5 max-sm:gap-x-1.5 max-sm:px-1.5">
+		<span class="wordmark cp shrink-0 max-sm:hidden" aria-label="Creative Studio Pro">Studio</span>
+		<span class="relative min-w-0 shrink">
+			<button type="button" class="crumb" bind:this={crumbButton} aria-haspopup="menu" aria-expanded={menuOpen} title={activeProject ? `${activeProject.title}: switch project, new, publish, the app's pages` : 'Open a project'} onclick={() => { menuOpen = !menuOpen; publishOpen = false; }}>
+				{#if crumb}
+					{#if crumb.series}<span class="series">{crumb.series} /</span>{/if}<b>{crumb.name}</b>
+				{:else}
+					<b>{projects.length ? 'Open a project' : 'No project open'}</b>
+				{/if}
+			</button>
 			{#if publishOpen && activeProject}
 				<div class="publish-pop" role="dialog" aria-label="Publish">
 					<p class="publish-cap">Publish to Watch</p>
@@ -1416,26 +1552,76 @@
 				</div>
 			{/if}
 		</span>
-		<button type="button" class="tg hidden shrink-0 sm:inline-flex" onclick={() => (ui.paletteOpen = true)} title="Command palette: jump to any action by typing">⌘K</button>
+		{#if activeProject?.archived_at}
+			<span class="cp shrink-0 text-amber" title="Archived {new Date(activeProject.archived_at).toLocaleDateString()}. Unarchive it from the project menu.">archived</span>
+		{/if}
+		<nav class="stages flex shrink-0 items-center gap-0.5" aria-label="Stages">
+			{#each STAGES as stage (stage.id)}
+				{@const many = stage.views.length > 1}
+				<button type="button" class="stage" bind:this={stageButtons[stage.id]} aria-current={currentStage === stage.id ? 'page' : undefined} aria-haspopup={many && currentStage === stage.id ? 'menu' : undefined} aria-expanded={many && currentStage === stage.id ? viewsOpen : undefined} title={many && currentStage === stage.id ? `${stage.label}: ${stage.views.map((view) => view.label).join(', ')}` : undefined} onclick={() => pressStage(stage.id)}>{stage.label}{#if many && currentStage === stage.id}<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg>{/if}</button>
+			{/each}
+		</nav>
+		<span class="flex-1"></span>
+		<!-- The Agent (Shots look 3): a glass bar; the chat drops out of it, joined to the bar. -->
+		<button type="button" class={['agentbar', ui.chatOpen && 'open']} bind:this={agentButton} aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label="Agent" title="The Agent: ask, or hold V to talk" onclick={() => (ui.chatOpen = !ui.chatOpen)}>
+			<span class={['agent-mark', agentNews && 'news']} aria-hidden="true"></span><span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>
+		</button>
+		<span class="flex-1 max-sm:hidden"></span>
+		<span class="cp hidden shrink-0 text-ink-3 sm:inline" title={roomState.error ?? (roomState.outbox[0]?.error ? `Not sent: ${roomState.outbox[0].error}` : "Every take's media is stored in Review Room. Its changes are read every ten seconds; yours are sent at once.")} aria-live="polite">Review Room <b class={['font-normal', roomStatus.tone === 'ok' ? 'text-teal' : roomStatus.tone === 'bad' ? 'text-[#ff7a6b]' : 'text-ink-3']} style="display: inline-block; min-width: 9ch;">{roomStatus.text}</b></span>
+		<!-- The two menus joined to the bar; direct children of it, so they can draw across it. -->
+		<JoinedDropdown bind:open={viewsOpen} trigger={stageButtons[currentStage]} width={180} label="{STAGES.find((stage) => stage.id === currentStage)?.label} views" baseline>
+			<div class="jm">
+				{#each stageViews as view (view.tab)}
+					<button type="button" class="jm-item" role="menuitemradio" aria-checked={currentTab === view.tab} onclick={() => { viewsOpen = false; openWorkspace(view.tab); }}><span>{view.label}</span></button>
+				{/each}
+			</div>
+		</JoinedDropdown>
+		<JoinedDropdown bind:open={ui.chatOpen} trigger={agentButton} width={460} align="center" label="Agent" role="dialog">
+			<AgentChat bind:open={ui.chatOpen} place="drop" talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} />
+		</JoinedDropdown>
+		<JoinedDropdown bind:open={menuOpen} trigger={crumbButton} width={260} label="Project menu">
+			<ProjectMenu
+				bind:open={menuOpen}
+				projects={projectOptions}
+				current={activeProject?.project_id ?? null}
+				links={secondaryNav}
+				version={activeProject?.version ?? null}
+				hasProject={!!activeProject}
+				{creating}
+				refsOpen={inspectorOpen}
+				onPick={pickProject}
+				onNew={() => void createProject()}
+				onPublish={() => { publishOpen = true; publishResult = null; publishError = null; }}
+				onRefs={() => (inspectorOpen = !inspectorOpen)}
+				onStatus={() => (ui.capabilitiesOpen = true)}
+			/>
+		</JoinedDropdown>
 	</div>
 
 	<!-- Work area: lane rail + canvas + inspector -->
 	<div
 		class={['work-area relative grid min-h-0 min-w-0 px-1', !railResizing && 'transition-[grid-template-columns] duration-300 ease-out']}
-		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen ? '0px' : '223px'}; --dock-width: ${dockOpen ? '363px' : '0px'}`}
+		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed && !opening ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen || opening ? '0px' : '223px'}; --dock-width: ${detailsOpen ? '363px' : '0px'}`}
 	>
-		{#if !canvasOpen}
+		{#if !canvasOpen && !opening}
 			<!-- The outline: the project's groups and shots. On the canvas the layers panel takes its place. -->
-			<aside class="wa-outline hidden min-h-0 overflow-hidden rounded-[10px] bg-panel md:mr-[3px] md:block">
-				<Outline project={activeProject} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onOpenGroup={(groupId) => showGroup(groupId)} onMoveShots={(groupId, cardIds) => moveSelectedTo(groupId, cardIds)} onAddFiles={(groupId, files) => importFiles(files, { groupId, unbenched: true })} />
+			<aside class="wa-outline hidden min-h-0 overflow-hidden rounded-[10px] bg-side md:mr-[3px] md:block">
+				{#if currentStage === 'cut' && !doorShown}
+					<CutOutline project={activeProject} tab={currentTab} onOpenAssembly={(viewId) => { showGroup(viewId); openWorkspace('canvas'); }} />
+				{:else if currentStage === 'prep' && !doorShown && activeProject && prepList.projectId === activeProject.project_id}
+					<!-- Prep look 3: the same list, holding the references the Prep grid shows. -->
+					<Outline project={activeProject} openGroupId="" onOpenGroup={() => {}} references={prepList} />
+				{:else}
+				<Outline project={doorShown ? null : activeProject} fresh={doorShown} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onOpenGroup={(groupId) => showGroup(groupId)} onMoveShots={(groupId, cardIds) => moveSelectedTo(groupId, cardIds)} onAddFiles={(groupId, files) => importFiles(files, { groupId, unbenched: true })} level={currentTab === 'story' ? ui.storyLevel : null} onOpenLevel={(level) => { ui.storyLevel = level; openWorkspace('story'); }} bind:folded={outlineFolded} />
+				{/if}
 			</aside>
 		{/if}
-		<aside class={['rail wa-rail relative hidden bg-panel md:flex md:flex-col', canvasOpen && !railCollapsed ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed}>
-			{#if canvasOpen && !railCollapsed}
+		<aside class={['rail wa-rail relative hidden bg-side md:flex md:flex-col', canvasOpen && !railCollapsed && !opening ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed || opening}>
+			{#if canvasOpen && !railCollapsed && !opening}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div class={['rail-resize', railResizing && 'active']} role="separator" aria-orientation="vertical" aria-label="Resize the layers panel" aria-valuemin={RAIL_MIN} aria-valuemax={RAIL_MAX} aria-valuenow={railWidth} tabindex="0" title="Drag to resize" onpointerdown={startRailResize} onkeydown={nudgeRail} ondblclick={() => { railWidth = 260; try { localStorage.setItem('csp.rail-width', '260'); } catch { /* private mode */ } }}></div>
 			{/if}
-			{#if canvasOpen && !railCollapsed}
+			{#if canvasOpen && !railCollapsed && !opening}
 			<div class="min-h-0 grow overflow-y-auto overflow-x-hidden p-3">
 				<div class="meta-label">Canvas layers</div>
 				<div class="mt-3 grid gap-1.5">
@@ -1456,7 +1642,7 @@
 									<input class="group-name m-0" bind:value={renaming.name} aria-label={`Rename ${group.name}`} autofocus onkeydown={(event) => { if (event.key === 'Enter') renameGroup(); else if (event.key === 'Escape') renaming = null; }} onblur={renameGroup} />
 								{:else}
 									<button type="button" class="group-pick" draggable={group.group_id !== MAIN_GROUP && Boolean(activeAssembly)} ondragstart={(event) => { event.dataTransfer?.setData(SCENE_DRAG, group.group_id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'; }} onclick={() => showGroup(group.group_id)} ondblclick={() => { if (group.group_id !== MAIN_GROUP) renaming = { group_id: group.group_id, name: group.name }; }} aria-pressed={group.group_id === activeGroup} title={group.group_id === MAIN_GROUP ? 'Main: every shot not in a group' : 'Show this group · double-click to rename'}>
-										<b class="min-w-0 grow truncate" title={group.name}>{group.name}</b>
+										<b class="min-w-0 grow truncate" title={activeProject ? sceneLabel(activeProject, group) : group.name}>{activeProject ? sceneLabel(activeProject, group) : group.name}</b>
 										<small>{group.count}</small>
 									</button>
 								{/if}
@@ -1547,7 +1733,7 @@
 			</button>
 		{/if}
 
-		<main class="wa-main relative min-w-0 overflow-hidden rounded-[10px] bg-panel">
+		<main class="wa-main relative min-w-0 overflow-hidden rounded-[10px]">
 			{#if loadError}
 				<div
 					class="absolute inset-x-0 top-0 z-10 border-b border-[color-mix(in_srgb,var(--color-gate-failed)_55%,var(--color-border-default))] bg-surface-raised-2 px-3 py-2 text-gate-failed"
@@ -1563,9 +1749,13 @@
 				</div>
 			{/if}
 
-			{#if activeProject && canvasOpen}
+			{#if doorShown}
+				<div class="h-full overflow-y-auto">
+					<FrontDoor series={doorSeries} notionReady={!!page.data.notionReady} templateUrl={page.data.notionTemplateUrl ?? null} busy={creating} error={doorError} canClose={!!activeProject} onStart={(start, files) => void startFromDoor(start, files)} onClose={() => (doorOpen = false)} />
+				</div>
+			{:else if activeProject && canvasOpen}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="relative h-full" ondragover={boardDragOver} ondrop={boardDrop}>
+				<div class="board relative h-full" ondragover={boardDragOver} ondrop={boardDrop}>
 					<SvelteFlow
 						bind:nodes
 						bind:edges
@@ -1594,11 +1784,13 @@
 						onnodedragstop={onNodeDragStop}
 						onmoveend={scheduleLayoutSave}
 					>
+						<!-- The board sits on the page's glow (no ground of its own); the dots are a faint tone. -->
 						<Background
 							variant={BackgroundVariant.Dots}
 							gap={22}
-							size={1.4}
-							patternColor="#3a3a40"
+							size={1.2}
+							bgColor="transparent"
+							patternColor="oklch(.27 .004 70)"
 						/>
 						<Controls showLock={false} position="bottom-left" />
 						<FitOnOpen request={fitRequest} focus={focusRequest} done={() => { fitRequest = null; focusRequest = null; }} />
@@ -1606,15 +1798,15 @@
 					</SvelteFlow>
 					{#if cameFrom && activeProject}
 						{@const backTo = assemblyViews(activeProject.production).find((a) => a.group_id === cameFrom)}
-						{#if backTo}<button type="button" class="bar-key absolute left-3 top-3 z-[6]" onclick={() => showGroup(backTo.group_id)} title="Back to the assembly">← back to {backTo.name}</button>{/if}
+						{#if backTo}<button type="button" class="tg back-key absolute left-3 top-3 z-[6]" onclick={() => showGroup(backTo.group_id)} title="Back to the assembly">← back to {backTo.name}</button>{/if}
 					{/if}
 					{#if activeAssembly && selectedItems.length && activeProject}
 						{@const sceneCount = selectedItems.filter((i) => i.kind === 'scene').length}
 						<div class="sel-bar" role="group" aria-label="Selected in the assembly">
 							<span class="seq-cap">{sceneCount ? `${sceneCount} ${sceneCount === 1 ? 'scene' : 'scenes'} · ` : ''}{selectedSceneShots.length} shots</span>
-							<button type="button" class="bar-key agent" onclick={() => playSelection(selectedSceneShots)} title="Play in reading order: a scene plays its shots in story order (benched skipped), a single shot plays itself">▶ Play in order</button>
-							<button type="button" class="bar-key" onclick={removeSelectedFromAssembly} title="Take them out of this assembly (they stay in their scenes)">Remove from assembly</button>
-							<button type="button" class="bar-key" onclick={clearSelection}>Clear</button>
+							<button type="button" class="key" onclick={() => playSelection(selectedSceneShots)} title="Play in reading order: a scene plays its shots in story order (benched skipped), a single shot plays itself">▶ Play in order</button>
+							<button type="button" class="tg" onclick={removeSelectedFromAssembly} title="Take them out of this assembly (they stay in their scenes)">Remove from assembly</button>
+							<button type="button" class="tg" onclick={clearSelection}>Clear</button>
 						</div>
 					{/if}
 					{#if selectedBeats.length >= 1 && activeProject && !activeAssembly}
@@ -1622,72 +1814,60 @@
 						{@const assemblyTargets = (activeProject.production.assemblies ?? []).map((a) => ({ value: a.assembly_id, label: a.name, hint: String((a.shots ?? []).length + a.scenes.length) }))}
 						<div class="sel-bar" role="group" aria-label="Selected beats">
 							<span class="seq-cap">{selectedBeats.length} {selectedBeats.length === 1 ? 'shot' : 'shots'}</span>
-							{#if selectedBeats.length > 1}<button type="button" class="bar-key agent" onclick={() => playSelection()} title="Play their picks in reading order: row by row, left to right">▶ Play in order</button>{/if}
-							<!-- A menu anchored under its button (the bar is centred with a transform, which threw the shared picker off-screen). -->
-							<div class="asm-add" onfocusout={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as globalThis.Node | null)) addMenuOpen = false; }}>
-								<button type="button" class="bar-key" aria-haspopup="menu" aria-expanded={addMenuOpen} onclick={() => (addMenuOpen = !addMenuOpen)} onkeydown={(event) => { if (event.key === 'Escape') addMenuOpen = false; }} title="Add the selected shots to an assembly (they stay in their scenes)">+ Add to assembly ▾</button>
-								{#if addMenuOpen}
-									<ul class="asm-menu" role="menu" aria-label="Add to which assembly">
-										{#each assemblyTargets as target (target.value)}
-											<li role="none"><button type="button" role="menuitem" onclick={() => { addMenuOpen = false; addShotsToAssembly(target.value, [...selectedBeats]); }}><span>▦ {target.label}</span><small>{target.hint}</small></button></li>
+							{#if selectedBeats.length > 1}<button type="button" class="key" onclick={() => playSelection()} title="Play their picks in reading order: row by row, left to right">▶ Play in order</button>{/if}
+							<!-- Both menus drop out of the selection bar as the Agent's drop does (Look fix 6), not as boxes under a button. -->
+							<button type="button" class="tg" bind:this={addMenuButton} aria-haspopup="menu" aria-expanded={addMenuOpen} onclick={() => { moveMenuOpen = false; addMenuOpen = !addMenuOpen; }} title="Add the selected shots to an assembly (they stay in their scenes)">+ Add to assembly<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg></button>
+							<button type="button" class="tg new-group" onclick={groupSelection} title="Name a new group and MOVE these shots into it (they leave their current scene)">Move to new group…</button>
+							{#if moveTargets.length}<button type="button" class="tg" bind:this={moveMenuButton} aria-haspopup="menu" aria-expanded={moveMenuOpen} onclick={() => { addMenuOpen = false; moveMenuOpen = !moveMenuOpen; }} title="Move the selected shots to another group">Move to<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg></button>{/if}
+							<button type="button" class="tg" onclick={clearSelection}>Clear</button>
+							<JoinedDropdown bind:open={addMenuOpen} trigger={addMenuButton} width={240} label="Add to which assembly">
+								<div class="jm">
+									{#each assemblyTargets as target (target.value)}
+										<button type="button" class="jm-item" role="menuitem" onclick={() => { addMenuOpen = false; addShotsToAssembly(target.value, [...selectedBeats]); }}><span>{target.label}</span><small>{target.hint}</small></button>
+									{/each}
+									<button type="button" class="jm-item" role="menuitem" onclick={() => { addMenuOpen = false; createAssemblyWith([...selectedBeats]); }}><span>+ New assembly</span></button>
+								</div>
+							</JoinedDropdown>
+							{#if moveTargets.length}
+								<JoinedDropdown bind:open={moveMenuOpen} trigger={moveMenuButton} width={240} label="Move to which group">
+									<div class="jm">
+										{#each moveTargets as group (group.group_id)}
+											<button type="button" class="jm-item" role="menuitem" onclick={() => { moveMenuOpen = false; moveSelectedTo(group.group_id); }}><span>{group.name}</span><small>{group.count}</small></button>
 										{/each}
-										<li role="none"><button type="button" role="menuitem" class="new" onclick={() => { addMenuOpen = false; createAssemblyWith([...selectedBeats]); }}>+ New assembly</button></li>
-									</ul>
-								{/if}
-							</div>
-							<button type="button" class="bar-key" onclick={groupSelection} title="Name a new group and MOVE these shots into it (they leave their current scene)">Move to new group…</button>
-							{#if moveTargets.length}<Pick label="Move the selected shots to a group" placeholder="Move to…" options={moveTargets.map((g) => ({ value: g.group_id, label: g.name, hint: String(g.count) }))} onchange={(groupId) => moveSelectedTo(groupId)} />{/if}
-							<button type="button" class="bar-key" onclick={clearSelection}>Clear</button>
+									</div>
+								</JoinedDropdown>
+							{/if}
 						</div>
 					{/if}
 					{#if reviewSequence.items.length}
 						<div class="seq-bar" role="group" aria-label="Selected sequence">
 							<span class="seq-cap">Sequence</span>
 							{#each reviewSequence.items as item, i (item.id)}<span class="seq-item"><b>{i + 1}</b>{item.title.split(' — ')[0]}</span>{/each}
-							<button type="button" class="bar-key agent" onclick={() => (reviewSequence.playing = true)} title="Play the selected shots in order">▶ Play</button>
-							<button type="button" class="bar-key" onclick={() => reviewSequence.clear()}>Clear</button>
+							<button type="button" class="key" onclick={() => (reviewSequence.playing = true)} title="Play the selected shots in order">▶ Play</button>
+							<button type="button" class="tg" onclick={() => reviewSequence.clear()}>Clear</button>
 						</div>
 					{/if}
 					{#if reviewSequence.playing && activeProject}<SequencePlayer project={activeProject} onUpdated={(project) => adoptProject(project, layout)} />{/if}
-					{#if closingDrafts.length && bannerHiddenFor !== activeProject.project_id}
-						<div class="absolute inset-x-0 top-0 z-[5] flex flex-wrap items-center gap-2 border-b border-[#6a5a26] bg-[#17140a]/95 px-3 py-1.5 font-mono text-[10px] text-[#f2c14e]" role="status" aria-label="Drafts closing soon">
-							<span class="font-bold uppercase">{closingDrafts.length} {closingDrafts.length === 1 ? 'draft closes' : 'drafts close'} within 3 days</span>
-							{#each closingDrafts.slice(0, 6) as entry (entry.take.asset_id)}
-								{@const beatTitle = activeProject.production.cards.find((card) => card.card_id === entry.take.card_id)?.title ?? entry.take.name}
-								<button type="button" class={['border px-1.5 py-0.5', entry.ms_left <= CLOSING_MS ? 'border-[#6b3a3a] text-[#ff7b7b]' : 'border-[#6a5a26]']} onclick={() => (finalizing = { takeIds: [entry.take.asset_id], title: beatTitle })} title={`Finalize ${entry.take.name} to 1080p`}>{beatTitle.split(' — ')[0]} · {timeLeft(entry.ms_left)}</button>
-							{/each}
-							{#if closingDrafts.length > 6}<span>+{closingDrafts.length - 6} more</span>{/if}
-							<span class="grow"></span>
-							<button type="button" class="bg-[#f2c14e] px-2 py-0.5 font-bold text-black" onclick={() => (finalizing = { takeIds: closingDrafts.map((entry) => entry.take.asset_id), title: `${closingDrafts.length} drafts closing soon` })}>Finalize all…</button>
-							<button type="button" class="px-1 text-[#8a7a46] hover:text-[#f2c14e]" onclick={() => (bannerHiddenFor = activeProject?.project_id ?? null)}>hide</button>
-						</div>
-					{/if}
-					{#if finalizing && activeProject}<FinalizePanel project={activeProject} takeIds={finalizing.takeIds} title={finalizing.title} onUpdated={(project) => adoptProject(project, layout)} onclose={() => (finalizing = null)} onsent={notify} />{/if}
 					{#if animateCardId && activeProject}<AnimatePanel project={activeProject} cardId={animateCardId} onUpdated={(project) => adoptProject(withPendingPicks(project), layout)} onclose={() => (animateCardId = null)} onsent={notify} />{/if}
 				</div>
 			{:else if activeProject}
-				<ProductionWorkspace project={activeProject} onUpdated={(project) => adoptProject(project, layout)} onAddFiles={(files, place) => importFiles(files, place?.cardId ? { cardId: place.cardId } : { unbenched: true })} onImportRenders={(jobIds) => importRenders(jobIds, undefined, true)} onOpenBoard={(groupId) => { if (groupId) showGroup(groupId); openWorkspace('canvas'); }} bind:tab={productionTab} {detailsHost} onOpenDetails={() => { dockTab = 'details'; /* Below 1024px the dock lies over the work, so it is not opened for the viewer. */ if (window.matchMedia('(min-width: 1024px)').matches) { ui.chatMode = 'dock'; ui.chatOpen = true; } }} />
+				<ProductionWorkspace project={activeProject} openGroupId={isBoardView(activeGroup) ? MAIN_GROUP : activeGroup} onUpdated={(project) => adoptProject(project, layout)} onAddFiles={(files, place) => importFiles(files, place?.cardId ? { cardId: place.cardId } : { groupId: place?.groupId, unbenched: true })} onImportRenders={(jobIds) => importRenders(jobIds, undefined, true)} onOpenBoard={(groupId) => { if (groupId) showGroup(groupId); openWorkspace('canvas'); }} bind:tab={productionTab} {detailsHost} onOpenAgent={() => (ui.chatOpen = true)} onGrown={shotGrown} onOpenDetails={() => { /* Below 1024px there is no room for the details column. */ if (window.matchMedia('(min-width: 1024px)').matches) detailsOpen = true; }} />
 			{:else}
-				<div class="canvas-empty flex h-full items-center justify-center p-6">
-					<div class="w-full max-w-[340px] rounded-md border border-dashed border-border-default bg-surface-raised/80 p-5 text-center backdrop-blur-sm">
-						<span class="chip meta-label mx-auto">Seed · S0</span>
-						<h2 class="mt-4 text-[16px] font-semibold leading-snug">Start a project</h2>
-						<p class="mx-auto mt-1.5 max-w-[260px] text-text-muted">
-							Drop an idea, image, or source video. The creative room takes it from there.
-						</p>
-						<div class="mt-4">
-							<button type="button" class="btn btn-accent" onclick={() => void createProject()} disabled={creating}>
-								{creating ? 'Creating…' : '+ New project'}
-							</button>
-						</div>
-					</div>
+				<!-- While the project opens after a reload: the ground alone, a quiet word only if it takes a moment (Look fix 8).
+				     It was a dotted canvas with a dashed "Start a project" card, shown on every reload. -->
+				<div class="opening" aria-live="polite">
+					{#if loadError}
+						<button type="button" class="cp opening-new" onclick={() => void createProject()} disabled={creating}>{creating ? 'Starting…' : 'New project'}</button>
+					{:else}
+						<span class="cp" style={openingAt ? `left: ${openingAt.left}px` : undefined}>Opening the project</span>
+					{/if}
 				</div>
 			{/if}
 		</main>
 
 		<aside
 			class={[
-				'wa-inspector overflow-hidden rounded-[10px] bg-panel',
+				'wa-inspector overflow-hidden rounded-[10px] side-solid',
 				inspectorOpen
 					? 'fixed bottom-[24px] right-0 top-[62px] z-30 block w-[min(92vw,420px)] lg:static lg:ml-[3px] lg:w-auto'
 					: 'hidden'
@@ -1801,22 +1981,44 @@
 				</div>
 			</div>
 		</aside>
-		{#if dockOpen}
-			<!-- The Agent, docked beside the work; below 1024px it lies over it. -->
-			<aside class="wa-dock min-h-0 max-lg:contents lg:ml-[3px] lg:flex lg:flex-col lg:overflow-hidden lg:rounded-[10px] lg:bg-panel" aria-label="Agent and details">
-				<div class="flex shrink-0 items-center gap-px px-1.5 pt-1.5 max-lg:hidden" role="group" aria-label="Dock">
-					<button type="button" class="shell-tab agent" aria-pressed={dockTab === 'agent'} onclick={() => (dockTab = 'agent')}>Agent</button>
-					<button type="button" class="tg" aria-pressed={dockTab === 'details'} onclick={() => (dockTab = 'details')}>Details</button>
-				</div>
-				<div class={dockTab === 'agent' ? 'min-h-0 max-lg:contents lg:grow' : 'lg:hidden max-lg:contents'}>
-					<AgentChat bind:open={ui.chatOpen} projectTitle={ui.activeProjectTitle} project={activeProject} />
+		{#if detailsOpen}
+			<!-- The selected shot's details, beside the work on a wide screen. The Agent is no longer docked here: it drops
+			     out of the top bar's glass bar. -->
+			<aside class="wa-dock min-h-0 max-lg:hidden lg:ml-[3px] lg:flex lg:flex-col lg:overflow-hidden lg:rounded-[10px] lg:bg-side" aria-label="Details">
+				<div class="flex shrink-0 items-center gap-px px-1.5 pt-1.5">
+					<span class="cp px-1.5 text-ink-3">Details</span>
+					<span class="grow"></span>
+					<button type="button" class="tg" onclick={() => (detailsOpen = false)} aria-label="Close the details">Close</button>
 				</div>
 				<!-- The selected shot's details are drawn here by the Shots workspace. -->
-				<div bind:this={detailsHost} class={['min-h-0 grow overflow-y-auto max-lg:hidden', dockTab !== 'details' && 'hidden']}>
+				<div bind:this={detailsHost} class="min-h-0 grow overflow-y-auto">
 					{#if canvasOpen && activeProject}<ShotBrief project={activeProject} card={briefCard} code={briefCard ? (activeProject.review_room?.shots[briefCard.card_id]?.code ?? null) : null} onUpdated={(project) => adoptProject(project, layout)} />{/if}
 				</div>
 			</aside>
 		{/if}
+		<!-- The icon rail (Shots look 4): plain grey icons on the side tone; the open one takes the graphite fill.
+		     Each names itself and its key in a tooltip. On a phone it folds away with the other side columns. -->
+		<nav class="wa-icons iconrail hidden min-h-0 md:ml-[3px] md:flex" aria-label="Tools">
+			<button type="button" class="ib" data-tip="Search" data-key="/" aria-label="Search" aria-keyshortcuts="/" aria-pressed={ui.paletteOpen} onclick={() => (ui.paletteOpen = !ui.paletteOpen)}>
+				<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+			</button>
+			{#if roomHref}
+				<a class="ib" href={roomHref} target="_blank" rel="noopener" data-tip="Review Room" aria-label="Open in Review Room">
+					<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="9" rx="1.5"/><path d="M6.5 6l3 1.5-3 1.5z"/></svg>
+				</a>
+			{:else}
+				<button type="button" class="ib" data-tip="Review Room: not stored there yet" aria-label="Review Room" disabled>
+					<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="9" rx="1.5"/><path d="M6.5 6l3 1.5-3 1.5z"/></svg>
+				</button>
+			{/if}
+			<button type="button" class="ib max-lg:hidden" data-tip="Details" data-key="I" aria-label="Details" aria-keyshortcuts="I" aria-pressed={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
+				<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.2v.1"/></svg>
+			</button>
+			<span class="grow"></span>
+			<a class="ib" href="/settings" data-tip="Settings" aria-label="Settings">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3"/></svg>
+			</a>
+		</nav>
 	</div>
 
 	<!-- The Next line (24px): what is waiting on the operator. Stages and gates stay with their runs. -->
@@ -1839,72 +2041,148 @@
 	/* A shot on the board shows an arrow (click to select, drag to move); the closed hand only while it moves. */
 	:global(.svelte-flow .svelte-flow__node.draggable) { cursor: default; }
 	:global(.svelte-flow .svelte-flow__node.draggable.dragging) { cursor: grabbing; }
-	.layer-row { display: grid; grid-template-columns: 6px 1fr auto; align-items: center; gap: 8px; padding: 6px 7px; background: #151519; color: #8d9ca1; }
-	.layer-row > span { width: 6px; height: 6px; }
-	.layer-row b { font-size: 11px; font-weight: 500; }
-	.layer-row small { font: 9px var(--font-mono); color: #626b70; }
-	.wordmark { color: var(--color-teal); letter-spacing: 0.24em; }
-	.project-name { color: #8f9ca1; font-size: 12px; font-weight: 500; }
-	.bar-key { display: inline-flex; align-items: center; gap: 6px; height: 26px; border: 1px solid #262c31; border-radius: 2px; background: transparent; padding: 0 10px; color: #8a969e; font: 600 10px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
-	.bar-key:hover:not(:disabled) { border-color: #44505a; color: #c4d0d6; }
+	/* Look fix 8: the canvas rail in the scene list's look: grey type, rows by tone, round corners, no lines or glow. */
+	.layer-row { display: grid; height: 24px; grid-template-columns: 6px 1fr auto; align-items: center; gap: 8px; border-radius: 5px; padding: 0 8px; color: var(--color-ink-2); }
+	.layer-row > span { width: 6px; height: 6px; border-radius: 2px; }
+	.layer-row b { font: 400 12.5px var(--font-sans); }
+	.layer-row small { font: 10.5px var(--font-mono); color: var(--color-ink-3); }
+	/* The bar carries the same tone as the menus joined to it, so an open menu is one shape with it. */
+	/* No blur on the bar itself: a blurred parent would stop its menus' own blur (it becomes their backdrop). */
+	.topbar { background: var(--bar-tone); }
+	.wordmark { color: var(--color-ink-2); letter-spacing: 0.24em; }
+	/* The icon rail (Shots look 4): 30px squares, grey; hover and the open one take the grey fills only, no colour. */
+	.iconrail { flex-direction: column; align-items: center; gap: 4px; padding: 5px 0 8px; border-radius: 10px; background: var(--color-side); }
+	.iconrail .ib { position: relative; display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--color-ink-3); cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+	.iconrail .ib svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+	.iconrail .ib:hover { background: oklch(.2 .0036 70 / .7); color: var(--color-ink); }
+	.iconrail .ib[aria-pressed='true'] { background: var(--color-selected); color: var(--color-ink); }
+	.iconrail .ib:disabled { opacity: .45; cursor: default; }
+	.iconrail .ib:disabled:hover { background: none; color: var(--color-ink-3); }
+	.iconrail .ib:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
+	/* The tooltip: name, then the key in mono, to the left of the icon. */
+	.iconrail .ib:hover::after { content: attr(data-tip); position: absolute; top: 50%; right: calc(100% + 8px); z-index: 50; transform: translateY(-50%); border-radius: 5px; background: oklch(.22 .004 70); padding: 4px 8px; color: var(--color-ink); font: 12px var(--font-sans); white-space: nowrap; pointer-events: none; box-shadow: 0 6px 18px #0008; }
+	.iconrail .ib[data-key]:hover::after { content: attr(data-tip) '\2002' attr(data-key); }
+
+	/* The crumb: series in grey, the project in ink; it opens the project menu. */
+	.crumb { display: flex; min-width: 0; max-width: min(340px, 100%); align-items: baseline; gap: 4px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink); font: 12.5px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
+	/* Like the Agent bar (operator, 2026-11-28): a box only on hover; open, the box goes and the menu's shape carries it. */
+	.crumb:hover { background: oklch(.2 .0036 70 / .7); }
+	.crumb[aria-expanded='true'] { background: none; }
+	.crumb:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
+	.crumb b { min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
+	/* On a narrow screen the series gives way first (ellipsis), the project's code last; nothing wraps. */
+	.crumb .series { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--color-ink-2); text-overflow: ellipsis; }
+	.crumb b { flex: 0 0 auto; max-width: 100%; }
+	/* The Agent's glass bar (Shots look 3): a little lighter than the bar and blurred; open, it gives way to the
+	   joined shape so bar and chat read as one. The mark brightens when the Agent has something to say; it never glows (Look fix 3). */
+	.agentbar { display: flex; flex: 0 1 440px; min-width: 0; height: 26px; align-items: center; gap: 8px; overflow: hidden; border: 0; border-radius: 8px; background: var(--agent-glass); padding: 0 10px; color: var(--color-ink-3); font: 12.5px var(--font-sans); white-space: nowrap; cursor: text; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); transition: background 150ms ease; }
+	.agentbar:hover { background: oklch(.2 .0036 70 / .7); }
+	.agentbar.open { background: transparent; }
+	.agentbar:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: 1px; }
+	.agentbar .who { flex: none; color: #8f86b8; }
+	.agentbar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.agent-mark { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: .75; transition: opacity 200ms ease; }
+	.agent-mark.news { opacity: 1; }
+	/* On a phone the bar shrinks to its mark (the name is in its title and label). */
+	@media (max-width: 640px) { .agentbar { flex: 0 0 26px; justify-content: center; padding: 0; } .agentbar .who, .agentbar .hint { display: none; } }
+	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
+	/* The current stage is its colour alone, no box; hover adds the box; an open stage menu drops it again, like the
+	   Agent bar, so the button blends into the menu's shape (operator, 2026-11-28). */
+	.stages .stage[aria-current='page'] { background: none; }
+	.stages .stage:hover { background: oklch(.2 .0036 70 / .7); }
+	.stages .stage[aria-expanded='true'] { background: none; }
+	.caret { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 160ms ease; }
+	.stage[aria-expanded='true'] .caret { transform: rotate(180deg); }
+	.bar-key { display: inline-flex; align-items: center; gap: 6px; height: 26px; border: 1px solid oklch(.289 .004 70); border-radius: 2px; background: transparent; padding: 0 10px; color: oklch(.666 .004 70); font: 600 10px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
+	.bar-key:hover:not(:disabled) { border-color: oklch(.425 .004 70); color: oklch(.850 .004 70); }
 	.bar-key:disabled { opacity: 0.4; }
-	.bar-key.agent { border-color: rgba(78, 232, 210, 0.4); color: #9eeee3; }
-	.publish-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; display: grid; width: min(340px, calc(100vw - 24px)); gap: 10px; border: 1px solid var(--color-nr-line); border-radius: 3px; background: var(--color-nr-deep); padding: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); }
+	.bar-key.agent { border-color: var(--color-graphite-600); color: var(--color-ink); }
+	.publish-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 40; display: grid; width: min(340px, calc(100vw - 24px)); gap: 10px; border: 1px solid var(--color-nr-line); border-radius: 3px; background: var(--color-nr-deep); padding: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); }
 	.publish-cap { color: var(--color-nr-accent); font: 600 10px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
 	.publish-note { color: var(--color-nr-muted); font-size: 12px; line-height: 1.55; }
 	.publish-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--color-nr-text); font-size: 12px; }
 	.publish-ok { color: var(--color-nr-text); font-size: 12px; line-height: 1.55; }
 	.publish-ok a { color: var(--color-nr-accent); }
 	.publish-err { color: var(--color-nr-danger-text); font-size: 12px; }
-	.seq-bar { position: absolute; bottom: 12px; left: 50%; z-index: 10; display: flex; max-width: calc(100% - 120px); align-items: center; gap: 6px; transform: translateX(-50%); border: 1px solid var(--color-nr-line); border-radius: 3px; background: color-mix(in srgb, var(--color-nr-deep) 95%, transparent); padding: 5px 6px 5px 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
-	.sel-bar { position: absolute; top: 12px; left: 50%; z-index: 10; display: flex; align-items: center; gap: 6px; transform: translateX(-50%); border: 1px solid color-mix(in srgb, var(--color-nr-accent) 35%, var(--color-nr-line)); border-radius: 3px; background: color-mix(in srgb, var(--color-nr-deep) 95%, transparent); padding: 5px 6px 5px 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
-	.sel-bar .bar-key { height: 22px; padding: 0 8px; font-size: 9px; }
-	.asm-add { position: relative; }
-	.asm-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; display: grid; min-width: 220px; max-height: 280px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid color-mix(in srgb, var(--color-nr-accent) 35%, var(--color-nr-line)); border-radius: 3px; background: var(--color-nr-deep); box-shadow: 0 10px 28px rgb(0 0 0 / 0.55); }
-	.asm-menu button { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 12px; border: 0; border-radius: 2px; background: transparent; padding: 6px 8px; color: var(--color-nr-muted); font: 11px var(--font-sans); text-align: left; cursor: pointer; }
-	.asm-menu button:hover, .asm-menu button:focus-visible { background: color-mix(in srgb, var(--color-nr-accent) 14%, transparent); color: var(--color-nr-text, #e6f4f5); outline: none; }
-	.asm-menu small { color: var(--color-nr-dim, #5b6b70); font: 10px var(--font-mono); }
-	.asm-menu .new { color: var(--color-nr-accent); }
-	.seq-bar .bar-key { height: 22px; padding: 0 8px; font-size: 9px; }
-	.seq-cap { margin-right: 4px; color: var(--color-nr-accent); font: 600 9px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
-	.seq-item { display: inline-flex; min-width: 0; max-width: 180px; align-items: center; gap: 5px; overflow: hidden; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 0 6px; color: var(--color-nr-muted); font: 10px/20px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-	.seq-item b { color: var(--color-nr-accent); font-weight: 500; }
+	/* Look fix 6 (#72): the canvas in the settled look. The board sits on the page's glow; its bars are the top bar's
+	   dark tone with no line or shadow, their menus drop out of them (JoinedDropdown), and their keys are the shell's chrome. */
+	.sel-bar, .seq-bar { position: absolute; left: 50%; z-index: 10; display: flex; max-width: calc(100% - 24px); height: 30px; align-items: center; gap: 2px; transform: translateX(-50%); border-radius: 9px; background: var(--bar-tone); padding: 0 5px 0 10px; white-space: nowrap; }
+	.sel-bar { top: 12px; }
+	.seq-bar { bottom: 12px; max-width: calc(100% - 120px); overflow: hidden; }
+	.sel-bar .key, .seq-bar .key { margin: 0 2px; }
+	.sel-bar .tg[aria-expanded='true'] { color: var(--color-ink); }
+	.sel-bar .tg .caret { margin-left: 3px; }
+	.sel-bar .tg[aria-expanded='true'] .caret { transform: rotate(180deg); }
+	/* On a phone the bar keeps its menus and Clear: the count and Move to new group… give way, so nothing runs off. */
+	@media (max-width: 640px) { .sel-bar .seq-cap, .sel-bar .new-group { display: none; } .sel-bar { padding-left: 5px; } }
+	.seq-cap { margin-right: 6px; color: var(--color-ink-3); font: 400 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
+	.seq-item { display: inline-flex; min-width: 0; max-width: 180px; flex: 0 1 auto; align-items: center; gap: 5px; overflow: hidden; border-radius: 5px; background: var(--color-control); margin-right: 2px; padding: 0 6px; color: var(--color-ink-2); font: 10.5px/20px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+	.seq-item b { color: var(--color-ink-3); font-weight: 400; }
+	.back-key { height: 24px; border-radius: 6px; background: var(--bar-tone); padding: 1px 9px 0 10px; }
+	.back-key:hover { color: var(--color-ink); }
+	/* The ground: no colour of its own (the glow shows through), the zoom keys a tone column with no line or shadow. */
+	.board :global(.svelte-flow) { --xy-background-color: transparent; background: transparent; }
+	.board :global(.svelte-flow__controls) { overflow: hidden; border: 0; border-radius: 8px; background: var(--bar-tone); box-shadow: none; padding: 2px; display: flex; flex-direction: column; gap: 2px; }
+	.board :global(.svelte-flow__controls-button) { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--color-ink-3); }
+	.board :global(.svelte-flow__controls-button:hover) { background: oklch(.2 .0036 70 / .7); color: var(--color-ink); }
+	.board :global(.svelte-flow__controls-button svg) { fill: currentColor; max-width: 10px; max-height: 10px; }
+	/* A drag-box (Shift or a drag on the ground) is a graphite tint, never a blue dotted line. */
+	.board :global(.svelte-flow__selection), .board :global(.svelte-flow__nodesselection-rect) { border: 0; border-radius: 6px; background: oklch(.24 .004 70 / .35); }
+	/* Handles: small upright rectangles in tone (rule 8), seen only near a shot; links meet them at the frame's middle. */
+	.board :global(.svelte-flow__handle) { width: 6px; height: 16px; min-width: 0; min-height: 0; border: 0; border-radius: 2px; background: var(--color-graphite-600); opacity: 0; transition: opacity 140ms ease; }
+	.board :global(.svelte-flow__node:hover .svelte-flow__handle), .board :global(.svelte-flow__node.selected .svelte-flow__handle), .board :global(.svelte-flow.connecting .svelte-flow__handle) { opacity: 1; }
+	.board :global(.svelte-flow__handle.connectingto), .board :global(.svelte-flow__handle.valid) { background: var(--color-graphite-300); }
+	.board :global(.svelte-flow__connection-path) { stroke: var(--color-graphite-300); stroke-width: 1.5; }
+
+	/* Seed and voice cards (Main): their chips, buttons and log are tone, never outlined. */
+	.board :global(.svelte-flow__node .chip), .board :global(.svelte-flow__node .btn), .board :global(.svelte-flow__node pre) { border-width: 0; border-radius: 5px; background: var(--color-control); }
+	/* Shots lift off the ground (operator, 2026-11-28): a graphite diagonal, lighter top-left to dark, with a 1px top
+	   highlight; hovered a little lighter, selected lighter again, never white. The card inside keeps no fill of its own. */
+	.board :global(.svelte-flow__node .node) { background: linear-gradient(135deg, oklch(.25 .004 70), oklch(.13 .003 70) 70%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .07); transition: background 140ms ease; }
+	.board :global(.svelte-flow__node:hover .node) { background: linear-gradient(135deg, oklch(.29 .004 70), oklch(.15 .003 70) 70%); }
+	.board :global(.svelte-flow__node.selected .node) { background: linear-gradient(135deg, oklch(.38 .005 70), oklch(.2 .004 70) 75%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .12); }
+	.board :global(.svelte-flow__node .node .shot) { background: none; }
+	/* Links are one solid graphite, the lighter tone of a selected shot's tile, 2px (operator, 2026-11-28: "the same color
+	   as the background of the cards when they're selected… solid… a step down with the thickness"). */
+	.board :global(.svelte-flow__edge-path) { stroke: oklch(.38 .005 70); stroke-width: 2; stroke-linecap: round; }
+	.board :global(.svelte-flow__edge.selected .svelte-flow__edge-path) { stroke: oklch(.48 .005 70); }
 	.rail { overflow: hidden; }
 	.rail-resize { position: absolute; top: 0; right: -3px; bottom: 0; z-index: 30; width: 7px; cursor: col-resize; touch-action: none; }
 	.rail-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background 120ms ease; }
-	.rail-resize:hover::after, .rail-resize.active::after, .rail-resize:focus-visible::after { background: #4ee8d2; }
+	.rail-resize:hover::after, .rail-resize.active::after, .rail-resize:focus-visible::after { background: var(--color-ink-3); }
 	.rail-resize:focus-visible { outline: none; }
-	.rail-collapse { margin: 0 8px 8px; border: 0; border-top: 1px solid #1d2226; background: transparent; padding: 8px 4px 2px; color: #55626a; font: 600 9px var(--font-sans); letter-spacing: 0.14em; text-align: left; text-transform: uppercase; }
-	.rail-collapse:hover { color: #9eeee3; }
-	.rail-handle { position: absolute; left: 0; bottom: 156px; z-index: 40; display: inline-flex; flex-direction: column; align-items: center; gap: 8px; width: 26px; padding: 9px 4px 8px; border: 1px solid #22282d; border-left: 0; border-radius: 0 3px 3px 0; background: rgba(17, 17, 19, 0.92); color: #7b878f; }
-	.rail-handle:hover, .rail-handle:focus-visible { color: #dce7ea; outline: none; }
-	.rail-handle-mark { width: 3px; height: 24px; border-radius: 999px; background: #4ee8d2; box-shadow: 0 0 10px rgba(78, 232, 210, 0.55); }
-	.rail-handle-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 700 9px var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase; }
-	.group-row { display: flex; min-width: 0; align-items: stretch; color: #8d9ca1; }
-	.group-row.active { background: linear-gradient(90deg, rgba(78, 232, 210, 0.1), rgba(74, 184, 255, 0.04)); color: #c9f3ee; }
-	.group-row.droppable { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-nr-accent) 25%, transparent); }
-	.group-row.drop { background: color-mix(in srgb, var(--color-nr-accent) 16%, transparent); color: var(--color-nr-ink); box-shadow: inset 0 0 0 1px var(--color-nr-accent); }
-	.group-pick { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; border: 0; background: transparent; padding: 5px 7px; color: inherit; text-align: left; }
-	.group-pick:hover { background: #151a1d; }
-	.group-pick b { font-size: 11px; font-weight: 500; }
-	.group-pick small { color: #5b6b70; font: 10px var(--font-mono); }
-	.group-move { border: 0; background: transparent; padding: 0 7px; color: #4ee8d2; font: 600 11px var(--font-mono); }
-	.group-move:hover { background: #14232a; }
-	.group-add { border: 0; background: transparent; padding: 0 2px; color: #55747c; font: 600 9px var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; }
-	.group-add:hover { color: #84cbd0; }
-	.group-name { margin-top: 4px; width: 100%; border: 1px solid #22282d; border-radius: 2px; background: #0a0c0e; padding: 3px 6px; color: #cfe9ea; font: 11px var(--font-sans); outline: none; }
-	.group-name:focus { border-color: rgba(78, 232, 210, 0.5); }
+	.rail-collapse { height: 24px; margin: 0 6px 6px; border: 0; border-radius: 5px; background: transparent; padding: 0 8px; color: var(--color-ink-3); font: 400 10px var(--font-mono); letter-spacing: 0.12em; text-align: left; text-transform: uppercase; }
+	.rail-collapse:hover { background: var(--color-selected-row); color: var(--color-ink); }
+	.rail-handle { position: absolute; left: 0; bottom: 156px; z-index: 40; display: inline-flex; flex-direction: column; align-items: center; gap: 8px; width: 26px; padding: 9px 4px 8px; border: 0; border-radius: 0 6px 6px 0; background: var(--color-selected-row); color: var(--color-ink-3); }
+	.rail-handle:hover, .rail-handle:focus-visible { background: var(--color-selected); color: var(--color-ink); outline: none; }
+	.rail-handle-mark { width: 2px; height: 12px; border-radius: 1px; background: var(--color-ink-3); }
+	.rail-handle-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 400 10px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; }
+	.group-row { display: flex; min-width: 0; height: 24px; align-items: stretch; border-radius: 5px; color: var(--color-ink-2); }
+	/* The group on show is the one filled row. */
+	.group-row.active { background: var(--color-selected); color: var(--color-ink); }
+	.group-row.droppable { background: var(--color-selected-row); }
+	.group-row.drop { background: var(--color-control); color: var(--color-teal-ink); }
+	.group-pick { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; border: 0; border-radius: 5px; background: transparent; padding: 0 8px; color: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+	.group-pick:hover { color: var(--color-ink); }
+	.group-pick:focus-visible, .group-move:focus-visible, .group-add:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
+	.group-pick b { font: 400 12.5px var(--font-sans); }
+	.group-pick small { color: var(--color-ink-3); font: 10.5px var(--font-mono); }
+	.group-move { border: 0; border-radius: 5px; background: transparent; padding: 0 8px; color: var(--color-ink-3); font: 11px var(--font-mono); cursor: pointer; }
+	.group-move:hover { background: var(--color-selected-row); color: var(--color-ink); }
+	.group-add { height: 20px; border: 0; border-radius: 5px; background: transparent; padding: 0 6px; color: var(--color-ink-3); font: 400 10px var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; }
+	.group-add:hover { background: var(--color-selected-row); color: var(--color-ink); }
+	.group-name { margin-top: 4px; width: 100%; height: 24px; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-raised); padding: 0 8px; color: var(--color-ink); font: 12.5px var(--font-sans); outline: none; }
 	.bin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 	.bin-tile { position: relative; }
-	.bin-jump { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid #22262b; border-radius: 6px; background: #151519; padding: 0; cursor: pointer; }
-	.bin-jump:hover { border-color: #3d6a74; }
-	.bin-tile.active .bin-jump { border-color: #84cbd0; box-shadow: 0 0 0 1px #84cbd0; }
+	.bin-jump { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 0; border-radius: 6px; background: var(--color-raised); padding: 0; cursor: pointer; transition: opacity 120ms ease-out; }
+	.bin-jump:hover { opacity: 0.85; }
+	.bin-tile.active .bin-jump { outline: 2px solid var(--color-ink-2); outline-offset: -2px; }
 	.bin-jump video, .bin-jump img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 	/* No take yet: a slate stripe, never black (black reads as a fade). */
-	.bin-empty { position: absolute; inset: 0; display: grid; place-items: center; background: repeating-linear-gradient(135deg, #1d2a33 0 6px, #18222a 6px 12px); color: #6f93a0; font: 600 8px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-	.bin-num { position: absolute; left: 4px; top: 3px; padding: 0 3px; border-radius: 3px; background: rgb(10 12 14 / .7); color: #9fb4ba; font: 600 8px var(--font-mono); }
-	.bin-title { position: absolute; inset: auto 0 0 0; padding: 10px 5px 3px; background: linear-gradient(transparent, rgb(8 9 11 / .9)); color: #e6eef0; font-size: 9px; line-height: 1.2; text-align: left; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
-	.bin-back { position: absolute; right: 3px; top: 3px; border: 0; border-radius: 3px; background: rgb(10 12 14 / .78); padding: 1px 4px; color: #84cbd0; font: 600 8px var(--font-mono); text-transform: uppercase; opacity: 0; transition: opacity .12s; }
+	.bin-empty { position: absolute; inset: 0; display: grid; place-items: center; background: var(--color-selected-row); color: var(--color-ink-3); font: 600 8px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+	.bin-num { position: absolute; left: 4px; top: 3px; padding: 0 3px; border-radius: 3px; background: rgb(10 10 10 / .7); color: var(--color-ink-2); font: 600 8px var(--font-mono); }
+	.bin-title { position: absolute; inset: auto 0 0 0; padding: 10px 5px 3px; background: linear-gradient(transparent, rgb(8 9 11 / .9)); color: oklch(.944 .004 70); font-size: 9px; line-height: 1.2; text-align: left; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+	.bin-back { position: absolute; right: 3px; top: 3px; border: 0; border-radius: 3px; background: rgb(10 10 10 / .78); padding: 1px 4px; color: var(--color-ink-2); font: 600 8px var(--font-mono); text-transform: uppercase; opacity: 0; transition: opacity .12s; }
 	.bin-tile:hover .bin-back, .bin-back:focus-visible { opacity: 1; }
-	.bin-back:hover { background: #14232a; color: #bfeff1; }
+	.bin-back:hover { background: var(--color-selected); color: var(--color-ink); }
 </style>

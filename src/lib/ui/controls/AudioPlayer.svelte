@@ -43,11 +43,11 @@
 
 <style>
 	.player { display: flex; align-items: center; gap: 10px; }
-	.play { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 20px; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; color: var(--color-nr-muted); transition: border-color 140ms ease, color 140ms ease; }
-	.play:hover, .play.on { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); color: var(--color-nr-accent); }
-	.tri { width: 0; height: 0; margin-left: 2px; border-block: 4px solid transparent; border-left: 6px solid currentColor; }
+	.play { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 20px; border: 0; border-radius: 4px; background: var(--color-control); color: var(--color-ink-2); transition: background-color 140ms ease, color 140ms ease; }
+	.play:hover, .play.on { background: oklch(.26 .0039 70); color: var(--color-ink); }
+	.tri { width: 6px; height: 8px; margin-left: 2px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 	.bars { width: 6px; height: 8px; border-inline: 2px solid currentColor; }
 	.seek { min-width: 0; flex: 1; }
-	.readout { flex: none; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 0 5px; color: var(--color-nr-text); font: 500 10px/16px var(--font-mono); }
+	.readout { flex: none; border-radius: 4px; background: var(--color-panel); padding: 0 5px; color: var(--color-ink-2); font: 10px/16px var(--font-mono); }
 	.readout i { margin: 0 3px; color: var(--color-nr-faint); font-style: normal; }
 </style>

@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { IMAGE_MODEL_IDS } from './image-models';
+import { DEFAULT_IMAGE_MODEL, IMAGE_MODEL_IDS, currentImageModel } from './image-models';
 import { characterSheetInputsSchema } from './character-sheet';
+import { foundSchema, intakeImageSchema } from './intake-schema';
 
 /**
  * Prep (V1S-374): the step before shots where the references an episode needs are listed, given source images
@@ -34,7 +35,9 @@ export const kindOf = (kind: string): PrepKind | null => {
 	return k.startsWith('char') ? 'character' : k.startsWith('loc') ? 'location' : k.startsWith('prop') ? 'prop' : null;
 };
 /** Names compared on letters and digits, so `Kai "Hoodie" Santana` matches `Kai Hoodie Santana`. */
-const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** Two reference names are the same when they match on letters and digits (case, spaces and punctuation aside). */
+export const sameName = (a: string, b: string) => squash(a) === squash(b);
 /** Walk-on roles, not people to make a sheet for. */
 const WALK_ONS = new Set(['customer', 'customers', 'student', 'students', 'guest', 'guests', 'partyguest', 'partyguests', 'volunteer', 'sophomore', 'freshman', 'freshmen', 'crowd', 'extras', 'bartender', 'cashier', 'driver', 'nurse', 'cop', 'officer']);
 /** A named person or place (not "the freshmen", "party guests" or a walk-on like "Customer"). */
@@ -205,7 +208,8 @@ export const prepSourceSchema =z.object({ name: z.string().min(1).max(300), file
 export const prepStateSchema = z.object({
 	sheet_inputs: characterSheetInputsSchema.optional(),
 	workflow: z.object({ builder: z.enum(['castkit-v1', 'scenecraft-v1']), stage: z.enum(['face_lock', 'outfit', 'sheet', 'environment', 'coverage']), approved_source_url: z.string().max(1000).nullable().default(null), confirmed: z.boolean().default(false) }).optional(),
-	image_model: z.enum(IMAGE_MODEL_IDS).default('gpt_image_2_5'),
+	/** A choice saved on a retired model (GPT Image 2.5) reads as its replacement. */
+	image_model: z.preprocess(currentImageModel, z.enum(IMAGE_MODEL_IDS).default(DEFAULT_IMAGE_MODEL)),
 	sources: z.array(prepSourceSchema).max(12).default([]),
 	/** Explicit source role: portraits must not silently become body references. */
 	body_source_url: z.string().max(1000).nullable().default(null),
@@ -223,7 +227,12 @@ export const prepStateSchema = z.object({
 	result: z.object({ file: z.string(), source_file: z.string().optional(), url: z.string(), made_at: z.string(), outside: z.boolean().default(false), uploaded: z.boolean().default(false), note: z.string().max(500).default(''), scale: scaleCheckSchema.optional() }).nullable().default(null)
 });
 export type PrepState = z.infer<typeof prepStateSchema>;
-export const prepFileSchema = z.object({ schema_version: z.literal(1), props: z.array(z.string().max(200)).max(50).default([]), custom_entries: z.array(z.object({ kind: z.enum(['character', 'location', 'prop']), name: z.string().trim().min(1).max(200) })).max(200).optional(), entries: z.record(z.string(), prepStateSchema).default({}) });
+export const prepFileSchema = z.object({ schema_version: z.literal(1), props: z.array(z.string().max(200)).max(50).default([]), custom_entries: z.array(z.object({ kind: z.enum(['character', 'location', 'prop']), name: z.string().trim().min(1).max(200), /** Drift 02: the Notion References page it was added as. */ reference_page_id: z.string().min(1).max(64).optional() })).max(200).optional(),
+	/** Intake (slice 6): images dropped all at once, each with where it is proposed to go, until the operator accepts. */
+	intake: z.array(intakeImageSchema).max(200).optional(),
+	/** Props the Agent read out of the story; the board offers the ones that have no reference. */
+	found: z.array(foundSchema).max(100).optional(),
+	entries: z.record(z.string(), prepStateSchema).default({}) });
 export type PrepFile = z.infer<typeof prepFileSchema>;
 export const emptyPrep = (): PrepFile => ({ schema_version: 1, props: [], entries: {} });
 export const emptyState = (): PrepState => prepStateSchema.parse({});

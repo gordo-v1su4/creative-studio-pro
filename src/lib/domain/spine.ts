@@ -82,6 +82,30 @@ export function disconnect(links: SpineLink[], from: string, to: string): SpineL
 	return links.filter((link) => !(link.from === from && link.to === to));
 }
 
+/** The links a lined-up board edits: the project's own once it has a chain from the seed; a project never wired from the
+ *  seed (all of it off the spine) is taken to be in its card order, which the first edit writes down. */
+export function orderLinks(production: ProductionState): SpineLink[] {
+	return spineOf(production).chain.length ? linksOf(production) : defaultLinks(production.cards);
+}
+
+/** Take a beat out of the order: whatever led into it now leads to whatever followed it, and the beat is left unlinked. */
+export function takeOut(links: SpineLink[], id: string): SpineLink[] {
+	const before = links.find((link) => link.to === id)?.from;
+	const after = links.find((link) => link.from === id)?.to;
+	const rest = links.filter((link) => link.from !== id && link.to !== id);
+	return before !== undefined && after !== undefined ? [...rest, { from: before, to: after }] : rest;
+}
+
+/** Put a beat straight after another (Look fix 6: rehooking a link on a lined-up board): it leaves its old place, the gap
+ *  closes, and it slots in between `after` and whatever followed `after`. */
+export function putAfter(links: SpineLink[], after: string, id: string): SpineLink[] {
+	if (after === id || links.some((link) => link.from === after && link.to === id)) return links;
+	const out = takeOut(links, id);
+	const next = out.find((link) => link.from === after)?.to;
+	const rest = out.filter((link) => link.from !== after);
+	return [...rest, { from: after, to: id }, ...(next !== undefined ? [{ from: id, to: next }] : [])];
+}
+
 /** Store new links and renumber beats: spine order first, then off-spine beats in their old order. */
 export function applyRewire(production: ProductionState, links: SpineLink[]): TakeResult {
 	const derived = deriveSpine(production.cards, links);

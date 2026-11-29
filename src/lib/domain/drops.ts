@@ -2,8 +2,12 @@
  * What a drop means (SPEC: Drop rules). One resolver answers "what does dropping X on Y do" so the shot grid, the
  * canvas, the outline and the selection strip behave the same: a clip on a shot is a new take, files on open space
  * or a scene are new shots there, a shot on a scene moves it, a shot on the selection joins it, a picture on a
- * reference is a source image. Anything else means nothing, with a line saying why.
+ * reference is a source image. In Prep, files dropped anywhere but on a reference are sorted into references, and
+ * an image waiting there is corrected by dropping it on a reference, a column or back on the tray. Anything else
+ * means nothing, with a line saying why.
  */
+
+import type { PrepKind } from './prep';
 
 export type Media = 'image' | 'video' | 'other';
 
@@ -11,7 +15,9 @@ export type Dragged =
 	/** Files from outside the app. `media` is known only once they are dropped; while dragging it is absent. */
 	| { kind: 'files'; media?: Media[] }
 	/** One or more shots, by card id. */
-	| { kind: 'shots'; cardIds: string[] };
+	| { kind: 'shots'; cardIds: string[] }
+	/** Images waiting in Prep's intake, by id. */
+	| { kind: 'intake'; imageIds: string[] };
 
 export type DropTarget =
 	| { kind: 'shot'; cardId: string }
@@ -21,14 +27,22 @@ export type DropTarget =
 	| { kind: 'space'; groupId: string }
 	/** The selection strip, before the entry at this position. */
 	| { kind: 'selection'; at: number }
-	| { kind: 'reference'; referenceId: string };
+	| { kind: 'reference'; referenceId: string }
+	/** One of Prep's columns: characters, locations or props. */
+	| { kind: 'reference-kind'; refKind: PrepKind }
+	/** Prep's open space and its tray of unsorted images. */
+	| { kind: 'intake' };
 
 export type DropMeaning =
 	| { kind: 'new-take'; cardId: string }
 	| { kind: 'new-shots'; groupId: string }
 	| { kind: 'move'; groupId: string; cardIds: string[] }
 	| { kind: 'select'; cardIds: string[]; at: number }
-	| { kind: 'source-image'; referenceId: string }
+	| { kind: 'source-image'; referenceId: string; imageIds?: string[] }
+	/** New pictures in Prep: each is given a proposed place for the operator to accept. */
+	| { kind: 'sort' }
+	| { kind: 'place'; refKind: PrepKind; imageIds: string[] }
+	| { kind: 'unplace'; imageIds: string[] }
 	| { kind: 'nothing'; why: string };
 
 export interface DropContext {
@@ -49,7 +63,18 @@ export function dropMeaning(dragged: Dragged, target: DropTarget, context: DropC
 			case 'space':
 			case 'group': return { kind: 'new-shots', groupId: target.groupId };
 			case 'reference': return known && !known.includes('image') ? nothing('A reference takes pictures, not video') : { kind: 'source-image', referenceId: target.referenceId };
+			case 'reference-kind':
+			case 'intake': return known && !known.includes('image') ? nothing('Only pictures can be dropped in Prep') : { kind: 'sort' };
 			case 'selection': return nothing('Add files as shots first, then gather them');
+		}
+	}
+	if (dragged.kind === 'intake') {
+		if (!dragged.imageIds.length) return nothing('Nothing to drop');
+		switch (target.kind) {
+			case 'reference': return { kind: 'source-image', referenceId: target.referenceId, imageIds: dragged.imageIds };
+			case 'reference-kind': return { kind: 'place', refKind: target.refKind, imageIds: dragged.imageIds };
+			case 'intake': return { kind: 'unplace', imageIds: dragged.imageIds };
+			default: return nothing('Drop it on a reference or a column in Prep');
 		}
 	}
 	const shots = dragged.cardIds.filter((cardId) => context.groupOf(cardId) !== null);
@@ -65,7 +90,9 @@ export function dropMeaning(dragged: Dragged, target: DropTarget, context: DropC
 		}
 		case 'shot': return nothing('Drop a shot on a scene to move it, or on the selection to gather it');
 		case 'space': return nothing('Drop a shot on a scene to move it, or on the selection to gather it');
-		case 'reference': return nothing('A reference takes pictures');
+		case 'reference':
+		case 'reference-kind':
+		case 'intake': return nothing('A reference takes pictures');
 	}
 }
 
@@ -77,6 +104,9 @@ export function dropLabel(meaning: DropMeaning, names: { shot?: string; group?: 
 		case 'move': return `Drop to move ${meaning.cardIds.length === 1 ? 'the shot' : `${meaning.cardIds.length} shots`} to ${names.group ?? 'this scene'}`;
 		case 'select': return 'Drop to add to the selection';
 		case 'source-image': return 'Drop to add as a source image';
+		case 'sort': return 'Drop to sort into references';
+		case 'place': return `Drop to make it a ${meaning.refKind}`;
+		case 'unplace': return 'Drop to leave it unsorted';
 		case 'nothing': return meaning.why;
 	}
 }

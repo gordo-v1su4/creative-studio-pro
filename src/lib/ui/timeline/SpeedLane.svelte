@@ -1,17 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { MAX_RATE, MIN_RATE, normalizeSpeed, rateAt, type SpeedPoint } from '$lib/media/speed-curve';
+	import { MAX_RATE, MIN_RATE, normalizeSpeed, rateAt, snapRate, type SpeedPoint } from '$lib/media/speed-curve';
 
 	/**
-	 * Speed ramp editor for one clip, after beatsmaxxer-pro's timing curve: click the plot
+	 * The Modify window's speed curve (V1S-561), after beatsmaxxer-pro's timing curve: click the plot
 	 * to add a point, drag to shape, double-click (or Delete) to remove. Rates snap to
-	 * quarter steps; hold Alt for free values. Speed-up only: 1× to 4×.
+	 * quarter steps; hold Alt for free values. Speed-up only: 1× to 3×, labelled 1, 2, 3. Across a run
+	 * of entries, `marks` are where each entry after the first starts (0..1 of the curve). An older
+	 * ramp above 3× is drawn at the top until it is kept.
 	 */
-	let { points, phase = null, onchange, locked = false }: { points: SpeedPoint[] | undefined; phase?: number | null; onchange: (points: SpeedPoint[]) => void; locked?: boolean } = $props();
+	let { points, phase = null, onchange, locked = false, height = 48, marks = [] }: { points: SpeedPoint[] | undefined; phase?: number | null; onchange: (points: SpeedPoint[]) => void; locked?: boolean; height?: number; marks?: number[] } = $props();
 
-	const H = 72;
-	const TOP = 8;
-	const BOTTOM = H - 8;
+	const H = $derived(height);
+	const TOP = 5;
+	const BOTTOM = $derived(H - 5);
 	let svg = $state<SVGSVGElement>();
 	let W = $state(400);
 	let drag = $state<number | null>(null);
@@ -19,14 +21,14 @@
 
 	const curve = $derived(normalizeSpeed(points));
 	const x = (v: number) => 6 + v * (W - 12);
-	const y = (rate: number) => BOTTOM - ((rate - MIN_RATE) / (MAX_RATE - MIN_RATE)) * (BOTTOM - TOP);
+	const y = (rate: number) => BOTTOM - ((Math.min(MAX_RATE, rate) - MIN_RATE) / (MAX_RATE - MIN_RATE)) * (BOTTOM - TOP);
 	const path = $derived(Array.from({ length: 241 }, (_, i) => `${i ? 'L' : 'M'}${x(i / 240).toFixed(1)},${y(rateAt(curve, i / 240)).toFixed(1)}`).join(' '));
 
 	function position(event: PointerEvent): SpeedPoint {
 		const rect = svg!.getBoundingClientRect();
 		const px = Math.min(1, Math.max(0, (event.clientX - rect.left - 6) / (rect.width - 12)));
 		const raw = MIN_RATE + Math.min(1, Math.max(0, (BOTTOM - ((event.clientY - rect.top) / rect.height) * H) / (BOTTOM - TOP))) * (MAX_RATE - MIN_RATE);
-		return { x: px, rate: event.altKey ? raw : Math.round(raw * 4) / 4 };
+		return { x: px, rate: snapRate(raw, event.altKey) };
 	}
 
 	function edit(next: SpeedPoint[]) {
@@ -84,7 +86,8 @@
 	bind:this={svg}
 	viewBox={`0 0 ${W} ${H}`}
 	preserveAspectRatio="none"
-	class={['block h-[72px] w-full touch-none', locked ? 'cursor-default opacity-60' : 'cursor-crosshair']}
+	style:height={`${H}px`}
+	class={['block w-full touch-none', locked ? 'cursor-default opacity-60' : 'cursor-crosshair']}
 	role="group"
 	aria-label="Speed ramp: click to add a point, drag to shape, double-click to remove"
 	tabindex="-1"
@@ -94,27 +97,29 @@
 	onpointercancel={() => (drag = null)}
 	onkeydown={key}
 >
-	<rect width={W} height={H} fill="#090b0c" />
-	{#each [1, 1.5, 2, 2.5, 3, 3.5, 4] as rate (rate)}
-		<line x1="0" x2={W} y1={y(rate)} y2={y(rate)} stroke={rate === 1 ? '#526c65' : rate % 1 === 0 ? '#303c40' : '#1b2427'} stroke-width=".6" />
+	<rect width={W} height={H} fill="oklch(.193 .004 70)" />
+	{#each [1, 1.5, 2, 2.5, 3] as rate (rate)}
+		<line x1="0" x2={W} y1={y(rate)} y2={y(rate)} stroke={rate === 1 ? 'oklch(.370 .004 70)' : rate % 1 === 0 ? 'oklch(.271 .004 70)' : 'oklch(.228 .004 70)'} stroke-width=".6" />
 	{/each}
-	<path d={`${path} L${x(1)},${BOTTOM} L${x(0)},${BOTTOM}Z`} fill="#99f6e412" pointer-events="none" />
-	<path d={path} fill="none" stroke="#99f6e4" stroke-width="1.5" pointer-events="none" />
+	<path d={`${path} L${x(1)},${BOTTOM} L${x(0)},${BOTTOM}Z`} fill="oklch(.708 .0049 70 / .07)" pointer-events="none" />
+	<path d={path} fill="none" stroke="oklch(.708 .0049 70)" stroke-width="1.2" pointer-events="none" />
+	{#each marks as mark (mark)}
+		<line x1={x(mark)} x2={x(mark)} y1="0" y2={H} stroke="oklch(.52 .0045 70)" stroke-width="1" pointer-events="none" />
+	{/each}
 	{#if phase !== null}
-		<line x1={x(phase)} x2={x(phase)} y1="0" y2={H} stroke="#b9eee0" stroke-width=".8" opacity=".6" pointer-events="none" />
-		<circle cx={x(phase)} cy={y(rateAt(curve, phase))} r="2.6" fill="#c0f6e7" pointer-events="none" />
+		<rect x={x(phase) - 0.5} y="0" width="1" height={H} fill="var(--color-amber)" opacity=".7" pointer-events="none" />
 	{/if}
 	{#each curve as point, i (i)}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<g class="cursor-grab" onpointerdown={(event) => down(event, i)} ondblclick={(event) => { event.stopPropagation(); remove(i); }}>
-			<circle cx={x(point.x)} cy={y(point.rate)} r="9" fill="transparent" />
-			<circle cx={x(point.x)} cy={y(point.rate)} r="2.8" fill="#090b0c" stroke={selected === i ? '#e5fff7' : '#99f6e4'} stroke-width="1.35" pointer-events="none" />
+			<rect x={x(point.x) - 9} y={y(point.rate) - 9} width="18" height="18" fill="transparent" />
+			<rect x={x(point.x) - 2} y={y(point.rate) - 4} width="4" height="8" fill={selected === i ? 'oklch(.935 .004 70)' : 'oklch(.708 .0049 70)'} pointer-events="none" />
 		</g>
 	{/each}
-	{#each [1, 2, 3, 4] as rate (rate)}
-		<text x="4" y={y(rate) - 2} fill="#49645f" font-size="8" font-family="var(--font-mono)" pointer-events="none">{rate}×</text>
+	{#each [1, 2, 3] as rate (rate)}
+		<text x="4" y={rate === MAX_RATE ? y(rate) + 9 : y(rate) - 3} fill="oklch(.590 .004 70)" font-size="9" font-family="var(--font-mono)" pointer-events="none">{rate}</text>
 	{/each}
 </svg>
 {#if selected !== null && curve[selected]}
-	<div class="mt-1 font-mono text-[9px] text-[#6a7a8a]">{curve[selected].rate.toFixed(2)}× at {(curve[selected].x * 100).toFixed(0)}% · alt = free · double-click / delete removes</div>
+	<div class="mt-1 font-mono text-[9.5px] text-ink-3">{curve[selected].rate.toFixed(2)}× at {(curve[selected].x * 100).toFixed(0)}% · alt = free · double-click / delete removes</div>
 {/if}

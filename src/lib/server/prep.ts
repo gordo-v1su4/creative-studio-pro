@@ -3,11 +3,11 @@ import { copyFile, mkdir, readFile, readdir, stat, rm, writeFile } from 'node:fs
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import type { Project } from '$lib/domain/schemas';
 import {
-	emptyPrep, emptyState, factsGaps, handOffLine, identityGaps, notesOf, prepAspect, prepEntries, prepFileSchema, referenceSpecSchema, sheetFileName, templateFor,
+	emptyPrep, emptyState, factsGaps, sameName, handOffLine, identityGaps, notesOf, prepAspect, prepEntries, prepFileSchema, referenceSpecSchema, sheetFileName, templateFor,
 	type PrepEntry, type PrepFile, type PrepState, type ReferenceSpec, type ScaleCheck, type PrepKind, type PrepScene
 } from '$lib/domain/prep';
 import type { StillApproval } from '$lib/domain/stills';
-import { IMAGE_MODELS, type ImageModelId } from '$lib/domain/image-models';
+import { IMAGE_MODELS, WORDING_26, highFrequencyWords, needsCleanWording, saidOutsideAvoid, soften26, type ImageModelId } from '$lib/domain/image-models';
 import { generateStructured, type AgentModelClient, type ModelImage } from './model-provider';
 import { readAgentSkill, readPromptingGuide } from './agent-skills';
 import { quoteStill, sendStill, settleStill, type StillDeps } from './stills';
@@ -20,7 +20,7 @@ import { characterSheetInputsSchema, fillCharacterSheet, type CharacterSheetInpu
 /**
  * Prep (V1S-374): list what an episode needs, take source images, let the Agent draft each reference spec with
  * the app's ONE SHOT skill, write the prompt from the approved spec, make the sheet through the approval card
- * (GPT Image 2.5, 2K), stamp the exact name on it and land it in the series' `_References` (the References
+ * (ChatGPT Image 2.6 Sunburst, 2K), stamp the exact name on it and land it in the series' `_References` (the References
  * drawer). A sheet made outside the app with the skill can be attached instead. State lives in
  * `<project>/prep.json`; source images and sheets under `<project>/files/prep/`.
  */
@@ -67,7 +67,7 @@ function mapPaths(prep: PrepFile, to: (file: string) => string): PrepFile {
 		sources: state.sources.map((source) => ({ ...source, file: to(source.file) })),
 		result: state.result && { ...state.result, file: to(state.result.file), ...(state.result.source_file ? { source_file: to(state.result.source_file) } : {}) }
 	}]));
-	return { ...prep, entries };
+	return { ...prep, entries, ...(prep.intake ? { intake: prep.intake.map((image) => ({ ...image, file: to(image.file) })) } : {}) };
 }
 
 export async function readPrep(root: string, projectId: string): Promise<PrepFile> {
@@ -76,12 +76,12 @@ export async function readPrep(root: string, projectId: string): Promise<PrepFil
 		return mapPaths(prep, (file) => localPath(root, projectId, file));
 	} catch { return emptyPrep(); }
 }
-async function writePrep(root: string, projectId: string, prep: PrepFile): Promise<PrepFile> {
+export async function writePrep(root: string, projectId: string, prep: PrepFile): Promise<PrepFile> {
 	const valid = prepFileSchema.parse(prep);
 	await writeFile(prepPath(root, projectId), JSON.stringify(mapPaths(valid, (file) => storedPath(root, projectId, file)), null, '\t'), 'utf8');
 	return valid;
 }
-async function update(root: string, projectId: string, key: string, change: (state: PrepState) => PrepState): Promise<PrepFile> {
+export async function update(root: string, projectId: string, key: string, change: (state: PrepState) => PrepState): Promise<PrepFile> {
 	const prep = await readPrep(root, projectId);
 	const previous = prep.entries[key] ?? emptyState();
 	const next = change(previous);
@@ -94,7 +94,7 @@ export interface PrepVersion { id: string; name?: string; url: string; made_at: 
 export interface PrepView { entry: PrepEntry; state: PrepState; template: string; current: { url: string } | null; versions: PrepVersion[] }
 
 type PrepContextDeps = Pick<PrepDeps, 'projectRoot' | 'series'> & Partial<Pick<PrepDeps, 'store'>>;
-async function prepContext(deps: PrepContextDeps, project: Project) {
+export async function prepContext(deps: PrepContextDeps, project: Project) {
 	const sourceId = project.production.story_plan?.prep_source_project_id;
 	const source = sourceId && sourceId !== project.project_id ? await deps.store?.readProject(sourceId) : null;
 	if (sourceId && !source) throw new Error('The reference project is unavailable; choose another reference project');
@@ -109,8 +109,9 @@ async function prepContext(deps: PrepContextDeps, project: Project) {
 function ownEntries(scenes: PrepScene[], record: SeriesRecord | null, prep: PrepFile): PrepEntry[] {
 	const entries = prepEntries(scenes, record?.references?.items ?? [], prep.props);
 	for (const custom of prep.custom_entries ?? []) {
-		if (entries.some(entry => entry.kind === custom.kind && entry.name.toLowerCase() === custom.name.toLowerCase())) continue;
-		entries.push({ key: `${custom.kind}:${custom.name}`, kind: custom.kind, name: custom.name, role: '', reference_page_id: null, scenes: [] });
+		if (entries.some(entry => (custom.reference_page_id && entry.key === custom.reference_page_id) || (entry.kind === custom.kind && sameName(entry.name, custom.name)))) continue;
+		const page = custom.reference_page_id ?? null;
+		entries.push({ key: page ?? `${custom.kind}:${custom.name}`, kind: custom.kind, name: custom.name, role: '', reference_page_id: page, scenes: [] });
 	}
 	return entries;
 }
@@ -133,7 +134,7 @@ function mergeEntries(entries: PrepEntry[], more: PrepEntry[]): PrepEntry[] {
 	return [...entries, ...more.filter(entry => !entries.some(have => same(have, entry)))].map((entry, i) => ({ entry, i })).sort((a, b) => order[a.entry.kind] - order[b.entry.kind] || a.i - b.i).map(({ entry }) => entry);
 }
 
-export async function prepView(deps: PrepContextDeps, project: Project): Promise<{ ok: true; items: PrepView[]; props: string[]; reference_project: { project_id: string; title: string } | null } | Failure> {
+export async function prepView(deps: PrepContextDeps, project: Project): Promise<{ ok: true; items: PrepView[]; props: string[]; scenes: PrepScene[]; prep: PrepFile; reference_project: { project_id: string; title: string } | null } | Failure> {
 	const { source, record, inherited, scenes } = await prepContext(deps, project);
 	const prep = await readPrep(deps.projectRoot, project.project_id);
 	const entries = source ? mergeEntries(ownEntries(scenes, record, prep), await referenceProjectEntries(deps, source, inherited)) : ownEntries(scenes, record, prep);
@@ -165,10 +166,10 @@ export async function prepView(deps: PrepContextDeps, project: Project): Promise
 		const inheritedResult = inherited?.entries[entry.key]?.result;
 		return { entry, state: visible, versions, template: templateFor(entry.kind, state.sources.length > 0), current: inheritedResult ? { url: `${inheritedResult.url.split('?')[0]}?v=${encodeURIComponent(inheritedResult.made_at)}` } : file && record ? { url: `/api/series/${record.series_id}/references?page_id=${entry.reference_page_id}` } : null };
 	});
-	return { ok: true, items, props: prep.props, reference_project: source ? { project_id: source.project_id, title: source.title } : null };
+	return { ok: true, items, props: prep.props, scenes, prep, reference_project: source ? { project_id: source.project_id, title: source.title } : null };
 }
 
-async function findEntry(deps: PrepContextDeps, project: Project, key: string): Promise<{ ok: true; view: PrepView; record: SeriesRecord | null } | Failure> {
+export async function findEntry(deps: PrepContextDeps, project: Project, key: string): Promise<{ ok: true; view: PrepView; record: SeriesRecord | null } | Failure> {
 	const listed = await prepView(deps, project);
 	if (!listed.ok) return listed;
 	const view = listed.items.find((item) => item.entry.key === key);
@@ -176,12 +177,23 @@ async function findEntry(deps: PrepContextDeps, project: Project, key: string): 
 	return { ok: true, view, record: (await prepContext(deps, project)).record };
 }
 
-export async function addPrepEntry(deps: Pick<PrepDeps, 'projectRoot'>, projectId: string, kind: PrepKind, name: string): Promise<PrepFile> {
+/**
+ * Lists an entry in this project's Prep. The app adds one only through `addReference` (drift.ts), after its Notion
+ * References page exists, and passes that page id: the entry is keyed by it, and any Prep work kept under the
+ * entry's old `<kind>:<name>` key (an entry found in the story) moves with it.
+ */
+export async function addPrepEntry(deps: Pick<PrepDeps, 'projectRoot'>, projectId: string, kind: PrepKind, name: string, referencePageId?: string, formerNames: string[] = []): Promise<PrepFile> {
 	const prep = await readPrep(deps.projectRoot, projectId);
 	const clean = name.trim();
+	// `formerNames`: the spellings it had in Prep before the operator settled its name (Drift 03), so its work moves with it.
+	const names = [clean, ...formerNames];
+	const same = (entry: { kind: PrepKind; name: string }) => entry.kind === kind && names.some((one) => sameName(entry.name, one));
 	const custom = prep.custom_entries ?? [];
-	if (custom.some(entry => entry.kind === kind && entry.name.toLowerCase() === clean.toLowerCase())) return prep;
-	return writePrep(deps.projectRoot, projectId, { ...prep, custom_entries: [...custom, { kind, name: clean }] });
+	if (!referencePageId) return custom.some(same) ? prep : writePrep(deps.projectRoot, projectId, { ...prep, custom_entries: [...custom, { kind, name: clean }] });
+	const entries = { ...prep.entries };
+	const oldKey = Object.keys(entries).find(key => key.startsWith(`${kind}:`) && same({ kind, name: key.slice(kind.length + 1) }));
+	if (oldKey && !entries[referencePageId]) { entries[referencePageId] = entries[oldKey]; delete entries[oldKey]; }
+	return writePrep(deps.projectRoot, projectId, { ...prep, entries, custom_entries: [...custom.filter(entry => !same(entry)), { kind, name: clean, reference_page_id: referencePageId }] });
 }
 
 export async function setPrepWorkflow(deps: PrepContextDeps, project: Project, key: string, input: { stage?: NonNullable<PrepState['workflow']>['stage']; approved_source_url?: string | null; confirm?: boolean }): Promise<{ ok: true; prep: PrepFile } | Failure> {
@@ -205,12 +217,6 @@ export async function setSheetInputs(deps: PrepContextDeps, project: Project, ke
 	if (found.view.entry.kind !== 'character' || found.view.state.workflow?.stage !== 'sheet') return fail(400, 'Choose the character sheet step first');
 	const sheet_inputs = characterSheetInputsSchema.parse(input);
 	return { ok: true, prep: await update(deps.projectRoot, project.project_id, key, state => ({ ...state, sheet_inputs, workflow: { ...found.view.state.workflow!, confirmed: false }, prompt: null, prompt_edited: false })) };
-}
-
-export async function addProp(deps: Pick<PrepDeps, 'projectRoot'>, projectId: string, name: string): Promise<PrepFile> {
-	const prep = await readPrep(deps.projectRoot, projectId);
-	const clean = name.trim().slice(0, 200);
-	return writePrep(deps.projectRoot, projectId, { ...prep, props: prep.props.includes(clean) ? prep.props : [...prep.props, clean] });
 }
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
@@ -289,6 +295,7 @@ async function skillSystem(builder?: PrepState['workflow']): Promise<string> {
 
 function entryContext(view: PrepView, project: Project, record: SeriesRecord | null): string {
 	const scenes = (project.series?.scenes ?? []).filter((scene) => view.entry.scenes.some((s) => s.page_id === scene.page_id));
+	const attached = renderSources(view.state);
 	const mentions = scenes.map((scene) => {
 		const text = [scene.summary, scene.story_beats].join('\n');
 		const first = view.entry.name.split(/\s+/)[0];
@@ -299,7 +306,7 @@ function entryContext(view: PrepView, project: Project, record: SeriesRecord | n
 	return [
 		`Reference: ${view.entry.name} (${view.entry.kind})${view.entry.role ? ` — ${view.entry.role}` : ''}`,
 		`Template: ${view.template}`,
-		`Source images attached: ${view.state.sources.length ? view.state.sources.map((s, i) => `image ${i + 1} = ${s.name}`).join(', ') : 'none'}`,
+		`Source images attached to the render: ${attached.length ? attached.map((s, i) => `image ${i + 1} = ${s.name}`).join(', ') : 'none'}`,
 		`The season (setting and look):\n${story}`,
 		`Scenes in this episode that use it:\n${mentions || '(none listed)'}`
 		, `This production's story and direction:\n${project.production.premise}`
@@ -312,9 +319,9 @@ function zPrompt(value: unknown): string {
 	return prompt;
 }
 
-async function sourceImages(state: PrepState): Promise<ModelImage[]> {
+async function sourceImages(state: PrepState, sources = state.sources): Promise<ModelImage[]> {
 	const out: ModelImage[] = [];
-	for (const source of state.sources.slice(0, 6)) {
+	for (const source of sources.slice(0, 6)) {
 		const ext = extname(source.file).toLowerCase();
 		try { out.push({ data: new Uint8Array(await readFile(source.file)), mediaType: ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg' }); } catch { /* a missing file is skipped */ }
 	}
@@ -380,7 +387,7 @@ export async function saveSpec(deps: Pick<PrepDeps, 'projectRoot' | 'series'>, p
 /** The identity and hand-off fields a character spec carries (ONE SHOT settings-and-qc.md, File 11). */
 const IDENTITY_FIELDS = ', "identity": {"sex": "male|female|…", "age": 19, "height_cm": 178, "build": "lean wiry free-runner", "face": "the face in one clause", "eyes": "amber eyes", "hair": "bleached platinum curls", "marks": "two silver lower-lip rings"}, "owned_element": "what supernatural element is theirs, or empty", "owned_colour": {"name": "amber", "hex": "#D98A2B"}, "powers": ["named powers, stable names"], "ownership_lock": "one sentence: how the element shows physically and what it is never mistaken for"';
 /** How the writer splits the attached images (ONE SHOT settings-and-qc: every reference image gets exactly one job, named). */
-const IMAGE_JOBS = 'Look at every attached image and give each one exactly one job, named in the prompt as "Image N controls …" (never "combine these naturally"). The image with the closest, sharpest view of the face controls the face; the image that shows the whole body best controls the body: build, muscle, proportions (leg length against torso) and the wardrobe as it sits on the body. Any other image gets its own named job, or is named as not used. Take no background, weather or light from any image.';
+const IMAGE_JOBS = 'Image 1 is the one reference attached (one reference beats several): name its job in the prompt as "Image 1 controls …", and say plainly what to keep from it and what to fix or change. Take no background, weather or light from it.';
 const IDENTITY_RULES = '\nEvery character has an age and a height in centimetres: take them from the story, a data card on a source image, or the build you can see; never leave them out. Write face, eyes, hair and marks as short clauses, the way the CHARACTER hand-off line reads.';
 
 /** The look sections every character sheet prompt carries (oneshot-image-prompts output format). */
@@ -388,8 +395,11 @@ export const SHEET_SECTIONS = ['GRADE', 'CAMERA', 'REALISM', 'LOCKS', 'AVOID'] a
 
 /** QC on a reference prompt before the approval card (V1S-374). */
 export function prepQc(prompt: string, view: PrepView): string[] {
-	if (view.state.workflow) return joeyPromptIssues(prompt, view.state);
-	const out: string[] = [];
+	const words = needsCleanWording(view.state.image_model) ? highFrequencyWords(prompt) : [];
+	const wording = words.length ? [`${IMAGE_MODELS[view.state.image_model].label} comes back splotchy with high-frequency wording: take out ${words.map((word) => `"${word}"`).join(', ')} (they may only appear under AVOID)`] : [];
+	if (view.state.workflow) return [...joeyPromptIssues(prompt, view.state), ...wording];
+	const out: string[] = [...wording];
+	const attached = renderSources(view.state);
 	const preserveBody = !!view.state.body_source_url;
 	if (!prompt.includes(view.entry.name)) out.push(`The prompt must call it by its exact name, "${view.entry.name}"`);
 	if (/\bneon\b/i.test(prompt)) out.push('The prompt uses the word "neon"; describe the light another way');
@@ -404,7 +414,7 @@ export function prepQc(prompt: string, view: PrepView): string[] {
 	}
 	if (view.entry.kind === 'character') {
 		// Everything but the AVOID line: those words may appear there as things to avoid.
-		const said = prompt.split('\n').filter((line) => !/^\s*\**AVOID\**\s*:/i.test(line)).join('\n');
+		const said = saidOutsideAvoid(prompt);
 		if (/black[- ]and[- ]white|monochrome|greyscale|grayscale|desaturat|faded|washed[- ]out/i.test(said)) out.push('The sheet must be in full natural colour like the rest of the cast; take out "monochrome", "desaturated", "faded" or "black and white" (they may only appear under AVOID)');
 		if (!/^\s*\**AVOID\**\s*:.*\bfangs?\b/im.test(prompt)) out.push('Fangs must be listed under AVOID: no vampire teeth on any sheet');
 		if (preserveBody) {
@@ -416,8 +426,8 @@ export function prepQc(prompt: string, view: PrepView): string[] {
 	}
 	// The skill's look blocks, each as its own labelled section, so every sheet says how it should look.
 	if (view.entry.kind === 'character') for (const section of SHEET_SECTIONS) if (!new RegExp(`^\\s*\\**${section}\\**\\s*:`, 'mi').test(prompt)) out.push(`The ${section} section is missing ("${section}: …" on its own line)`);
-	for (const [i, source] of view.state.sources.entries()) if (!new RegExp(`\\bimage ${i + 1}\\b`, 'i').test(prompt) && view.state.sources.length) { out.push(`Source image ${i + 1} (${source.name}) is attached but the prompt never names "image ${i + 1}"`); break; }
-	if (view.state.sources.length > 1 && !/\bimage \d+ controls\b/i.test(prompt)) out.push('Give each attached image its one job in the prompt ("Image N controls …")');
+	for (const [i, source] of attached.entries()) if (!new RegExp(`\\bimage ${i + 1}\\b`, 'i').test(prompt)) { out.push(`Source image ${i + 1} (${source.name}) is attached but the prompt never names "image ${i + 1}"`); break; }
+	if (attached.length > 1 && !/\bimage \d+ controls\b/i.test(prompt)) out.push('Give each attached image its one job in the prompt ("Image N controls …")');
 	return out;
 }
 
@@ -455,13 +465,25 @@ export async function writePrompt(deps: PrepDeps, project: Project, key: string)
 		const client = await deps.agent(project);
 		if (!client) return fail(503, 'No Agent model is configured');
 		const { workflow, spec, sources } = view.state;
-		const prompt = await generateStructured(client, { system: await skillSystem(workflow), prompt: `Write the full image prompt for the confirmed ${workflow.stage} task. Return JSON only {"prompt":"the whole prompt"}. Follow the skill's complete structure and verbatim closes. Do not put names, image tags, aspect ratios or ages in the image prompt. Metadata names remain outside it. Do not append the older ONE SHOT hand-off line. Render photoreal unless the owner explicitly requests animation.\nFacts:\n${JSON.stringify(spec)}\nApproved predecessor reference: ${workflow.approved_source_url ?? 'none required at this station'}\nAttached references in order:\n${sources.map((source, i) => `${i + 1}: ${source.name}${source.url === workflow.approved_source_url ? ' (approved predecessor)' : ''}`).join('\n')}\nProduction context:\n${entryContext(view, project, found.record)}`, images: await sourceImages(view.state), maxOutputTokens: 6000, timeoutMs: 180_000 }, value => zPrompt(value));
-		const issues = prepQc(prompt, view);
+		const attached = renderSources(view.state);
+		const cleanWording = needsCleanWording(view.state.image_model);
+		const references = attached.length
+			? `Attached to the render, in order:\n${attached.map((source, i) => `${i + 1}: ${source.name}${source.url === workflow.approved_source_url ? ' (approved predecessor)' : ''}`).join('\n')}`
+			: `Nothing is attached to the render: it is text only (a location prompt works best with no reference), so describe the place fully in words.${sources.length ? ` The sources are shown to you only to look at:\n${sources.map((source, i) => `${i + 1}: ${source.name}`).join('\n')}` : ''}`;
+		const finish = cleanWording ? `\nThe render is ${IMAGE_MODELS[view.state.image_model].label}. ${WORDING_26} This overrides the skill's finish lines and contrast doctrine: keep their lens, film rendition, lifted blacks and low contrast, but write no grain and no micro contrast or razor texture.` : '';
+		const ask = `Write the full image prompt for the confirmed ${workflow.stage} task. Return JSON only {"prompt":"the whole prompt"}. Follow the skill's complete structure and verbatim closes. Do not put names, image tags, aspect ratios or ages in the image prompt. Metadata names remain outside it. Do not append the older ONE SHOT hand-off line. Render photoreal unless the owner explicitly requests animation.${finish}\nFacts:\n${JSON.stringify(spec)}\nApproved predecessor reference: ${workflow.approved_source_url ?? 'none required at this station'}\n${references}\nProduction context:\n${entryContext(view, project, found.record)}`;
+		const system = await skillSystem(workflow);
+		const images = await sourceImages(view.state);
+		const write = async (text: string) => { const prompt = await generateStructured(client, { system, prompt: text, images, maxOutputTokens: 6000, timeoutMs: 180_000 }, value => zPrompt(value)); return cleanWording ? soften26(prompt) : prompt; };
+		let prompt = await write(ask);
+		let issues = prepQc(prompt, view);
+		for (let round = 0; issues.length && round < 2; round++, issues = prepQc(prompt, view)) prompt = await write(`${ask}\n\nYOUR PROMPT:\n${prompt}\n\nTHE QC FOUND (fix every one, change nothing else):\n${issues.map((issue) => `- ${issue}`).join('\n')}\n\nReturn JSON only {"prompt":"the whole corrected prompt"}`);
 		if (issues.length) return fail(422, 'The reference prompt needs correction', issues);
 		return { ok: true, prep: await update(deps.projectRoot, project.project_id, key, state => ({ ...state, workflow, prompt, prompt_edited: false })) };
 	}
 	const preserveBody = view.entry.kind === 'character' && !!view.state.body_source_url;
-	const bodyIndex = view.state.sources.findIndex((source) => source.url === view.state.body_source_url) + 1;
+	const attached = renderSources(view.state);
+	const bodyIndex = attached.findIndex((source) => source.url === view.state.body_source_url) + 1;
 	if (preserveBody && !bodyIndex) return fail(400, 'The selected body reference is no longer attached');
 	const gaps = factsGaps(view.state.spec, view.entry.kind, preserveBody);
 	if (!view.state.spec || gaps.length) return fail(400, `Fill in ${gaps.join(', ')} first`);
@@ -470,16 +492,16 @@ export async function writePrompt(deps: PrepDeps, project: Project, key: string)
 		: 'NO BODY REFERENCE: the attached images, if any, control the face or wardrobe only. Create a detailed coherent body from the facts: height in centimetres, build and natural proportions. Use the same full-person scale and foot baseline for front and rear; omit the front head above the collarbones without enlarging or moving the body upward, leaving empty background above the shoulders. Do not pretend an unseen body is being preserved.';
 	const client = await deps.agent(project);
 	if (!client) return fail(503, 'No Agent model is set up for this project (Settings)');
-	const ask = `${entryContext(view, project, found.record)}\n\nTHE FACTS (what the pictures cannot say):\n${factsText(view.state.spec, preserveBody)}\n\nWrite the finished image prompt with template ${view.template}, exactly as the skill's output format says, for ${IMAGE_MODELS[view.state.image_model].label} at 2K${'quality' in IMAGE_MODELS[view.state.image_model] ? ', high quality' : ''}. Call it by its exact name. ${view.state.sources.length ? `${view.state.sources.length} source image${view.state.sources.length > 1 ? 's are' : ' is'} attached, in this order: ${view.state.sources.map((s, i) => `image ${i + 1}`).join(', ')}; refer to them as "image 1", "image 2"… exactly. ${IMAGE_JOBS}` : 'No images are attached.'}${view.entry.kind === 'character' ? ` The first (left) panel is the straight-on face close-up: face square to the camera, looking into the lens, never three-quarter. Every character sheet sits on the house near-white seamless studio backdrop, the same for the whole cast: never a location, a night exterior or a dark studio (the season look is for shots, not sheets). Give the look as its own labelled sections, each on its own line: GRADE:, CAMERA:, REALISM:, LOCKS: and AVOID:. GRADE is muted natural colour like the rest of the cast: true skin tones and real clothing colours, gently muted. ${bodyInstructions} Mouth closed. Keep AVOID short; it lists fangs and leg lengthening. The SUBJECT takes age from the facts and its looks from the images. When a body reference is selected, omit all body descriptions and measurements. End the prompt with this CHARACTER hand-off line, word for word, on its own line: ${handOffLine(view.state.spec, preserveBody)}` : ''} Never use the word "neon", not even in the AVOID line. Return only JSON: {"prompt": "the whole prompt"}`;
+	const ask = `${entryContext(view, project, found.record)}\n\nTHE FACTS (what the pictures cannot say):\n${factsText(view.state.spec, preserveBody)}\n\nWrite the finished image prompt with template ${view.template}, exactly as the skill's output format says, for ${IMAGE_MODELS[view.state.image_model].label} at 2K${'quality' in IMAGE_MODELS[view.state.image_model] ? ', high quality' : ''}. Call it by its exact name. ${attached.length ? `${attached.length} source image${attached.length > 1 ? 's are' : ' is'} attached, in this order: ${attached.map((s, i) => `image ${i + 1}`).join(', ')}; refer to ${attached.length > 1 ? 'them as "image 1", "image 2"…' : 'it as "image 1"'} exactly. ${IMAGE_JOBS}` : 'No images are attached.'}${view.entry.kind === 'character' ? ` The first (left) panel is the straight-on face close-up: face square to the camera, looking into the lens, never three-quarter. Every character sheet sits on the house near-white seamless studio backdrop, the same for the whole cast: never a location, a night exterior or a dark studio (the season look is for shots, not sheets). Give the look as its own labelled sections, each on its own line: GRADE:, CAMERA:, REALISM:, LOCKS: and AVOID:. GRADE is muted natural colour like the rest of the cast: true skin tones and real clothing colours, gently muted. ${bodyInstructions} Mouth closed. Keep AVOID short; it lists fangs and leg lengthening. The SUBJECT takes age from the facts and its looks from the images. When a body reference is selected, omit all body descriptions and measurements. End the prompt with this CHARACTER hand-off line, word for word, on its own line: ${handOffLine(view.state.spec, preserveBody)}` : ''} Never use the word "neon", not even in the AVOID line.${needsCleanWording(view.state.image_model) ? ` ${WORDING_26} This overrides any grain or micro-detail line in the skill or the house look.` : ''} Return only JSON: {"prompt": "the whole prompt"}`;
 	const system = await skillSystem();
 	const parse = (value: unknown) => {
 		// The skill's output format puts the prompt in a "copy box"; the fences are not part of the prompt.
 		const text = String((value as { prompt?: unknown })?.prompt ?? '').replace(/^\s*```[\w-]*\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 		if (text.length < 80) throw new Error('prompt: too short');
-		return { prompt: text };
+		return { prompt: needsCleanWording(view.state.image_model) ? soften26(text) : text };
 	};
 	// The writer sees the images themselves: that is how it gives each one its job.
-	const images = await sourceImages(view.state);
+	const images = await sourceImages(view.state, attached);
 	let { prompt } = await generateStructured(client, { system, prompt: ask, images, maxOutputTokens: 3000, timeoutMs: 180_000 }, parse);
 	// The QC runs before the operator sees the card; the Agent fixes what it finds itself (up to two rounds).
 	for (let round = 0, issues = prepQc(prompt, view); issues.length && round < 2; round++, issues = prepQc(prompt, view)) {
@@ -497,21 +519,30 @@ export async function editPrompt(deps: Pick<PrepDeps, 'projectRoot'>, projectId:
 
 // ---- make it: approval card, send, settle ----
 const ASPECTS = new Set(['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9', '4:5', '5:4']);
-/** The skill's output ends with a SETTINGS line naming the aspect ("GPT Image 2.5, 3:2 landscape"); else the kind's default. */
+/** The skill's output ends with a SETTINGS line naming the aspect ("ChatGPT Image 2.6, 3:2 landscape"); else the kind's default. */
 export function aspectOf(prompt: string | null, kind: PrepView['entry']['kind']): string {
 	// Every character sheet is 16:9, so the drawer's headshot (the left third) is the same frame for everyone.
 	if (kind === 'character') return '16:9';
 	const named = prompt?.match(/^SETTINGS:[^\n]*?\b(\d{1,2}:\d{1,2})\b/m)?.[1];
 	return named && ASPECTS.has(named) ? named : prepAspect(kind);
 }
-function sheetSources(state: PrepState) {
-	if (state.workflow?.builder !== 'castkit-v1' || state.workflow.stage !== 'sheet') return state.sources;
-	return [state.workflow.approved_source_url, state.sheet_inputs?.wardrobe_source_url].flatMap(url => state.sources.find(source => source.url === url) ?? []);
+/**
+ * What a render attaches (V1S-522). One reference, even a poor one, plus a prompt saying what to fix beats several:
+ * the approved predecessor or the chosen body reference, else the first source. A Scenecraft environment master is
+ * text only (the sources stay in Prep to look at). The Castkit sheet keeps its fixed identity + wardrobe pair.
+ */
+export function renderSources(state: PrepState): PrepState['sources'] {
+	const flow = state.workflow;
+	const find = (url: string | null | undefined) => state.sources.filter((source) => source.url === url);
+	if (flow?.builder === 'castkit-v1' && flow.stage === 'sheet') return [flow.approved_source_url, state.sheet_inputs?.wardrobe_source_url].flatMap(url => find(url));
+	if (flow?.builder === 'scenecraft-v1' && flow.stage === 'environment') return [];
+	const chosen = flow ? find(flow.approved_source_url) : find(state.body_source_url);
+	return (chosen.length ? chosen : state.sources).slice(0, 1);
 }
 const stillInput = (view: PrepView) => ({
 	model: view.state.image_model,
 	prompt: view.state.prompt ?? '',
-	attached: sheetSources(view.state).map((source, i) => ({ name: `${view.entry.name} — source image ${i + 1} (${source.name})`, file: source.file, url: source.url })),
+	attached: renderSources(view.state).map((source, i) => ({ name: `${view.entry.name} — source image ${i + 1} (${source.name})`, file: source.file, url: source.url })),
 	aspect_ratio: view.state.workflow?.builder === 'castkit-v1' && view.state.workflow.stage !== 'sheet' ? '3:4' : aspectOf(view.state.prompt, view.entry.kind),
 	blocked: view.state.prompt ? prepQc(view.state.prompt, view) : ['Write the prompt first']
 });
@@ -561,7 +592,7 @@ async function land(deps: PrepDeps, project: Project, view: PrepView, file: stri
 	else if (!pageId) note = `Add a "${view.entry.name}" row to the series' References in Notion (Kind ${view.entry.kind}) and re-sync; then attach this sheet to put it in the drawer.`;
 	else if (!deps.references) note = 'Review Room is not configured, so the sheet stays here.';
 	else {
-		const result = await uploadReference(deps.references, project.series!.series_id, { page_id: pageId, file_name: `${name}.png`, bytes: new Uint8Array(await readFile(stamped)) });
+		const result = await uploadReference(deps.references, project.series!.series_id, { page_id: pageId, file_name: `${name}.png`, bytes: new Uint8Array(await readFile(stamped)), full_size: file });
 		if (!result.ok) note = result.message;
 		else {
 			uploaded = true;
@@ -569,8 +600,7 @@ async function land(deps: PrepDeps, project: Project, view: PrepView, file: stri
 			if (deps.notion) {
 				try {
 					await deps.notion.updatePage(pageId, { 'Name on sheet': { checkbox: true }, 'File name': { rich_text: [{ type: 'text', text: { content: `${name}.png` } }] } });
-					const record = await deps.series.read(project.series!.series_id);
-					if (record?.references) await deps.series.write({ ...record, references: { ...record.references, items: record.references.items.map((item) => (item.page_id === pageId ? { ...item, name_on_sheet: true, file_name: `${name}.png` } : item)) } });
+					await deps.series.update(project.series!.series_id, (record) => (record.references ? { ...record, references: { ...record.references, items: record.references.items.map((item) => (item.page_id === pageId ? { ...item, name_on_sheet: true, file_name: `${name}.png` } : item)) } } : record));
 				} catch (cause) { note = `In the drawer; Notion's Name on sheet could not be ticked: ${cause instanceof Error ? cause.message : 'Notion refused'}`; }
 			}
 		}
@@ -646,7 +676,8 @@ export async function settlePrep(deps: PrepDeps, project: Project, key: string):
 }
 
 /** A sheet made outside the app with the ONE SHOT skill, attached instead of run. */
-export async function attachOutside(deps: PrepDeps, project: Project, key: string, input: { file_name: string; bytes: Uint8Array }): Promise<{ ok: true; prep: PrepFile } | Failure> {
+/** A sheet made outside, saved as a version of the entry and used at once; `use: false` keeps it beside the others until "Use this" (Prep look 4). */
+export async function attachOutside(deps: PrepDeps, project: Project, key: string, input: { file_name: string; bytes: Uint8Array; use?: boolean }): Promise<{ ok: true; prep: PrepFile } | Failure> {
 	const found = await findEntry(deps, project, key);
 	if (!found.ok) return found;
 	const ext = extname(input.file_name).toLowerCase();
@@ -655,7 +686,8 @@ export async function attachOutside(deps: PrepDeps, project: Project, key: strin
 	await mkdir(folder, { recursive: true });
 	const file = join(folder, `${sheetFileName(found.view.entry.name)}-outside-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}${ext}`);
 	await writeFile(file, input.bytes);
-	await update(deps.projectRoot, project.project_id, key, state => ({ ...state, output_names: { ...state.output_names, [basename(file)]: input.file_name.slice(0, 300) } }));
+	const named = await update(deps.projectRoot, project.project_id, key, state => ({ ...state, output_names: { ...state.output_names, [basename(file)]: input.file_name.slice(0, 300) } }));
+	if (input.use === false) return { ok: true, prep: named };
 	try { return { ok: true, prep: await land(deps, project, found.view, file, true) }; }
 	catch (cause) { return fail(400, cause instanceof Error ? cause.message : 'Could not use that sheet'); }
 }

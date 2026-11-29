@@ -4,3 +4,18 @@ bun scripts/check-env.ts || {
 	echo "pre-commit: fix the env documentation above, then commit again." >&2
 	exit 1
 }
+
+# Type check when the commit touches code (doc-only commits stay fast). Deletions count: removing a file can break
+# whatever imported it.
+# The trigger reads what is staged, but `bun run check` type-checks the working tree, not the index: unstaged work
+# with type errors can block a clean commit, and a pass covers the files as they are on disk, not exactly what is
+# committed. Stage or set aside unrelated work before committing when that matters.
+if git diff --cached --name-only --diff-filter=ADMR | grep -Eq '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte)$'; then
+	log=$(mktemp "${TMPDIR:-/tmp}/csp-precommit-check.XXXXXX") || exit 1
+	trap 'rm -f "$log"' EXIT
+	bun run check >"$log" 2>&1 || {
+		tail -60 "$log" >&2
+		echo "pre-commit: bun run check found type errors; fix them, then commit again." >&2
+		exit 1
+	}
+fi

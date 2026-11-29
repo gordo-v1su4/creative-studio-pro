@@ -1,25 +1,20 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { referenceImageUrl } from '$lib/media/reference-images';
+	import { boxesOf, bringIntoView, slideFrom } from './grow-in-place';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { loadClipMetadata, proxyUrl } from '$lib/media/gpu/clipBanks';
 	import ClipHoverPlayer from '$lib/ui/ClipHoverPlayer.svelte';
 	import type { Project, ProductionAsset, ProductionState, StoryCard } from '$lib/domain/schemas';
 	import { pickFor } from '$lib/domain/takes';
-	import { liveSpine } from '$lib/domain/spine';
-	import { cutLength, cutsOf } from '$lib/domain/cuts';
+	import { cutLength } from '$lib/domain/cuts';
 	import SequencePlayer from '$lib/ui/SequencePlayer.svelte';
-	import FinalizePanel from '$lib/ui/FinalizePanel.svelte';
-	import SoundStage from '$lib/ui/SoundStage.svelte';
-	import ExportStage from '$lib/ui/ExportStage.svelte';
-	import BriefPanel from '$lib/ui/BriefPanel.svelte';
-	import TrailerHousePanel from '$lib/ui/TrailerHousePanel.svelte';
+	import CutStage from '$lib/ui/cut/CutStage.svelte';
+	import { cutView } from '$lib/ui/cut/cut-view.svelte';
+	import BriefSheet from '$lib/ui/story/BriefSheet.svelte';
+	import Pitch from '$lib/ui/story/Pitch.svelte';
 	import EpisodeOutline from '$lib/ui/EpisodeOutline.svelte';
 	import PrepWorkspace from '$lib/ui/PrepWorkspace.svelte';
-	import ScorePromptPanel from '$lib/ui/ScorePromptPanel.svelte';
 	import SeasonStructure from '$lib/ui/SeasonStructure.svelte';
 	import StageGatePanel from '$lib/ui/StageGatePanel.svelte';
-	import { finalizable, finalizingIds, oneTakePerDraft } from '$lib/domain/finalize';
-	import { clock } from '$lib/ui/clock.svelte';
 	import { droppedFiles, pickedFiles } from '$lib/ui/dropped-files';
 	import HiggsfieldImport from '$lib/ui/HiggsfieldImport.svelte';
 	import TakeReview from '$lib/ui/TakeReview.svelte';
@@ -32,6 +27,9 @@
 	import { shotRoomLink } from '$lib/domain/review-room-links';
 	import { mergeProduction } from '$lib/domain/merge-production';
 	import PromptSections from '$lib/ui/shots/PromptSections.svelte';
+	import Rerender from '$lib/ui/shots/Rerender.svelte';
+	import { openRerenderFor, renderState, requestSource, type Render } from '$lib/domain/render-queue';
+	import type { RenderProviderId } from '$lib/domain/schemas';
 	import MakeTake from '$lib/ui/shots/MakeTake.svelte';
 	import { ghostSections, imageSections, withGhostSection, withImageSection, type PromptSection } from '$lib/domain/prompt-sections';
 	import { SIZE_WORDS } from '$lib/domain/shot-spec';
@@ -40,18 +38,22 @@
 	import { playItemFor } from '$lib/domain/slate';
 	import { nextCutName } from '$lib/domain/cuts';
 	import { dropLabel, dropMeaning, type DropContext, type DropTarget } from '$lib/domain/drops';
-	import { groupOf, nextGroupName } from '$lib/domain/groups';
+	import { groupOf, MAIN_GROUP, nextGroupName } from '$lib/domain/groups';
+	import { openSection, shotSections, shotsLine } from '$lib/domain/shot-sections';
+	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
 	import { mediaKind } from '$lib/domain/media';
 	import Viewer from '$lib/ui/shots/Viewer.svelte';
-	import type { ReviewStatus } from '$lib/domain/viewer-keys';
-	import { shotCardFacts } from '$lib/domain/shot-card';
+	import { step, type ReviewStatus } from '$lib/domain/viewer-keys';
+	import { shotCardFacts, shotCode } from '$lib/domain/shot-card';
 	import { takesFor } from '$lib/domain/takes';
 
 	export type ProductionTab = 'story' | 'prep' | 'beats' | 'cuts' | 'sound' | 'export';
-	let { project, onUpdated, onAddFiles, onImportRenders, onOpenBoard, tab = $bindable('story'), detailsHost = null, onOpenDetails }: {
+	let { project, onUpdated, onAddFiles, onImportRenders, onOpenBoard, tab = $bindable('story'), detailsHost = null, onOpenDetails, onOpenAgent, onGrown, openGroupId = MAIN_GROUP }: {
 		project: Project; onUpdated: (project: Project) => void;
-		/** Files dropped or picked on the Shots tab: each becomes a new shot (off the spine, not benched). */
-		onAddFiles?: (files: File[], place?: { cardId?: string }) => void;
+		/** Files dropped or picked on the Shots tab: each becomes a new shot (off the spine, not benched), in `groupId` when given. */
+		onAddFiles?: (files: File[], place?: { cardId?: string; groupId?: string }) => void;
+		/** The scene open in the outline: Shots' Scene view shows its shots, and Add shot adds to it. */
+		openGroupId?: string;
 		/** Higgsfield renders picked on the Shots tab (job ids, in the order to add): each becomes a new shot. */
 		onImportRenders?: (jobIds: string[]) => void;
 		onOpenBoard?: (groupId?: string) => void;
@@ -59,7 +61,11 @@
 		/** Where the selected shot's details are shown: the Details tab of the shell's dock. */
 		detailsHost?: HTMLElement | null;
 		/** Asked to bring the Details tab forward. */
-		onOpenDetails?: () => void
+		onOpenDetails?: () => void;
+		/** Asked to bring the dock's Agent tab forward (Cut → Sound's effects pass answers there). */
+		onOpenAgent?: () => void;
+		/** A shot grew in place (true) or shrank back (false): the shell folds the scene list for the room. */
+		onGrown?: (grown: boolean) => void;
 	} = $props();
 
 	let higgsfieldOpen = $state(false);
@@ -70,8 +76,9 @@
 	let shotNotice = $state<{ text: string; undo?: { production: ProductionState; version: number } } | null>(null);
 
 	async function boardCommand(body: Record<string, unknown>): Promise<Project> {
-		const result = (await (await fetch(`/api/projects/${project.project_id}/board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, expected_version: project.version }) })).json()) as { ok: true; data: Project } | { ok: false; error: { message: string } };
+		const result = (await (await fetch(`/api/projects/${project.project_id}/board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, expected_version: project.version }) })).json()) as ({ ok: true; data: Project } | { ok: false; error: { message: string } }) & Record<string, unknown>;
 		if (!result.ok) throw new Error(result.error.message);
+		roomState.keepPick(result);
 		onUpdated(result.data);
 		return result.data;
 	}
@@ -206,9 +213,9 @@
 			if (!body.ok) throw new Error(body.error.message);
 			onUpdated(body.data);
 			const cut = body.data.production.cuts?.find((entry) => entry.cut_id === body.cut_id);
-			notice = cut ? [`"${cut.name}": ${cut.entries.length} entries, ${cutLength(cut).toFixed(1)}s.`, ...body.notes].join(' · ') : null;
+			cutNotice = cut ? [`"${cut.name}": ${cut.entries.length} entries, ${cutLength(cut).toFixed(1)}s.`, ...body.notes].join(' · ') : null;
+			if (body.cut_id) cutView.open(body.cut_id);
 			tab = 'cuts';
-			if (body.cut_id) openCut = { cutId: body.cut_id, version: null };
 		} catch (cause) { scoreError = cause instanceof Error ? cause.message : 'The first cut failed'; }
 		finally { scoreBusy = null; }
 	}
@@ -243,7 +250,7 @@
 		void droppedFiles(event.dataTransfer).then((files) => {
 			const meaning = dropMeaning({ kind: 'files', media: files.map((file) => mediaKind(file.name) ?? 'other') }, target, dropContext);
 			if (meaning.kind === 'new-take') onAddFiles?.(files, { cardId: meaning.cardId });
-			else if (meaning.kind === 'new-shots') onAddFiles?.(files);
+			else if (meaning.kind === 'new-shots') onAddFiles?.(files, addTo ? { groupId: addTo } : undefined);
 			else if (meaning.kind === 'nothing') shotNotice = { text: meaning.why };
 		});
 	}
@@ -251,18 +258,16 @@
 		const input = event.currentTarget as HTMLInputElement;
 		const files = pickedFiles(input.files);
 		input.value = '';
-		onAddFiles?.(files);
+		onAddFiles?.(files, addTo ? { groupId: addTo } : undefined);
 	}
 
 	let busy = $state(false);
 	/** V1S-378: the cut whose Score prompt panel is open. */
-	let scoring = $state<{ cutId: string; name: string } | null>(null);
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 	let draft = $state<ProductionState>({ status: 'empty', title: '', logline: '', premise: '', theme: '', cards: [], assets: [], updated_at: null });
 	let loadedVersion = $state(-1);
 	const unsaved = $derived(JSON.stringify(draft) !== JSON.stringify(project.production));
-	let previewCardId = $state('');
 	const cloneProduction = (value: ProductionState): ProductionState => JSON.parse(JSON.stringify(value)) as ProductionState;
 
 	/** The production the draft was last loaded from: what an unsaved edit is measured against. */
@@ -280,6 +285,42 @@
 		}
 	});
 	let loadedProjectId = '';
+
+	// --- The work bar (Shots look 6): the open scene's code, title and length; Scene / All; Add shot.
+	/** Scene shows the open scene's shots; All shows every scene under its own sticky heading. */
+	let scope = $state<'scene' | 'all'>('scene');
+	const sections = $derived(shotSections(project, draft));
+	const shown = $derived(openSection(sections, openGroupId));
+	/** Where Add shot puts a new shot: the scene on screen (nothing for Main, where new shots go anyway). */
+	const addTo = $derived(scope === 'scene' && shown && shown.groupId !== MAIN_GROUP ? shown.groupId : null);
+	let addOpen = $state(false);
+	let addButton = $state<HTMLButtonElement>();
+	let filesInput = $state<HTMLInputElement>();
+	let folderInput = $state<HTMLInputElement>();
+	function addItem(run: () => void) { addOpen = false; run(); }
+
+	/** Empty shot: a new shot with no take yet, at the end of the scene on screen, selected so its details can be written. */
+	async function addEmptyShot() {
+		if (unsaved) { shotNotice = { text: 'Save the shot being edited first (Save in its details).' }; return; }
+		const cardId = crypto.randomUUID();
+		const card: StoryCard = {
+			card_id: cardId,
+			order: draft.cards.reduce((max, entry) => Math.max(max, entry.order + 1), 0),
+			title: 'New shot',
+			beat: 'Not written yet.',
+			purpose: 'Added by hand on the Shots grid.',
+			duration_ms: 3000,
+			image_prompt: 'None yet (empty shot).',
+			video_prompt: 'None yet (empty shot).',
+			status: 'draft',
+			...(addTo ? { group_id: addTo } : {})
+		};
+		saving = true; error = null;
+		try { await request({ mode: 'save', expected_version: project.version, production: { ...draft, cards: [...draft.cards, card] } }); selectedShotId = cardId; onOpenDetails?.(); }
+		catch (cause) { error = cause instanceof Error ? cause.message : 'Adding the shot failed'; }
+		finally { saving = false; }
+	}
+
 
 	async function request(body: Record<string, unknown>) {
 		const response = await fetch(`/api/projects/${project.project_id}/production`, {
@@ -301,25 +342,30 @@
 		finally { busy = false; }
 	}
 
+	/** Give a project from before the story plan an empty one, so it can be planned level by level. */
+	async function beginPlan() {
+		busy = true; error = null;
+		try {
+			const response = await fetch(`/api/projects/${project.project_id}/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'begin', expected_version: project.version }) });
+			const result = (await response.json()) as { ok: true; data: Project } | { ok: false; error: { message: string } };
+			if (!result.ok) throw new Error(result.error.message);
+			onUpdated(result.data);
+		} catch (cause) { error = cause instanceof Error ? cause.message : 'The story plan could not be started'; }
+		finally { busy = false; }
+	}
+
 	async function save() {
 		saving = true; error = null;
 		try { await request({ mode: 'save', expected_version: project.version, production: draft }); }
 		catch (cause) { error = cause instanceof Error ? cause.message : 'Production save failed'; }
 		finally { saving = false; }
 	}
-	async function continueToPrep() {
-		saving = true; error = null;
-		try { await request({ mode: 'save', expected_version: project.version, production: draft }); tab = 'prep'; }
-		catch (cause) { error = cause instanceof Error ? cause.message : 'Could not save before continuing'; }
-		finally { saving = false; }
-	}
-
 	// The selected shot: the grid marks it, the band shows its takes, the dock's Details tab edits it.
 	let selectedShotId = $state('');
 	let pickBusy = $state(false);
 	const selectedShot = $derived(draft.cards.find((card) => card.card_id === selectedShotId) ?? null);
 	const selectedPick = $derived(selectedShot ? pickFor(draft, selectedShot) : null);
-	const selectedFacts = $derived(selectedShot ? shotCardFacts(selectedShot, draft.assets, selectedPick?.asset_id ?? null) : null);
+	const selectedFacts = $derived(selectedShot ? shotCardFacts(selectedShot, draft.assets, selectedPick?.asset_id ?? null, shotCode(project, selectedShot)) : null);
 
 	// Details: the selected shot's spec and prompts in the sections of the skill that wrote them.
 	const specRows = $derived.by((): PromptSection[] => {
@@ -357,7 +403,7 @@
 		updateCard(card.card_id, { image_prompt: key === 'all' ? text : withImageSection(card.image_prompt, key, text) });
 	}
 
-	/** The viewer is open over the grid (Space, or a double-click on a shot). */
+	/** The viewer is open over the grid (Space on a shot). */
 	let viewerOpen = $state(false);
 	// Selecting a shot fetches its pick's proxy, so the viewer has it by the time Space is pressed.
 	$effect(() => { if (selectedPick?.kind === 'video') void fetch(proxyUrl(selectedPick.url)).catch(() => null); });
@@ -431,6 +477,33 @@
 		finally { pickBusy = false; }
 	}
 
+	// The render queue up to approval (slice 8): "Queue re-render" in the viewer's review block.
+	type RenderProviderInfo = { id: RenderProviderId; label: string; models: Array<{ id: string; label: string; kind: 'video' | 'still'; wired: boolean }>; resolutions: string[]; setup: { ready: true } | { ready: false; reason: string } };
+	let renderProviders = $state<RenderProviderInfo[]>([]);
+	let renderBusy = $state(false);
+	$effect(() => {
+		if (!viewerOpen || renderProviders.length) return;
+		void fetch(`/api/projects/${project.project_id}/renders`).then((response) => response.json()).then((body: { providers?: RenderProviderInfo[] }) => { renderProviders = body.providers ?? []; }).catch(() => null);
+	});
+	async function renderAction(body: Record<string, unknown>): Promise<Render | null> {
+		if (renderBusy) return null;
+		renderBusy = true; error = null;
+		try {
+			const response = await fetch(`/api/projects/${project.project_id}/renders`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, expected_version: project.version }) });
+			const result = (await response.json().catch(() => null)) as { ok?: boolean; data?: Project; render?: Render | null; error?: { message?: string } } | null;
+			if (!result?.ok || !result.data) { error = result?.error?.message ?? 'The render queue could not be changed'; return null; }
+			onUpdated(result.data);
+			return result.render ?? null;
+		} finally { renderBusy = false; }
+	}
+	/** Queue, or ask again with other words; an entry that is drafting goes straight to the Agent. */
+	async function askRerender(body: Record<string, unknown>) {
+		const entry = await renderAction(body);
+		if (!entry || renderState(entry) !== 'drafting') return;
+		await tick();
+		await renderAction({ action: 'draft', render_id: entry.request_id });
+	}
+
 	/** The notes reviewers left on a take's shot in Review Room; none when it is not stored there or cannot be read. */
 	async function notesFor(take: { asset_id: string }) {
 		const response = await fetch(`/api/projects/${project.project_id}/review-room`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'notes', take_id: take.asset_id }) });
@@ -446,13 +519,108 @@
 		onOpenDetails?.();
 	}
 
-	/** Space on the Shots grid opens the viewer on the selected shot. */
+	// Growing a shot in place (Shots look 7, GitHub #53 / V1S-532): double-click or Enter grows the shot to span three
+	// columns, playing its pick full-frame; the other cards move aside over 260ms. Esc, Enter or another double-click
+	// shrinks it; up and down step to the next shot and the grown card moves with them.
+	let grownId = $state('');
+	let playing = $state(true);
+	let muted = $state(false);
+	let gridBox = $state<HTMLElement | null>(null);
+	let gridWidth = $state(0);
+	let gridHeight = $state(0);
+	/** Set for the moment a grow lays out, so the shell's columns snap instead of sliding under the animation. */
+	let sizing = $state(false);
+	const GAP = 6;
+	/** The room the frame under the pointer needs under the lanes (a 160px 16:9 frame and its timecode). */
+	const PREVIEW = 116;
+	/** Measured on the grown card: its height besides the picture, and its height under the lanes. */
+	let around = $state({ rest: 172, below: 86 });
+	let growRows = $state(1);
+	const columns = $derived(Math.max(1, Math.floor((gridWidth - 16 + GAP) / (190 + GAP))));
+	const growSpan = $derived(Math.min(3, columns));
+	/** The grown picture's width: as wide as its columns, or as wide as fits the grid's height with room for the preview. */
+	const playerWidth = $derived.by(() => {
+		const column = (gridWidth - 16 - (columns - 1) * GAP) / columns;
+		const card = growSpan * column + (growSpan - 1) * GAP - 12;
+		const fit = gridHeight - 14 - (scope === 'all' ? 44 : 0) - around.rest - Math.max(0, PREVIEW - around.below);
+		return Math.max(Math.min(card, 160), Math.min(card, (fit * 16) / 9));
+	});
+	/** The shots in the order the grid shows them, which up and down walk. */
+	const gridCards = $derived(scope === 'scene' ? (shown?.cards ?? []) : sections.flatMap((section) => section.cards));
+
+	const cardsOnGrid = () => [...(gridBox?.querySelectorAll<HTMLElement>('.shot[data-shot]') ?? [])];
+	/** Measures the grown card and gives it the rows its height covers, so the cards beside it pack tight. */
+	async function settleGrown() {
+		await tick();
+		const card = gridBox?.querySelector<HTMLElement>('.shot.grown');
+		if (!card) return;
+		const picture = card.querySelector<HTMLElement>('.picture');
+		const lanes = card.querySelector<HTMLElement>('.scrub');
+		const rest = card.offsetHeight - (picture?.offsetHeight ?? 0);
+		// Boxes, scaled back by the card's own: it may be mid-slide (a transform), which offsets would not survive.
+		const box = card.getBoundingClientRect();
+		const below = lanes && box.height ? ((box.bottom - lanes.getBoundingClientRect().bottom) * card.offsetHeight) / box.height : around.below;
+		if (Math.abs(rest - around.rest) > 1 || Math.abs(below - around.below) > 1) { around = { rest, below }; await tick(); }
+		const other = gridBox?.querySelector<HTMLElement>('.shot[data-shot]:not(.grown)');
+		growRows = other && columns > growSpan ? Math.max(1, Math.ceil((card.offsetHeight + GAP) / (other.offsetHeight + GAP))) : 1;
+		await tick();
+	}
+	/** Changes the grid and slides every card from where it was to where it lands. */
+	async function moveCards(change: () => void) {
+		const keyOf = (card: HTMLElement) => card.dataset.shot;
+		const before = boxesOf(cardsOnGrid(), keyOf);
+		sizing = true;
+		change();
+		await settleGrown();
+		slideFrom(before, cardsOnGrid(), keyOf);
+		requestAnimationFrame(() => (sizing = false));
+		const grownCard = gridBox?.querySelector<HTMLElement>('.shot.grown');
+		if (grownCard && gridBox) {
+			if (!grownCard.contains(document.activeElement)) grownCard.focus({ preventScroll: true });
+			bringIntoView(gridBox, grownCard, scope === 'all' ? 44 : 8, Math.max(8, PREVIEW - around.below));
+		}
+	}
+	/** Grows a shot in place, or shrinks it when it is the one grown. */
+	function toggleGrown(cardId: string) {
+		const growing = grownId !== cardId;
+		void moveCards(() => {
+			selectedShotId = cardId;
+			if (growing) { playing = true; growRows = 1; }
+			if (growing !== !!grownId) onGrown?.(growing);
+			grownId = growing ? cardId : '';
+		});
+	}
+	/** Up and down: the next or previous shot on the grid grows, and the one grown shrinks. */
+	function stepGrown(by: -1 | 1) {
+		const at = gridCards.findIndex((card) => card.card_id === grownId);
+		const next = gridCards[step(gridCards.length, at, by)];
+		if (!next || next.card_id === grownId) return;
+		void moveCards(() => { selectedShotId = next.card_id; grownId = next.card_id; playing = true; growRows = 1; });
+	}
+	// A grown shot shrinks, without moving anything, when it leaves the grid (another scene, All, another stage).
+	$effect(() => {
+		if (!grownId) return;
+		if (tab !== 'beats' || viewerOpen || !gridCards.some((card) => card.card_id === grownId)) untrack(() => { grownId = ''; onGrown?.(false); });
+	});
+	// The grid's size changes the grown picture's, so its rows are measured again.
+	$effect(() => { void gridWidth; void gridHeight; void scope; if (grownId) untrack(() => void settleGrown()); });
+
+	/** The Shots grid's keys: Space opens the viewer (or plays and pauses a grown shot), G groups, Enter grows, Esc shrinks, M mutes, up and down step. */
 	function gridKey(event: KeyboardEvent) {
-		const group = event.key === 'g' || event.key === 'G';
-		if (tab !== 'beats' || viewerOpen || reviewSequence.playing || (event.key !== ' ' && !group) || event.metaKey || event.ctrlKey || event.altKey) return;
+		if (tab !== 'beats' || viewerOpen || reviewSequence.playing || addOpen || higgsfieldOpen || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
 		const target = event.target as HTMLElement | null;
-		if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|A)$/.test(target.tagName) || (!group && target.tagName === 'BUTTON'))) return;
-		if (group) { event.preventDefault(); void groupGathered(); return; }
+		if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|A)$/.test(target.tagName))) return;
+		const onGrid = !target || target === document.body || !!target.closest('.shots');
+		const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+		if (grownId && onGrid) {
+			if (key === 'Escape') { event.preventDefault(); toggleGrown(grownId); return; }
+			if (key === 'ArrowDown' || key === 'ArrowUp') { event.preventDefault(); stepGrown(key === 'ArrowDown' ? 1 : -1); return; }
+			if (key === 'm') { event.preventDefault(); muted = !muted; return; }
+			if (key === ' ' && target?.tagName !== 'BUTTON') { event.preventDefault(); playing = !playing; return; }
+		}
+		if (key === 'Enter' && onGrid && target?.tagName !== 'BUTTON' && (grownId || selectedShotId)) { event.preventDefault(); toggleGrown(grownId || selectedShotId); return; }
+		if (key === 'g') { event.preventDefault(); void groupGathered(); return; }
+		if (key !== ' ' || (target && target.tagName === 'BUTTON')) return;
 		if (!selectedShotId && !draft.cards.length) return;
 		event.preventDefault();
 		openViewer(selectedShotId || draft.cards[0].card_id);
@@ -485,14 +653,6 @@
 		draft.cards = draft.cards.map((card) => card.card_id === cardId ? { ...card, ...patch } : card);
 	}
 
-	/** The pick when it is of this kind, else the newest live take of the kind. */
-	function assetFor(cardId: string, kind: ProductionAsset['kind']) {
-		const card = draft.cards.find((entry) => entry.card_id === cardId);
-		const pick = card ? pickFor(draft, card) : null;
-		if (pick?.kind === kind) return pick;
-		return draft.assets.findLast((asset) => asset.card_id === cardId && asset.kind === kind && !asset.rejected) ?? null;
-	}
-
 	function downloadManifest() {
 		const payload = { schema: 'csp-production-manifest.v1', exported_at: new Date().toISOString(), project_id: project.project_id, project_version: project.version, production: draft };
 		const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
@@ -501,97 +661,88 @@
 	}
 
 	const totalDuration = $derived(draft.cards.reduce((sum, card) => sum + card.duration_ms, 0));
-	// The preview plays the spine: story order, benched shots skipped.
-	let spine = $derived(liveSpine(draft));
-	let previewCard = $derived(spine.find((card) => card.card_id === previewCardId) ?? spine[0] ?? null);
 
 	// Cuts are stored state, read from the project (not the draft) and changed only by cut commands.
-	const cuts = $derived(cutsOf(project.production));
-	/** The cut open in the player, and which version (null = the current one). */
-	let openCut = $state<{ cutId: string; version: number | null; mixUrl?: string } | null>(null);
-	let versionsOpen = $state<string | null>(null);
-	let locking = $state<string | null>(null);
-
-	/** Lock freezes the current version's picture; unlock opens the next version from it. */
-	async function setLocked(cutId: string, lock: boolean) {
-		locking = cutId; error = null;
-		try {
-			const response = await fetch(`/api/projects/${project.project_id}/cuts`, {
-				method: 'POST', headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ command: lock ? 'lock_cut' : 'unlock_cut', expected_version: project.version, cut_id: cutId })
-			});
-			const result = await response.json() as { ok: true; data: Project } | { ok: false; error: { message: string } };
-			if (!result.ok) throw new Error(result.error.message);
-			onUpdated(result.data);
-		} catch (cause) { error = cause instanceof Error ? cause.message : 'Lock failed'; }
-		finally { locking = null; }
-	}
-	let renaming = $state<{ cutId: string; name: string } | null>(null);
-	let finalizing = $state<{ takeIds: string[]; title: string } | null>(null);
-	let notice = $state<string | null>(null);
-
-	/** The cut's takes that are drafts still inside their finalize window (and not already finalizing). */
-	function cutDrafts(cut: (typeof cuts)[number]): string[] {
-		const sent = finalizingIds(project.production);
-		const takes = [...new Set(cut.entries.map((entry) => entry.asset_id))]
-			.flatMap((id) => project.production.assets.filter((asset) => asset.asset_id === id && !sent.has(id)));
-		return oneTakePerDraft(finalizable(takes, clock.now)).map((take) => take.asset_id);
-	}
-
-	async function rename() {
-		const target = renaming;
-		if (!target?.name.trim()) return;
-		error = null;
-		try {
-			const response = await fetch(`/api/projects/${project.project_id}/cuts`, {
-				method: 'POST', headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ command: 'rename_cut', expected_version: project.version, cut_id: target.cutId, name: target.name.trim() })
-			});
-			const result = await response.json() as { ok: true; data: Project } | { ok: false; error: { message: string } };
-			if (!result.ok) throw new Error(result.error.message);
-			onUpdated(result.data);
-			renaming = null;
-		} catch (cause) { error = cause instanceof Error ? cause.message : 'Rename failed'; }
-	}
+	/** What the first cut to the score did, said on the Cut stage. */
+	let cutNotice = $state<string | null>(null);
+	const onCutStage = $derived(tab === 'cuts' || tab === 'sound' || tab === 'export');
 </script>
 
 <svelte:window onkeydown={gridKey} />
 
-<section class="h-full overflow-y-auto bg-[#0b0d11]" aria-label="Production workspace">
-	<div class="sticky top-0 z-10 flex min-w-max items-center justify-end gap-3 border-b border-[#26333a] bg-[#10141a]/95 px-4 py-2 backdrop-blur">
-		<span class="meta-label text-[#63838c]">{draft.cards.length} shots · {(totalDuration / 1000).toFixed(0)}s</span>
+<!-- The score, its analysis, the shot tags and the first cut to it: one quiet line on the Cut stage's Picture step (moved from Shots, Shots look 6). -->
+{#snippet scoreLine()}
+	<div class="scoreline" aria-label="Score">
+		<span class="cp label">Score</span>
+		{#if score}
+			<span class="name" title={score.name}>{score.name}</span>
+			<span class="facts">{clockOf(score.duration_s)}{score.bpm ? ` · ${score.bpm} BPM` : ''} · {score.beats.length} beats</span>
+			{#if score.analysis?.source === 'essentia' && score.analysis.status === 'done' && score.sections?.length}
+				<span class="facts" title={score.sections.map((s) => `${clockOf(s.start)}–${clockOf(s.end)} ${s.label} (energy ${s.energy})`).join('\n')}>{score.sections.map((s) => s.label).join(' · ')}</span>
+			{:else if score.analysis?.status === 'failed'}
+				<span class="cp bad" title={score.analysis.error}>Essentia failed</span>
+			{/if}
+		{:else}
+			<span class="hint">None yet; the first cut is made to it</span>
+		{/if}
+		<span class="grow"></span>
+		{#if score}
+			<button type="button" class="tg" onclick={() => void analyseScore()} disabled={scoreBusy !== null} title="Send the score to your Essentia service for its beats, energy and sections (verse, chorus…); the first cut follows them">{scoreBusy === 'analysing' ? 'Analysing…' : score.analysis?.status === 'done' ? 'Re-analyse' : 'Analyse'}</button>
+			<label class={['tg', scoreBusy && 'busy']}>{scoreBusy === 'upload' ? 'Adding…' : 'Replace'}<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" class="sr-only" disabled={scoreBusy !== null} onchange={(event) => { void uploadScore(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
+			<button type="button" class="tg" onclick={() => void removeScore()} disabled={scoreBusy !== null}>Remove</button>
+		{:else}
+			<label class={['key', scoreBusy && 'busy']}>{scoreBusy === 'upload' ? 'Adding…' : 'Add score…'}<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" class="sr-only" disabled={scoreBusy !== null} onchange={(event) => { void uploadScore(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
+		{/if}
+		{#if tagging}
+			<span class="facts">Tagging {tagging.done + 1 > tagging.total ? tagging.total : tagging.done + 1} of {tagging.total}{tagging.failed ? ` · ${tagging.failed} failed` : ''}</span>
+			<button type="button" class="tg" onclick={() => (stopTagging = true)}>Stop</button>
+		{:else if untaggedPicks.length}
+			<button type="button" class="key" onclick={() => void tagShots()} disabled={scoreBusy !== null} title="Caption each shot's pick (your caption gateway, else the Agent's model) and measure its motion, one shot at a time; the first cut is planned from these tags">Tag shots · {untaggedPicks.length}</button>
+		{/if}
+		<button type="button" class="key go" onclick={() => void cutToScore()} disabled={!score || scoreBusy !== null || tagging !== null || draft.cards.length === 0} title="Plan a first cut in code from the shots' tags and the score's sections: calm shots held in quiet parts, moving shots cut fast in loud ones, every cut on a beat, the whole score covered, ending on the title card. Shots and the board are not changed.">{scoreBusy === 'cutting' ? 'Cutting…' : 'First cut to score'}</button>
+	</div>
+	{#if scoreError}<p class="scoreline-error" role="alert">{scoreError}</p>{/if}
+{/snippet}
+
+<section class={['h-full', onCutStage || tab === 'beats' ? 'overflow-hidden' : 'overflow-y-auto']} aria-label="Production workspace">
+	<!-- The story plan carries its own bar (levels, Save, Approve), Shots its work bar (Save is in a shot's details) and Prep its own grid (Prep look 2); every other view keeps the workspace strip. -->
+	{#if !(tab === 'story' && project.production.story_plan) && !onCutStage && tab !== 'beats' && tab !== 'prep'}
+	<div class="sticky top-0 z-10 flex min-w-max items-center justify-end gap-3 border-b border-[oklch(.312_.004_70)] bg-[oklch(.190_.004_70)]/95 px-4 py-2 backdrop-blur">
+		<span class="meta-label text-[oklch(.589_.004_70)]">{draft.cards.length} shots · {(totalDuration / 1000).toFixed(0)}s</span>
 		<button type="button" class="btn btn-accent" onclick={() => void save()} disabled={saving || busy}>{saving ? 'Saving…' : 'Save workspace'}</button>
 	</div>
+	{/if}
 
 	{#if error}<div class="mx-4 mt-3 border border-gate-failed/50 bg-gate-failed/5 px-3 py-2 text-gate-failed" role="alert">{error}</div>{/if}
 
 	{#if tab === 'story'}
+		{#if project.production.story_plan}
+			<!-- A project with a story plan: the plan is the whole Story stage (brief, acts, scenes, story beats, shot list). -->
+			<StoryPlan {project} {onUpdated} />
+		{:else}
+		<!-- An episode imported from a series, or a project from before the story plan: its own outline and notes. -->
 		<div class="mx-auto max-w-4xl p-5">
-			{#if project.production.story_plan}
-				<StoryPlan {project} {onUpdated} onPrep={() => void continueToPrep()} onBoard={() => onOpenBoard?.(`plan-section-${project.production.story_plan?.sections[0].id}`)} />
-			{/if}
 			{#if project.series}
 				<SeasonStructure {project} />
 			<div class="mb-12"><EpisodeOutline {project} cards={draft.cards} {onUpdated} /></div>
+			{:else}
+				<p class="mb-6 flex flex-wrap items-center gap-3 text-[12px] text-ink-3"><button type="button" class="key go" disabled={busy} onclick={() => void beginPlan()}>Start a story plan</button>Plan this project level by level: brief, acts, scenes, story beats, shot list. Nothing on the board changes.</p>
 			{/if}
-			<details class="mb-8" open={!project.production.story_plan}>
-				<summary class="cursor-pointer text-sm text-[#80aeb9]">Idea tools · Trailer House</summary>
-				<TrailerHousePanel {project} {onUpdated} onBuildStory={() => void generate()} building={busy} />
-			</details>
-			<details open={!project.production.story_plan}>
-				<summary class="mb-5 cursor-pointer text-sm text-[#80aeb9]">Delivery brief and working story notes</summary>
+			{#if !project.series}<div class="mb-8"><Pitch {project} {onUpdated} /></div>{/if}
+			<details open>
+				<summary class="mb-5 cursor-pointer text-sm text-ink-2">Brief and working story notes</summary>
 			<div class="mb-12">
-				<BriefPanel {project} {onUpdated} />
+				<BriefSheet {project} {onUpdated} />
 				<details class="mt-4">
-					<summary class="cursor-pointer font-mono text-[10px] uppercase tracking-[.14em] text-[#5b6b70]">Stage gate · {project.stage.id} (optional)</summary>
-					<div class="mt-2 max-w-md"><StageGatePanel {project} {onUpdated} showBrief={false} /></div>
+					<summary class="cursor-pointer font-mono text-[10px] uppercase tracking-[.14em] text-[oklch(.516_.004_70)]">Stage gate · {project.stage.id} (optional)</summary>
+					<div class="mt-2 max-w-md"><StageGatePanel {project} {onUpdated} /></div>
 				</details>
 			</div>
 			<div class="flex items-start gap-4">
 				<div class="grow">
-					<div class="meta-label text-[#59d9cf]">{project.production.story_plan ? 'WORKING STORY NOTES' : 'DRAFT STORY SPINE'}</div>
-					<h2 class="mt-2 text-xl font-semibold text-[#c7eef0]">{draft.title || project.title}</h2>
-					<p class="mt-2 max-w-3xl text-[13px] leading-6 text-[#80aeb9]">{draft.logline || 'Generate the first story draft from the seed, interview evidence, and selected creative voice.'}</p>
+					<div class="meta-label text-ink-3">{project.production.story_plan ? 'WORKING STORY NOTES' : 'DRAFT STORY SPINE'}</div>
+					<h2 class="mt-2 text-xl font-semibold text-[oklch(.922_.004_70)]">{draft.title || project.title}</h2>
+					<p class="mt-2 max-w-3xl text-[13px] leading-6 text-ink-2">{draft.logline || 'Generate the first story draft from the seed, interview evidence, and selected creative voice.'}</p>
 				</div>
 				{#if !project.production.story_plan}<button type="button" class="btn btn-accent" onclick={() => void generate()} disabled={busy}>{busy ? 'The Agent is building…' : draft.cards.length ? 'Rebuild story' : 'Build story draft'}</button>{/if}
 			</div>
@@ -601,166 +752,97 @@
 			</div>
 			</details>
 		</div>
+		{/if}
 	{:else if tab === 'prep'}
 		<PrepWorkspace {project} {onUpdated} onContinue={() => tab = 'story'} />
 	{:else if tab === 'beats'}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="relative min-h-full" ondragover={shotsDragOver} ondragleave={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) { dropHint = null; dropCard = null; } }} ondrop={shotsDrop}>
-		{#if onAddFiles}
-			<div class="flex flex-wrap items-center gap-2 border-b border-[#223039] px-4 py-2.5">
-				<span class="meta-label text-[#59d9cf]">{draft.cards.length} {draft.cards.length === 1 ? 'shot' : 'shots'}</span>
-				<span class="text-[11.5px] text-[#668d98]">Drop images, videos or whole folders anywhere here; each file becomes a new shot, in file-name order.</span>
-				<span class="grow"></span>
-				<label class="btn cursor-pointer">Add files…<input type="file" multiple accept="image/*,video/*" class="sr-only" onchange={shotsPicked} /></label>
-				<label class="btn cursor-pointer">Add folder…<input type="file" multiple webkitdirectory class="sr-only" onchange={shotsPicked} /></label>
-				{#if onImportRenders}<button type="button" class="btn" onclick={() => (higgsfieldOpen = true)}>From Higgsfield…</button>{/if}
+		<div class="shots" data-sizing={sizing ? '' : undefined} ondragover={shotsDragOver} ondragleave={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) { dropHint = null; dropCard = null; } }} ondrop={shotsDrop}>
+		<!-- The work bar: one quiet line. Dropping files anywhere on the grid still adds them. -->
+		<div class="workbar">
+			{#if scope === 'scene' && shown}
+				{#if shown.code}<span class="sc">{shown.code}</span>{/if}<span class="ttl">{shown.title}</span><span class="ct">{shotsLine(shown.cards)}</span>
+			{:else}
+				<span class="sc">All scenes</span><span class="ct">{shotsLine(draft.cards)}</span>
+			{/if}
+			<span class="grow"></span>
+			<div class="seg" role="group" aria-label="Show">
+				<button type="button" class="tg" aria-pressed={scope === 'scene'} onclick={() => (scope = 'scene')}>Scene</button>
+				<button type="button" class="tg" aria-pressed={scope === 'all'} onclick={() => (scope = 'all')}>All</button>
 			</div>
-			<div class="flex flex-wrap items-center gap-2 border-b border-[#223039] px-4 py-2.5" aria-label="Score">
-				<span class="meta-label text-[#59d9cf]">Score</span>
-				{#if score}
-					<span class="max-w-[320px] truncate text-[12px] text-[#9fc9cf]" title={score.name}>♪ {score.name}</span>
-					<span class="meta-label text-[#63838c]">{clockOf(score.duration_s)}{score.bpm ? ` · ${score.bpm} BPM` : ''} · {score.beats.length} beats</span>
-					{#if score.analysis?.source === 'essentia' && score.analysis.status === 'done' && score.sections?.length}
-						<span class="meta-label text-[#63838c]" title={score.sections.map((s) => `${clockOf(s.start)}–${clockOf(s.end)} ${s.label} (energy ${s.energy})`).join('\n')}>Essentia · {score.sections.map((s) => s.label).join(' · ')}</span>
-					{:else if score.analysis?.status === 'failed'}
-						<span class="meta-label text-gate-failed" title={score.analysis.error}>Essentia failed</span>
-					{/if}
-					<button type="button" class="agent-mini" onclick={() => void analyseScore()} disabled={scoreBusy !== null} title="Send the score to your Essentia service for its beats, energy and sections (verse, chorus…); the first cut follows them">{scoreBusy === 'analysing' ? 'analysing…' : score.analysis?.status === 'done' ? 're-analyse' : 'analyse'}</button>
-					<label class={['agent-mini cursor-pointer', scoreBusy && 'opacity-50']}>{scoreBusy === 'upload' ? 'adding…' : 'replace'}<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" class="sr-only" disabled={scoreBusy !== null} onchange={(event) => { void uploadScore(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
-					<button type="button" class="agent-mini" onclick={() => void removeScore()} disabled={scoreBusy !== null}>remove</button>
-				{:else}
-					<span class="text-[11.5px] text-[#668d98]">Add the song or score; the first cut of these shots is made to it.</span>
-				{/if}
-				<span class="grow"></span>
-				{#if !score}
-					<label class={['btn cursor-pointer', scoreBusy && 'opacity-50']}>{scoreBusy === 'upload' ? 'Adding…' : 'Add score…'}<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" class="sr-only" disabled={scoreBusy !== null} onchange={(event) => { void uploadScore(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
-				{/if}
-				{#if tagging}
-					<span class="meta-label text-[#9fc9cf]">tagging {tagging.done + 1 > tagging.total ? tagging.total : tagging.done + 1} of {tagging.total}{tagging.failed ? ` · ${tagging.failed} failed` : ''}</span>
-					<button type="button" class="agent-mini" onclick={() => (stopTagging = true)}>stop</button>
-				{:else if untaggedPicks.length}
-					<button type="button" class="btn" onclick={() => void tagShots()} disabled={scoreBusy !== null} title="Caption each shot's pick (your caption gateway, else the Agent's model) and measure its motion, one shot at a time; the first cut is planned from these tags">Tag shots ({untaggedPicks.length})</button>
-				{/if}
-				<button type="button" class="btn btn-accent" onclick={() => void cutToScore()} disabled={!score || scoreBusy !== null || tagging !== null || draft.cards.length === 0} title="Plan a first cut in code from the shots' tags and the score's sections: calm shots held in quiet parts, moving shots cut fast in loud ones, every cut on a beat, the whole score covered, ending on the title card. Shots and the board are not changed.">{scoreBusy === 'cutting' ? 'Cutting…' : 'First cut to score'}</button>
-			</div>
-			{#if scoreError}<p class="border-b border-[#223039] px-4 py-2 text-[12px] text-gate-failed" role="alert">{scoreError}</p>{/if}
-		{/if}
+			{#if onAddFiles}
+				<button type="button" class="tg add" bind:this={addButton} aria-haspopup="menu" aria-expanded={addOpen} onclick={() => (addOpen = !addOpen)}><span aria-hidden="true">+</span>Add shot<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" /></svg></button>
+				<JoinedDropdown bind:open={addOpen} trigger={addButton} width={220} tab label="Add shot">
+					<div class="jm">
+						<p class="jm-head cp">Add to {addTo && shown?.code ? shown.code : 'the project'}</p>
+						<button type="button" class="jm-item" role="menuitem" disabled={saving} onclick={() => addItem(() => void addEmptyShot())}><span>Empty shot</span></button>
+						<button type="button" class="jm-item" role="menuitem" onclick={() => addItem(() => filesInput?.click())}><span>Files…</span></button>
+						<button type="button" class="jm-item" role="menuitem" onclick={() => addItem(() => folderInput?.click())}><span>Folder…</span></button>
+						{#if onImportRenders}<button type="button" class="jm-item" role="menuitem" onclick={() => addItem(() => (higgsfieldOpen = true))}><span>From Higgsfield…</span></button>{/if}
+					</div>
+				</JoinedDropdown>
+				<input bind:this={filesInput} type="file" multiple accept="image/*,video/*" class="sr-only" tabindex="-1" aria-hidden="true" onchange={shotsPicked} />
+				<input bind:this={folderInput} type="file" multiple webkitdirectory class="sr-only" tabindex="-1" aria-hidden="true" onchange={shotsPicked} />
+			{/if}
+		</div>
 		{#if shotNotice}
-			<p class="flex items-center gap-2 border-b border-[#223039] bg-[#0d1418] px-4 py-2 text-[12px] text-[#9fc9cf]" role="status">
+			<p class="notice" role="status">
 				<span class="grow">{shotNotice.text}</span>
-				{#if shotNotice.undo && shotNotice.undo.version === project.version}<button type="button" class="agent-mini" onclick={() => void undoRemove()} disabled={shotBusy !== null}>undo</button>{/if}
-				<button type="button" class="agent-mini" onclick={() => (shotNotice = null)}>dismiss</button>
+				{#if shotNotice.undo && shotNotice.undo.version === project.version}<button type="button" class="tg" onclick={() => void undoRemove()} disabled={shotBusy !== null}>Undo</button>{/if}
+				<button type="button" class="tg" onclick={() => (shotNotice = null)}>Dismiss</button>
 			</p>
 		{/if}
 		{#if higgsfieldOpen && onImportRenders}<HiggsfieldImport have={importedJobs} onImport={onImportRenders} onclose={() => (higgsfieldOpen = false)} />{/if}
-		<div class="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-0.5 px-2 pb-2 pt-1">
-			{#each draft.cards as card (card.card_id)}
-				{@const pick = pickFor(draft, card)}
-				<ShotCard {card} {pick} facts={shotCardFacts(card, draft.assets, pick?.asset_id ?? null)} selected={card.card_id === selectedShotId} dropTarget={card.card_id === dropCard} position={reviewSequence.position(card.card_id)} tag={roomState.waiting(card.card_id) ? { text: 'Not sent', tone: 'bad', title: `This review has not reached Review Room yet (${roomState.waiting(card.card_id)}); it is tried again every few seconds` } : roomState.marked(card.card_id) ? { text: 'Review Room', tone: 'warn', title: 'Changed in Review Room a moment ago' } : null} onselect={(gather) => { selectedShotId = card.card_id; if (gather) toggleInSelection(card); }} onopen={() => openViewer(card.card_id)} />
-			{/each}
-			{#if draft.cards.length === 0}<button type="button" class="empty-action" onclick={() => void generate()} disabled={busy}>Build the story draft to create ordered cards</button>{/if}
+		{#snippet shotCard(card: StoryCard)}
+			{@const pick = pickFor(draft, card)}
+			<ShotCard {card} {pick} facts={shotCardFacts(card, draft.assets, pick?.asset_id ?? null, shotCode(project, card))} selected={card.card_id === selectedShotId} grown={card.card_id === grownId} span={card.card_id === grownId ? { columns: growSpan, rows: growRows } : null} {playerWidth} bind:playing bind:muted ongrow={() => toggleGrown(card.card_id)} dropTarget={card.card_id === dropCard} position={reviewSequence.position(card.card_id)} tag={roomState.waiting(card.card_id) ? { text: 'Not sent', tone: 'bad', title: `This review has not reached Review Room yet (${roomState.waiting(card.card_id)}); it is tried again every few seconds` } : roomState.marked(card.card_id) ? { text: 'Review Room', tone: 'warn', title: 'Changed in Review Room a moment ago' } : null} onselect={(gather) => { selectedShotId = card.card_id; if (gather) toggleInSelection(card); }} onopen={() => openViewer(card.card_id)} />
+		{/snippet}
+		<!-- Each scene's cards are one grid of their own, so a grown shot's neighbours fill in around it (dense) without crossing a heading. -->
+		<!-- Grown, the grid keeps room past its last row for the frame shown under the lanes, so the card can always scroll clear of the bands. -->
+		<div class="grid-scroll" style:padding-bottom={grownId ? `${12 + Math.max(0, PREVIEW - around.below)}px` : undefined} bind:this={gridBox} bind:clientWidth={gridWidth} bind:clientHeight={gridHeight}>
+			<div class="shot-grid">
+				{#if scope === 'scene'}
+					<div class="run">{#each shown?.cards ?? [] as card (card.card_id)}{@render shotCard(card)}{/each}</div>
+				{:else}
+					{#each sections as section (section.groupId)}
+						<h3 class="sech">{#if section.code}<span class="sc">{section.code}</span>{/if}<span class="ttl">{section.title}</span><span class="ct">{shotsLine(section.cards)}</span></h3>
+						<div class="run">{#each section.cards as card (card.card_id)}{@render shotCard(card)}{/each}</div>
+					{/each}
+				{/if}
+			</div>
+			{#if draft.cards.length === 0}<button type="button" class="empty-action" onclick={() => void generate()} disabled={busy}>Build the story draft to create ordered cards</button>
+			{:else if scope === 'scene' && !shown?.cards.length}<p class="cp nothing">No shots in this scene yet · Add shot, or drop files here</p>{/if}
 		</div>
 		{#if dropping}<div class="shots-drop-hint cp" aria-hidden="true">{dropHint}</div>{/if}
 		<!-- The takes band stays put under the grid, so selecting a shot never moves the page. -->
-		<div class="bands-area sticky bottom-0 z-[5] bg-panel p-1"><div class="bands">
+		<div class="bands-area side-solid z-[5] p-1"><div class="bands">
 			<TakesBand title={selectedShot?.title ?? null} facts={selectedFacts} takes={selectedShot ? takesFor(draft, selectedShot.card_id, true) : []} busy={pickBusy || unsaved || shotBusy !== null} onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)} onopen={() => onOpenDetails?.()} />
 			<SelectionStrip project={live} selectedId={selectedShotId} read={readLengths} busy={pickBusy || unsaved || shotBusy !== null} note={pushNote} onselect={(cardId) => (selectedShotId = cardId)} onplay={() => { pushNote = ''; reviewSequence.playing = true; }} onpush={() => void pushSelection()} />
 		</div></div>
 		{#if reviewSequence.playing}<SequencePlayer {project} {onUpdated} />{/if}
 		</div>
-	{:else if tab === 'cuts'}
-		<div class="mx-auto max-w-5xl p-5">
-			<div class="mb-4 border-b border-[#223039] pb-4">
-				<div class="meta-label text-[#59d9cf]">CUTS</div>
-				<p class="mt-2 text-[12px] leading-5 text-[#789da7]">Shift-click shots on the board, play the selection, and push it into a named cut. A cut keeps its own order, trims and ramps: board edits never change it, and editing it never changes the takes.</p>
-			</div>
-			{#if cuts.length === 0}
-				<p class="mb-6 border border-dashed border-[#29434a] p-4 text-[12px] text-[#668d98]">No cuts yet.</p>
-			{:else}
-				<ul class="mb-6 grid gap-2" aria-label="Cuts">
-					{#each cuts as cut (cut.cut_id)}
-						<li class="cut-row">
-							{#if renaming?.cutId === cut.cut_id}
-								<!-- svelte-ignore a11y_autofocus -->
-								<input class="cut-name" bind:value={renaming.name} onkeydown={(event) => { if (event.key === 'Enter') void rename(); else if (event.key === 'Escape') renaming = null; }} aria-label="Cut name" autofocus />
-								<button type="button" class="agent-mini" onclick={() => void rename()} disabled={!renaming.name.trim()}>save</button>
-								<button type="button" class="agent-mini" onclick={() => (renaming = null)}>cancel</button>
-							{:else}
-								<b>{cut.name}</b>
-								<button type="button" class="agent-mini" onclick={() => (renaming = { cutId: cut.cut_id, name: cut.name })}>rename</button>
-							{/if}
-							<span class="grow"></span>
-							<span class="meta-label text-[#63838c]">{cut.entries.length} {cut.entries.length === 1 ? 'take' : 'takes'} · {cutLength(cut).toFixed(1)}s</span>
-							{#if cutDrafts(cut).length}
-								<button type="button" class="btn shrink-0 whitespace-nowrap" onclick={() => (finalizing = { takeIds: cutDrafts(cut), title: `${cut.name}: all picks` })} title="Re-render this cut's 480p drafts at 1080p from the same generations (you see the price first)">Finalize all picks ({cutDrafts(cut).length})…</button>
-							{/if}
-							<span class={['version-tag', cut.locked && 'locked']} title={cut.locked ? `Picture locked ${new Date(cut.locked_at ?? cut.updated_at).toLocaleString()}` : 'The version being edited'}>v{cut.version}{cut.locked ? ' · locked' : ''}</span>
-							{#if (cut.versions ?? []).some((v) => v.version !== cut.version)}
-								<button type="button" class="agent-mini" onclick={() => (versionsOpen = versionsOpen === cut.cut_id ? null : cut.cut_id)} aria-expanded={versionsOpen === cut.cut_id}>versions</button>
-							{/if}
-							<button type="button" class="btn" onclick={() => void setLocked(cut.cut_id, !cut.locked)} disabled={locking === cut.cut_id} title={cut.locked ? `Unlock: start v${cut.version + 1} as a copy of v${cut.version}; v${cut.version} stays as it is` : `Lock v${cut.version}: freeze its picture (no trims, ramps, reorders, swaps or drops) so sound can be laid against it`}>{cut.locked ? `Unlock to v${cut.version + 1}` : 'Lock'}</button>
-							<button type="button" class="agent-mini" onclick={() => (scoring = scoring?.cutId === cut.cut_id ? null : { cutId: cut.cut_id, name: cut.name })} title="GhostSuno: Suno's three fields for this cut (nothing is sent; mainly for trailers)">score prompt</button>
-							<button type="button" class="btn btn-accent" onclick={() => (openCut = { cutId: cut.cut_id, version: null })}>Open</button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			{#if scoring}<ScorePromptPanel projectId={project.project_id} cutId={scoring.cutId} cutName={scoring.name} onclose={() => (scoring = null)} />{/if}
-			{#if notice}<p class="mb-4 border border-[#29434a] bg-[#0d1418] px-3 py-2 text-[12px] text-[#9fc9cf]" role="status">{notice}</p>{/if}
-			{#if finalizing}<FinalizePanel {project} takeIds={finalizing.takeIds} title={finalizing.title} {onUpdated} onclose={() => (finalizing = null)} onsent={(message) => (notice = message)} />{/if}
-			{#if versionsOpen}
-				{@const vcut = cuts.find((c) => c.cut_id === versionsOpen)}
-				{#if vcut}
-					<ul class="mb-6 -mt-4 grid gap-1 border-l border-[#29434a] pl-3" aria-label={`Versions of ${vcut.name}`}>
-						{#each [...(vcut.versions ?? [])].reverse().filter((v) => v.version !== vcut.version) as v (v.version)}
-							<li class="flex items-center gap-2 text-[12px] text-[#9fc9cf]">
-								<span class="version-tag locked">v{v.version} · locked</span>
-								<span class="text-[#668d98]">{new Date(v.locked_at).toLocaleString()} · {v.entries.length} {v.entries.length === 1 ? 'take' : 'takes'} · {cutLength(v).toFixed(1)}s</span>
-								<button type="button" class="agent-mini" onclick={() => (openCut = { cutId: vcut.cut_id, version: v.version })}>open (read-only)</button>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			{/if}
-			{#if openCut}
-				{#key `${openCut.cutId}:${openCut.version}`}
-					<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: openCut.cutId, version: openCut.version ?? undefined }} onclose={() => (openCut = null)} />
-				{/key}
-			{/if}
-			<div class="meta-label mb-2 text-[#59d9cf]">SPINE</div>
-			<div class="preview-stage">
-				{#if draft.cards.length === 0}<span>No cards to preview.</span>{:else}
-					{@const leadVideo = previewCard ? assetFor(previewCard.card_id, 'video') : null}
-					{@const leadImage = previewCard ? assetFor(previewCard.card_id, 'image') : null}
-					{#if leadVideo}<!-- svelte-ignore a11y_media_has_caption --><video src={proxyUrl(leadVideo.url)} controls class="h-full w-full object-contain"></video>{:else if leadImage && previewCard}<img src={referenceImageUrl(leadImage.url)} alt={previewCard.title} class="h-full w-full object-contain" />{:else if previewCard}<div><b>{previewCard.title}</b><p>{previewCard.beat}</p></div>{/if}
-				{/if}
-			</div>
-			<div class="mt-4 flex gap-2 overflow-x-auto pb-2">
-				{#each spine as card (card.card_id)}<button type="button" class="timeline-card" class:selected={previewCard?.card_id === card.card_id} onclick={() => (previewCardId = card.card_id)}><span>{String(card.order + 1).padStart(2, '0')}</span><b>{card.title}</b><small>{card.duration_ms / 1000}s</small></button>{/each}
-			</div>
-		</div>
-	{:else if tab === 'sound'}
-		<SoundStage {project} {onUpdated} onplay={(cutId, version, mixUrl) => (openCut = { cutId, version, mixUrl })} />
-		{#if openCut}
-			{#key `${openCut.cutId}:${openCut.version}:${openCut.mixUrl ?? ''}`}
-				<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: openCut.cutId, version: openCut.version ?? undefined, mixUrl: openCut.mixUrl }} onclose={() => (openCut = null)} />
-			{/key}
-		{/if}
 	{:else}
-		<div class="mx-auto max-w-3xl p-6">
-			<ExportStage {project} {onUpdated} />
-			<div class="border border-[#29434a] bg-[#11171d] p-5">
-				<div class="meta-label text-[#59d9cf]">PORTABLE PROJECT PACKAGE</div>
-				<h2 class="mt-2 text-lg text-[#c7eef0]">Production manifest v1</h2>
-				<p class="mt-2 text-[12px] leading-5 text-[#789da7]">Exports the story spine, ordered cards, image/video prompts, returned asset URLs, durations, approval states, project ID, and canonical version as readable JSON.</p>
-				<button type="button" class="btn btn-accent mt-5" onclick={downloadManifest} disabled={draft.cards.length === 0}>Download manifest</button>
-			</div>
-		</div>
+		<!-- The Cut stage: Picture, Sound and Export (slice 7). -->
+		<CutStage {project} bind:tab {detailsHost} {onUpdated} onAgent={onOpenAgent} onManifest={draft.cards.length ? downloadManifest : undefined} notice={cutNotice} score={scoreLine} />
 	{/if}
 	{#if viewerOpen && tab === 'beats'}
-		<Viewer production={draft} cards={draft.cards} {notesFor} notesStamp={roomState.marks[selectedShotId] ?? 0} roomHref={(cardId, take) => shotRoomLink(page.data.reviewRoomUrl, project, cardId, take)} bind:shotId={selectedShotId} busy={pickBusy || unsaved || shotBusy !== null} reviewHost={detailsHost} onclose={() => (viewerOpen = false)} onpick={(cardId, takeId) => void makePick(cardId, takeId)} onreview={(take, change) => void reviewTake(take, change)} />
+		<Viewer production={draft} cards={draft.cards} codeOf={(card) => shotCode(project, card)} {notesFor} notesStamp={roomState.marks[selectedShotId] ?? 0} roomHref={(cardId, take) => shotRoomLink(page.data.reviewRoomUrl, project, cardId, take)} bind:shotId={selectedShotId} busy={pickBusy || unsaved || shotBusy !== null} reviewHost={detailsHost} onclose={() => (viewerOpen = false)} onpick={(cardId, takeId) => void makePick(cardId, takeId)} onreview={(take, change) => void reviewTake(take, change)}>
+			{#snippet rerender(take: ProductionAsset)}
+				{@const entry = openRerenderFor(project.production.generations ?? [], take.asset_id) ?? null}
+				{@const source = requestSource(take, project.production.generations ?? [])}
+				{#if entry || take.review_status === 'needs_changes'}
+					<Rerender render={entry} blocked={source.kind === 'none' ? source.reason : null} providers={renderProviders} busy={renderBusy || unsaved}
+						onqueue={(input) => void askRerender({ action: 'queue', take_id: take.asset_id, ...input })}
+						onask={(words) => entry && void askRerender(words ? { action: 'redraft', render_id: entry.request_id, requested_change: words } : { action: 'draft', render_id: entry.request_id })}
+						onedit={(prompt) => entry && void renderAction({ action: 'edit', render_id: entry.request_id, prompt })}
+						onsettings={(settings) => entry && void renderAction({ action: 'settings', render_id: entry.request_id, ...settings })}
+						onapprove={() => entry && void renderAction({ action: 'approve', render_id: entry.request_id })}
+						onremove={() => entry && void renderAction({ action: 'remove', render_id: entry.request_id })} />
+				{/if}
+			{/snippet}
+		</Viewer>
 	{/if}
-	{#if detailsHost}
+	{#if detailsHost && !onCutStage}
 		<div class="shot-details" use:portal={detailsHost}>
 			{#if tab !== 'beats' || !selectedShot || !selectedFacts}
 				<p class="cp none">Select a shot in the Shots grid to see its details</p>
@@ -768,7 +850,8 @@
 				{@const card = selectedShot}
 				{@const tagged = selectedPick}
 				{@const roomHref = shotRoomLink(page.data.reviewRoomUrl, project, card.card_id, selectedPick)}
-				<p class="cp head"><b>{selectedFacts.number}</b><span data-status={selectedFacts.status}>{selectedFacts.statusLabel}</span><span>{selectedFacts.length}</span>{#if roomHref}<a class="room" href={roomHref} target="_blank" rel="noopener" title="Open this in Review Room, where clients review">Review Room</a>{/if}</p>
+				<p class="cp head"><b>{selectedFacts.code}</b><span data-status={selectedFacts.status}>{selectedFacts.statusLabel}</span><span>{selectedFacts.length}</span>{#if roomHref}<a class="room" href={roomHref} target="_blank" rel="noopener" title="Open this in Review Room, where clients review">Review Room</a>{/if}</p>
+				{#if unsaved}<p class="save"><span class="cp">Edited, not saved</span><button type="button" class="key go" onclick={() => void save()} disabled={saving || busy}>{saving ? 'Saving…' : 'Save'}</button></p>{/if}
 				<label class="cp" for="detail-title">Title</label>
 				<input id="detail-title" value={card.title} oninput={(event) => updateCard(card.card_id, { title: event.currentTarget.value })} />
 				<label class="cp" for="detail-beat">Story beat</label>
@@ -796,8 +879,42 @@
 </section>
 
 <style>
+	/* Shots (Shots look 6): the work bar, then the grid, which scrolls on its own, then the bands, fixed under it. */
+	.shots { position: relative; display: flex; height: 100%; min-height: 0; min-width: 0; flex-direction: column; }
+	.workbar { position: relative; z-index: 20; display: flex; height: 40px; flex: none; align-items: center; gap: 10px; min-width: 0; padding: 0 10px 0 14px; white-space: nowrap; }
+	.workbar .sc, .sech .sc { flex: none; color: var(--color-ink); font: 12px var(--font-mono); }
+	.sech .sc { color: var(--color-teal); }
+	.workbar .ttl, .sech .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); }
+	.workbar .ct, .sech .ct { flex: none; color: var(--color-ink-3); font: 10.5px var(--font-mono); }
+	.grow { flex: 1; }
+	.seg { display: flex; flex: none; gap: 2px; }
+	/* Pressed is the graphite fill with plain ink, like a selected shot: no green. */
+	.workbar .tg[aria-pressed='true'] { color: var(--color-ink); }
+	.add { gap: 6px; }
+	.add[aria-expanded='true'] { color: var(--color-ink); }
+	.add svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+	.grid-scroll { position: relative; min-height: 0; flex: 1; overflow-y: auto; padding: 2px 8px 12px; }
+	.shot-grid { display: flex; flex-direction: column; gap: 6px; }
+	.run { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); grid-auto-flow: dense; gap: 6px; align-items: start; }
+	/* While a shot grows, the shell's columns (the folding scene list) snap, so the cards' own slide is the only motion. */
+	:global(.work-area:has(.shots[data-sizing])) { transition: none !important; }
+	.sech { position: sticky; top: 0; z-index: 4; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; padding: 14px 6px 4px; white-space: nowrap; font-size: 12.5px; font-weight: 400; background: linear-gradient(oklch(.15 .005 65 / .85) 60%, transparent); backdrop-filter: blur(8px); }
+	.notice { display: flex; flex: none; align-items: center; gap: 6px; margin: 0; padding: 0 10px 6px 14px; color: var(--color-ink-2); font-size: 12px; }
+	.notice .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.nothing { margin: 0; padding: 18px 6px; color: var(--color-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.shot-details .save { display: flex; align-items: center; gap: 10px; margin: 0; }
+	.shot-details .save .cp { margin: 0; color: var(--color-amber); }
+	.scoreline { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 14px 2px; color: var(--color-ink-2); white-space: nowrap; }
+	.scoreline .label { color: var(--color-ink-3); }
+	.scoreline .name { min-width: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); }
+	.scoreline .facts { flex: none; color: var(--color-ink-3); font: 10.5px var(--font-mono); }
+	.scoreline .hint { color: var(--color-ink-3); }
+	.scoreline .bad { color: #ff7a6b; }
+	.scoreline .busy { opacity: 0.5; }
+	.scoreline label { cursor: pointer; }
+	.scoreline-error { margin: 0; padding: 2px 14px; color: #ff7a6b; font: 10.5px var(--font-mono); }
 	/* Takes and the selection sit side by side when there is room and stack when there is not; neither depends on what is selected. */
-	.bands-area { container-type: inline-size; }
+	.bands-area { flex: none; container-type: inline-size; }
 	.bands { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 3px; }
 	@container (max-width: 720px) { .bands { grid-template-columns: minmax(0, 1fr); } }
 	.bands > :global(*) { min-width: 0; }
@@ -811,31 +928,18 @@
 	.shot-details .head [data-status='approved'] { color: var(--color-teal); }
 	.shot-details .head [data-status='awaiting'] { color: var(--color-amber); }
 	.shot-details .head [data-status='changes'] { color: #ff7a6b; }
-	.shot-details .head [data-status='progress'] { color: #7fb2ff; }
+	.shot-details .head [data-status='progress'] { color: var(--color-amber); }
 	.shot-details input, .shot-details textarea { width: 100%; border: 0; border-radius: 6px; background: var(--color-raised); padding: 6px 8px; color: var(--color-ink); font: 12.5px/1.5 var(--font-sans); outline: none; resize: vertical; }
 	.shot-details input:focus-visible, .shot-details textarea:focus-visible { background: var(--color-control); }
-	.shot-details .text { margin: 0; color: #c8c8ce; line-height: 1.5; }
+	.shot-details .text { margin: 0; color: oklch(.835 .004 70); line-height: 1.5; }
 	.shot-details .actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-	.shot-details .key.on { background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.shot-details .key.on { background: var(--color-selected); color: var(--color-teal-ink); }
 	.shot-details .key.danger { color: #ff7a6b; }
-	.workspace-field { display: grid; gap: 7px; color: #63d9d0; font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-	.workspace-field textarea { width: 100%; border: 1px solid #26383f; background: #0d1116; color: #a8cbd2; padding: 10px; outline: none; font: 12px/1.6 var(--font-mono); }
-	.workspace-field textarea:focus { border-color: #4ee8d2; }
-	.agent-mini { border: 1px solid #31565d; background: #101b20; color: #71c9cf; padding: 5px 8px; font: 600 9px var(--font-mono); text-transform: uppercase; }
-	.cut-row { display: flex; align-items: center; gap: 8px; border: 1px solid #26383f; background: #11161c; padding: 8px 10px; color: #bce6e8; }
-	.cut-row b { font-size: 12px; font-weight: 600; }
-	.cut-name { border: 1px solid #4ee8d2; background: #0d1116; padding: 4px 6px; color: #bce6e8; font: 12px var(--font-mono); outline: none; }
-	.empty-action { min-height: 240px; border: 1px dashed #31565d; color: #6ca1a8; }
+	.workspace-field { display: grid; gap: 7px; color: var(--color-ink-3); font: 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+	.workspace-field textarea { width: 100%; border: 0; border-radius: 6px; background: var(--color-raised); color: var(--color-ink); padding: 10px; outline: none; font: 12px/1.6 var(--font-mono); }
+	.workspace-field textarea:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
+	.empty-action { min-height: 240px; border: 0; border-radius: 8px; background: var(--color-panel); color: var(--color-ink-3); }
+	.empty-action:hover:not(:disabled) { background: var(--color-raised); color: var(--color-ink-2); }
 	/* What letting go will do, said in one line above the bands; the shot under the pointer is tinted by its card. */
-	.shots-drop-hint { position: sticky; bottom: 128px; z-index: 6; width: fit-content; margin: 0 auto; border-radius: 6px; background: var(--color-selected); padding: 5px 10px; color: var(--color-teal-ink); pointer-events: none; }
-	.preview-stage { display: flex; aspect-ratio: 16/9; align-items: center; justify-content: center; border: 1px solid #31565d; background: #07090c; color: #88b6bf; text-align: center; }
-	.preview-stage div { max-width: 520px; padding: 30px; }
-	.preview-stage b { color: #bcebee; }
-	.timeline-card { display: grid; min-width: 150px; gap: 4px; border: 1px solid #26383f; background: #11161c; padding: 9px; }
-	.timeline-card:hover { border-color: transparent; background: #16242a; }
-	.timeline-card.selected { border-color: transparent; background: linear-gradient(120deg, rgba(78,232,210,.16), rgba(72,189,245,.1), rgba(119,112,247,.08)); }
-	.timeline-card span, .timeline-card small { color: #62848c; font: 9px var(--font-mono); }
-	.timeline-card b { overflow: hidden; color: #9ec9cf; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-	.version-tag { border: 1px solid #29434a; padding: 0 5px; color: #84cbd0; font: 600 10px var(--font-mono); text-transform: uppercase; white-space: nowrap; }
-	.version-tag.locked { border-color: #6a5a26; color: #f2c14e; }
+	.shots-drop-hint { position: absolute; left: 50%; bottom: 140px; transform: translateX(-50%); z-index: 6; width: fit-content; margin: 0 auto; border-radius: 6px; background: var(--color-selected); padding: 5px 10px; color: var(--color-teal-ink); pointer-events: none; }
 </style>

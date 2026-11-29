@@ -46,4 +46,6 @@ Rules (inherited from creative-studio-os and the bridge):
 4. Bun for JS, uv for Python. No npm/npx — use `bun` / `bunx` (including `bunx skills@latest` for Matt Pocock skills).
 5. Do not use gpt-5.5 for agent work on this project.
 
+Tests need ffmpeg built with freetype (the `drawtext` filter): Homebrew's plain `ffmpeg` lacks it, so on a Mac run `brew install ffmpeg-full`, then `brew unlink ffmpeg && brew link --force ffmpeg-full`. Without it `tests/domain/slate.test.ts` fails with "No such filter: 'drawtext'".
+
 Agent skills: Matt Pocock engineering set in `.agents/skills/` (see `skills-lock.json`, `AGENTS.md`). After clone: `bun install` links `.claude/skills/`. Refresh skills: `bun run skills:install`.

@@ -76,3 +76,23 @@ test('a group made with G is named Group N, the first N not taken', () => {
 	expect(nextGroupName({ ...production, groups: [] })).toBe('Group 1');
 	expect(nextGroupName({ ...production, groups: [...production.groups!, { group_id: 'g3', name: 'group 3', created_at: '2026-11-23T00:00:00Z' }] })).toBe('Group 4');
 });
+
+test('files dropped anywhere else in Prep are sorted into references; video is not a reference', () => {
+	expect(dropMeaning({ kind: 'files' }, { kind: 'intake' }, context)).toEqual({ kind: 'sort' });
+	expect(dropMeaning({ kind: 'files', media: ['image', 'image'] }, { kind: 'reference-kind', refKind: 'prop' }, context)).toEqual({ kind: 'sort' });
+	expect(dropMeaning({ kind: 'files', media: ['video'] }, { kind: 'intake' }, context)).toEqual({ kind: 'nothing', why: 'Only pictures can be dropped in Prep' });
+	expect(dropMeaning({ kind: 'files', media: ['video'] }, { kind: 'reference-kind', refKind: 'prop' }, context)).toEqual({ kind: 'nothing', why: 'Only pictures can be dropped in Prep' });
+	expect(dropMeaning({ kind: 'files', media: ['video'] }, { kind: 'reference', referenceId: 'kai' }, context)).toEqual({ kind: 'nothing', why: 'A reference takes pictures, not video' });
+	expect(dropMeaning({ kind: 'shots', cardIds: ['a'] }, { kind: 'intake' }, context).kind).toBe('nothing');
+	expect(dropLabel({ kind: 'sort' }, {})).toBe('Drop to sort into references');
+});
+
+test('an image waiting in Prep is corrected by dropping it: on a reference, on a column, or back on the tray', () => {
+	expect(dropMeaning({ kind: 'intake', imageIds: ['i1'] }, { kind: 'reference', referenceId: 'kai' }, context)).toEqual({ kind: 'source-image', referenceId: 'kai', imageIds: ['i1'] });
+	expect(dropMeaning({ kind: 'intake', imageIds: ['i1', 'i2'] }, { kind: 'reference-kind', refKind: 'location' }, context)).toEqual({ kind: 'place', refKind: 'location', imageIds: ['i1', 'i2'] });
+	expect(dropMeaning({ kind: 'intake', imageIds: ['i1'] }, { kind: 'intake' }, context)).toEqual({ kind: 'unplace', imageIds: ['i1'] });
+	expect(dropMeaning({ kind: 'intake', imageIds: ['i1'] }, { kind: 'shot', cardId: 'a' }, context).kind).toBe('nothing');
+	expect(dropMeaning({ kind: 'intake', imageIds: [] }, { kind: 'intake' }, context).kind).toBe('nothing');
+	expect(dropLabel({ kind: 'place', refKind: 'location', imageIds: ['i1'] }, {})).toBe('Drop to make it a location');
+	expect(dropLabel({ kind: 'unplace', imageIds: ['i1'] }, {})).toBe('Drop to leave it unsorted');
+});

@@ -25,14 +25,14 @@
 	{#if !facts || title === null}
 		<span class="cp hint">Select a shot to see its takes</span>
 	{:else}
-		<span class="who"><span class="cp">Takes</span><span class="code">{facts.number}</span></span>
+		<span class="who"><span class="cp">Takes</span><span class="code">{facts.code}</span></span>
 		{#if facts.takes.length === 0}
 			<span class="cp hint">No take yet</span>
 		{:else}
 			<div class="takes">
 				{#each facts.takes as mark (mark.id)}
 					{@const take = takes.find((item) => item.asset_id === mark.id)}
-					<button type="button" class="take" class:pick={mark.pick} class:excluded={mark.excluded} disabled={busy || mark.pick || mark.excluded} title={mark.pick ? `${mark.label} is the pick` : mark.excluded ? `${mark.label} is excluded` : `Make ${mark.label} the pick`} onclick={() => onpick(mark.id)}>
+					<button type="button" class="take" class:pick={mark.pick} class:excluded={mark.excluded} disabled={busy || mark.pick || mark.excluded} title={`${mark.pick ? `${mark.name} is the pick` : mark.excluded ? `${mark.name} is excluded` : `Make ${mark.name} the pick`}${mark.file ? ` · ${mark.file}` : ''}`} onclick={() => onpick(mark.id)}>
 						{#if take && still(take)}<img src={still(take)} alt="" loading="lazy" decoding="async" />{/if}
 						<span class="code">{mark.label}{mark.pick ? ' pick' : ''}</span>
 					</button>
@@ -45,7 +45,7 @@
 </div>
 
 <style>
-	.band { display: flex; height: 56px; flex: none; align-items: center; gap: 10px; overflow: hidden; border-radius: 8px; background: var(--color-raised); padding: 0 10px; white-space: nowrap; }
+	.band { display: flex; height: 56px; flex: none; align-items: center; gap: 10px; overflow: hidden; border-radius: 8px; background: none; padding: 0 10px; white-space: nowrap; }
 	.hint { color: var(--color-ink-3); }
 	.who { display: flex; flex: none; flex-direction: column; gap: 1px; color: var(--color-ink); }
 	.code { font: 10.5px var(--font-mono); letter-spacing: 0.01em; }
@@ -55,7 +55,7 @@
 	.take:disabled { cursor: default; }
 	.take img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 	.take .code { position: absolute; bottom: 2px; left: 3px; border-radius: 2px; background: rgb(0 0 0 / 0.72); padding: 0 3px; color: var(--color-ink-2); }
-	.take.pick .code { background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.take.pick .code { background: var(--color-selected); color: var(--color-teal-ink); }
 	.take.excluded img { opacity: 0.25; }
 	.take.excluded .code { text-decoration: line-through; }
 	.take:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }

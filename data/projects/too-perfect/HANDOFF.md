@@ -50,7 +50,7 @@ The story beats and the misleading-trailer plan are in `FLASH-CUTS.md`.
 - **Nano Banana Pro** (free on Unlimited) accepts the IV and blood shots, but adds thin white gutters.
 - **Prompt formats:**
   - Nano Banana Pro and grids use the nano-banana-pro format, linted with `--target nano_banana`.
-  - Video uses Seedance 2.5 (the seedance-higgsfield format), linted with `--target seedance`.
+  - Video uses Seedance 2.5 (the seedance-higgsfield format), linted with `--target seedance`. (Retired 2026-11-28 and removed everywhere: the `seedance-higgsfield` skill named here no longer exists; video prompts use Ghost.)
 
 ## Reference images (upload these, in the order each prompt declares)
 

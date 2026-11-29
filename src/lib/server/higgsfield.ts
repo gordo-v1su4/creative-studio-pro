@@ -4,15 +4,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SeedanceRequest } from '$lib/domain/animate';
-import { IMAGE_MODELS, type ImageModelId } from '$lib/domain/image-models';
+import { DEFAULT_IMAGE_MODEL, IMAGE_MODELS, type ImageModelId } from '$lib/domain/image-models';
 
 /**
- * Video generator seam (Animate, Finalize) and its Higgsfield implementation
- * through the Higgsfield CLI, which runs on the operator's higgsfield.ai
- * account: plan credits, and Seedance draft mode (`draft: true` renders a
- * 480p draft that `draft_job_id` finalizes to 1080p from the same render
- * within seven days). The public REST API bills a separate balance and has
- * no draft mode, so it is not used.
+ * Video generator seam (Animate) and its Higgsfield implementation through
+ * the Higgsfield CLI, which runs on the operator's higgsfield.ai account and
+ * its plan credits. The public REST API bills a separate balance, so it is
+ * not used. No request asks for `draft`: a 480p take can no longer be
+ * finished at 1080p from the same render (decision 33).
  */
 
 export const SEEDANCE_JOB_TYPE = 'seedance_2_5';
@@ -43,21 +42,30 @@ export function higgsfieldCliPath(override?: string | null): string | null {
 	return process.platform === 'win32' ? null : 'higgsfield';
 }
 
-/** Run the CLI with --json; no shell, so arguments are never re-parsed. */
+/**
+ * Run the CLI with --json; no shell, so arguments are never re-parsed. Its stdin is closed at once: the CLI
+ * waits on an open stdin and would otherwise hang every call until the timeout (#41). A call past the timeout
+ * is killed and reported as timed out. Only the CLI's own process is killed: it is one native binary today.
+ */
 export function cliRunner(bin: string, timeoutMs = 120_000): CliRunner {
 	return (args) => new Promise((resolve, reject) => {
-		execFile(bin, [...args, '--json', '--no-color'], { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+		const child = execFile(bin, [...args, '--json', '--no-color'], { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+			// `killed` is also set when output passes maxBuffer, which is not a timeout.
+			if (error?.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return reject(new GeneratorError(`Higgsfield CLI timed out after ${timeoutMs / 1000} s and was stopped`));
 			if (error) return reject(new GeneratorError(`Higgsfield CLI: ${(stderr || stdout || error.message).trim().split('\n').slice(0, 3).join(' ')}`));
 			try { resolve(JSON.parse(stdout)); }
 			catch { reject(new GeneratorError(`Higgsfield CLI returned non-JSON: ${stdout.slice(0, 200)}`)); }
 		});
+		// A child that is gone already (missing binary, instant exit) makes ending the pipe fail; the callback reports it.
+		child.stdin?.on('error', () => {});
+		child.stdin?.end();
 	});
 }
 
 /**
  * CLI flags for a Seedance request; the prompt goes in a JSON file because the CLI reads "@…" values as files.
  * Seedance 2.5's default mode (t2v) takes no reference media, so a start image or reference images switch it
- * to omni_reference. Seedance 2.0 has no draft mode.
+ * to omni_reference.
  */
 export function seedanceArgs(request: SeedanceRequest, promptFile: string): string[] {
 	const jobType = request.job_type ?? SEEDANCE_JOB_TYPE;
@@ -69,10 +77,7 @@ export function seedanceArgs(request: SeedanceRequest, promptFile: string): stri
 		'--duration', String(request.duration),
 		'--resolution', request.resolution,
 		'--generate_audio', String(request.generate_audio),
-		...(jobType === 'seedance_2_5'
-			// The CLI's validator needs draft spelled out when finalizing.
-			? ['--draft', String(Boolean(request.draft) && !request.draft_job_id), ...(request.draft_job_id ? ['--draft_job_id', request.draft_job_id] : []), ...(withMedia ? ['--mode', 'omni_reference'] : [])]
-			: []),
+		...(jobType === 'seedance_2_5' && withMedia ? ['--mode', 'omni_reference'] : []),
 		...(request.aspect_ratio ? ['--aspect_ratio', request.aspect_ratio] : []),
 		...(request.start_image ? ['--start-image', request.start_image] : []),
 		...references.flatMap((path) => ['--image-references', path])
@@ -88,7 +93,7 @@ const STATUS: Record<string, GenerationStatus> = {
 /** The job id in whatever shape `generate create` printed (an object, a list, or {jobs:[…]}). */
 export function jobIdOf(value: unknown): string | null {
 	const first = Array.isArray(value) ? value[0] : (value as { jobs?: unknown[] })?.jobs?.[0] ?? value;
-	// GPT Image 2.5 answers with a plain list of job ids (2026-10-25).
+	// Some image jobs answer with a plain list of job ids (GPT Image 2.5, 2026-10-25).
 	if (typeof first === 'string') return first.trim() || null;
 	const id = (first as { id?: unknown; job_id?: unknown })?.id ?? (first as { job_id?: unknown })?.job_id;
 	return typeof id === 'string' && id ? id : null;
@@ -137,11 +142,10 @@ export function createHiggsfieldSfx(run: CliRunner): SoundEffectGenerator {
 }
 
 /**
- * Every still (V1S-373, ADR 0003): references, keyframes and grids are GPT Image 2.5 Sunburst (not the default Flare)
- * at 2K, high quality, on
- * the operator's account. References attach in the order given (image 1, image 2…).
+ * Every still (V1S-373, ADR 0003; V1S-522): references, keyframes and grids are ChatGPT Image 2.6 Sunburst at 2K,
+ * high quality, on the operator's account, unless Prep picked Nano Banana Pro. References attach in the order given.
  */
-export const STILL_MODEL = IMAGE_MODELS.gpt_image_2_5;
+export const STILL_MODEL = IMAGE_MODELS[DEFAULT_IMAGE_MODEL];
 /** Grids are square (2×2 or 3×3); other stills say their own aspect. */
 export interface StillRequest { prompt: string; references: string[]; aspect_ratio?: string; model?: ImageModelId }
 export interface ImageGenerator {
@@ -151,10 +155,9 @@ export interface ImageGenerator {
 }
 
 export function stillArgs(request: StillRequest, promptFile: string): string[] {
-	const model = IMAGE_MODELS[request.model ?? 'gpt_image_2_5'];
+	const model = IMAGE_MODELS[request.model ?? DEFAULT_IMAGE_MODEL];
 	return [
 		model.job_type, '--prompt', `@${promptFile}`, '--aspect_ratio', request.aspect_ratio ?? '1:1',
-		...('variant' in model ? ['--variant', model.variant] : []),
 		...('quality' in model ? ['--quality', model.quality] : []), '--resolution', model.resolution,
 		...request.references.slice(0, 14).flatMap((file) => ['--image-references', file])
 	];

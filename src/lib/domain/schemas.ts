@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { shotSpecSchema } from './shot-spec';
 import { shotTagsSchema } from './shot-tags';
 import { storyPlanSchema } from './story-plan';
+import { storyLevelsSchema } from './story-levels';
 import { identityTagsSchema } from './identity-tags';
 import { modelChoiceSchema, projectAgentModelSchema } from '$lib/domain/model-provider';
 
@@ -268,6 +269,8 @@ export const storyCardSchema = z.object({
 	group_id: idSchema.optional(),
 	/** In a series episode: the shot's number within its scene (0010, 0015…), part of its shot code; never changes once set (V1S-274). */
 	shot_number: z.number().int().positive().max(9999).optional(),
+	/** The scene code this shot was numbered under when the shot list was approved; with shot_number it is the shot's code, and it stays when the shot moves to another scene. */
+	scene_code: z.string().regex(/^[A-Z]{3}$/).optional(),
 	/** Imported from a Notion series: the shot it came from and the details the card has no field for. */
 	source: z.object({
 		notion_page_id: z.string().min(1).max(64), scene_page_id: z.string().min(1).max(64),
@@ -333,10 +336,9 @@ export const productionAssetSchema = z.object({
 	generation: z.object({
 		provider: z.string(), model: z.string(), resolution: z.string(), prompt: z.string().max(10_000),
 		duration_s: z.number().positive().optional(), generate_audio: z.boolean().optional(),
-		/** A Seedance draft: finalizable to 1080p from the same render until seven days after draft_created_at. */
+		/** Draft mode and Finalize are gone (decision 33). These stay so stored takes load; `resolution` says what the take is. */
 		draft: z.boolean().optional(),
 		draft_created_at: rfc3339Schema.optional(),
-		/** Set once finalized: the media is the 1080p render of the same job; the draft file is kept. */
 		finalized_at: rfc3339Schema.optional(),
 		finalize_job_id: z.string().min(1).max(200).optional(),
 		draft_url: z.string().max(2000).optional()
@@ -483,27 +485,78 @@ export const cutSchema = z.object({
 });
 export type Cut = z.infer<typeof cutSchema>;
 
-/** A generation sent from a beat (Animate) until its result lands as a take. */
+/** Where a render is made (CONTEXT.md: Render provider). */
+export const RENDER_PROVIDERS = ['higgsfield', 'fal', 'swarmui'] as const;
+export type RenderProviderId = (typeof RENDER_PROVIDERS)[number];
+/** A render's state, from waiting for its prompt change to done (slice 8, decision 35). */
+export const RENDER_STATES = ['drafting', 'to_approve', 'approved', 'queued', 'rendering', 'done', 'failed', 'refused'] as const;
+/** A still or reference a render attaches: a file in the project folder, or the provider's id of an earlier upload. */
+export const renderMediaSchema = z.object({ url: z.string().max(2000).optional(), media_id: z.string().max(200).optional(), role: z.string().max(40).optional() });
+/** A price in the render provider's own unit. Credits and dollars are never added. */
+export const renderPriceSchema = z.object({
+	amount: z.number().nonnegative(),
+	unit: z.enum(['credits', 'usd']),
+	/** The settings it was asked for (priceKey); a price for other settings does not open Confirm. */
+	key: z.string().max(400),
+	at: rfc3339Schema
+});
+
+/**
+ * A render (CONTEXT.md: Render): one request to a render provider, from the
+ * moment it is asked for until it lands as a take or fails. It grew out of the
+ * record of a generation sent from a shot, so everything the render queue
+ * added is optional and stored projects still load. `request_id` is the
+ * render's own id; for records made before the queue it is the Higgsfield job id.
+ */
 export const generationSchema = z.object({
 	/** Identity declaration at submission time, retained even if the shot is later edited. */
 	identity_tags: identityTagsSchema.optional(),
 	request_id: z.string().min(1).max(200),
 	card_id: idSchema,
-	provider: z.literal('higgsfield'),
+	provider: z.enum(RENDER_PROVIDERS),
 	model: z.string().min(1),
 	prompt: z.string().min(1).max(10_000),
 	duration_s: z.number().positive(),
 	resolution: z.string(),
 	estimate_credits: z.number().nonnegative(),
-	/** A 480p draft, finalizable to 1080p from the same render for seven days. */
+	/** Draft mode is gone (decision 33); kept so stored projects load. Nothing sets it. */
 	draft: z.boolean().default(false),
 	status: z.enum(['queued', 'in_progress', 'completed', 'failed', 'nsfw']),
 	submitted_at: rfc3339Schema,
 	settled_at: rfc3339Schema.optional(),
 	take_id: idSchema.optional(),
-	/** A finalize: on completion its 1080p video replaces this take's media instead of adding a take. */
+	/** Finalize is gone (decision 33); kept so stored projects load. Nothing sets it. */
 	finalizes: idSchema.optional(),
-	error: z.string().max(2000).optional()
+	error: z.string().max(2000).optional(),
+	/** Absent on records made before the render queue; `renderState` reads those from `status`. */
+	state: z.enum(RENDER_STATES).optional(),
+	/** A re-render: the take it answers. It is added beside that take and never replaces it. */
+	answers_take_id: idSchema.optional(),
+	/** The operator's own words on what must change. */
+	requested_change: z.string().max(4000).optional(),
+	/** "Render again unchanged": the earlier request with the earlier prompt. */
+	unchanged: z.boolean().optional(),
+	/** The reviewers' open notes it answered, as read from Review Room when it was queued. */
+	notes: z.array(z.object({ text: z.string().max(4000), at_s: z.number().nonnegative().optional(), author: z.string().max(200).optional() })).max(100).optional(),
+	/** The prompt of the take it answers; `prompt` is the prompt as it will be (or was) sent. */
+	prompt_before: z.string().max(10_000).optional(),
+	/** What the skill's check still finds in `prompt` (empty = clean; absent = not checked). */
+	check: z.array(z.string().max(500)).max(40).optional(),
+	generate_audio: z.boolean().optional(),
+	/** The still and references sent, so every later take can be re-rendered from the app's own record. */
+	still: renderMediaSchema.optional(),
+	references: z.array(renderMediaSchema).max(12).optional(),
+	/** The earlier Higgsfield job whose request is read back and whose media is sent again by id. */
+	reuse_job_id: z.string().min(1).max(200).optional(),
+	price: renderPriceSchema.optional(),
+	/** The render provider's job id, once sent. */
+	job_id: z.string().min(1).max(200).optional(),
+	/** The provider's answer: an HTTP status where it gives one, otherwise its status word. */
+	answer_code: z.union([z.number().int(), z.string().max(40)]).optional(),
+	/** The Trigger.dev run carrying it (ADR 0011); a report from any other run is out of date. */
+	run_id: z.string().max(200).optional(),
+	approved_at: rfc3339Schema.optional(),
+	sent_at: rfc3339Schema.optional()
 });
 export type Generation = z.infer<typeof generationSchema>;
 
@@ -531,6 +584,8 @@ export const productionStateSchema = z.object({
 	theme: z.string().max(2000).default(''),
 	/** Reviewed deliverable outline, separate from the existing footage pool and episode imports. */
 	story_plan: storyPlanSchema.optional(),
+	/** Which story plan levels the operator has approved, and the codes the brief fixed. Written only by approving a level. */
+	story_levels: storyLevelsSchema.optional(),
 	cards: z.array(storyCardSchema).max(400).default([]),
 	assets: z.array(productionAssetSchema).max(500).default([]),
 	/** Spine links on the board (from 'seed' or a beat, to a beat). Absent = seed then beats in card order. */
@@ -584,7 +639,7 @@ export const teaserRenderSchema = z.object({
 	duration_s: z.number().int().positive(),
 	resolution: z.enum(['480p', '720p', '1080p']),
 	aspect: z.string().min(1).max(20),
-	/** A Seedance 2.5 480p draft, finalizable to 1080p from the same render for seven days. */
+	/** Draft mode is gone (decision 33); kept so stored projects load. Always false now. */
 	draft: z.boolean(),
 	estimate_credits: z.number().nonnegative(),
 	status: z.enum(['queued', 'in_progress', 'completed', 'failed', 'nsfw']),
@@ -660,7 +715,9 @@ export const projectSchema = z.object({
 		scenes: z.record(z.string(), z.object({ code: z.string().regex(/^[A-Z]{3}$/), folder_id: idSchema })).optional(),
 		/** The trailer's own _Deliverables folder: each cut sent there is the next version of BLR_TR110_TRL01. */
 		deliverables_folder_id: idSchema.optional(),
-		cursor: z.union([z.string(), z.number()]).optional()
+		cursor: z.union([z.string(), z.number()]).optional(),
+		/** The link back written into Review Room's locked folders: this app's address for the project, and how many folders carry it. */
+		link: z.object({ url: z.string().max(500), folders: z.number().int().nonnegative() }).optional()
 	}).optional(),
 	/** An episode imported from a Notion series: which one, and its scene outline (one board group per scene). */
 	series: z.object({
@@ -876,7 +933,11 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.take_stored.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.shot_references_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	// Trailer House: seeds, logline rounds, the pick and its blueprint.
-	z.object({ type: z.literal('project.trailer_house_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema })
+	z.object({ type: z.literal('project.trailer_house_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	// "Make this": one pitched logline picked; it becomes the logline and the brief's source. Earlier picks were logged as trailer_house_set.
+	z.object({ type: z.literal('project.pitch_picked.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	// A story plan level approved (brief, acts, scenes, story beats, shot list): its codes are fixed from here on.
+	z.object({ type: z.literal('project.story_level_approved.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema })
 ]);
 
 export type LedgerEvent = z.infer<typeof ledgerEventSchema>;
@@ -978,6 +1039,9 @@ export const saveProductionCommandSchema = z.object({
 });
 
 // Takes on beats: the pick and rejection are per-take commands, never a whole-production save.
+/** "Make this": which pitched logline, by its round and its place in that round. */
+export const pickPitchCommandSchema = z.object({ round: z.number().int().nonnegative(), index: z.number().int().nonnegative() });
+
 export const setPickCommandSchema = z.object({
 	command: z.literal('set_pick'),
 	project_id: idSchema,
@@ -1061,7 +1125,7 @@ export const removeBeatsCommandSchema = z.object({
 	card_ids: z.array(idSchema).min(1).max(200)
 });
 
-/** Link existing takes to the Seedance draft jobs they came from (found by matching files), so they can be finalized. */
+/** Link existing takes to the Higgsfield jobs they came from (found by matching files), so they can be re-rendered by reuse. */
 export const linkDraftJobsCommandSchema = z.object({
 	command: z.literal('link_draft_jobs'),
 	project_id: idSchema,

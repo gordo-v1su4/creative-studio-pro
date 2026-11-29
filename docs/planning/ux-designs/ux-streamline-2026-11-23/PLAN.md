@@ -22,6 +22,7 @@ What to build is in [SPEC.md](SPEC.md); how it looks is in [DESIGN.md](DESIGN.md
 | 5 | Voice | Talk to the Agent and hear it | 4 |
 | 6 | Prep intake | Drop everything, sorted for you, found-in-story suggestions | 0 |
 | 7 | Cut | Cuts, Sound and Export inside the shell | 1 |
+| 8 | Re-render queue | "Needs changes" can queue a re-render: the Agent writes the prompt change, one Confirm sends everything approved, and a render queue shows what was made, where and how | 1, 3 |
 
 Slices 2, 3, 4 and 6 do not depend on each other and can be taken in any order after their prerequisite.
 
@@ -281,7 +282,19 @@ Checked after the deploy: an anonymous request to `/` still goes to plain sign-i
 
 Not done there: no Linear ticket exists for the work, so the commits carry no ticket id; the unmerged "keep me signed in" branch (`origin/feat/keep-signed-in`) will meet two small conflicts in the sign-in page, each resolved by keeping both changes; the in-app agents page was not updated (the API document and OpenAPI file were).
 
-Still open in slice 3: releasing this app's links and notes to Hosted Studio (they are on `main` as `743be11`), and writing each locked folder's address in this app into Review Room, which needs this app to know its own public address. The episode outline's own button, which also stores takes that are not in Review Room yet, is unchanged.
+This app's links and notes were released to Hosted Studio the same day as `337de5e`: on hosted TR130 the three links appear and the notes read answers for 25 stored takes (none has a note yet).
+
+Status, part five, 2026-11-23 (the operator's requirement: "see and select between the takes easily, and the current take must update live between the two"; plus the link back):
+
+- **Takes on the card.** A shot with more than one take shows them as marks at rest. While the card is hovered, selected or focused the marks open into one labelled chip per take (`v001`, `v002`, or `T1` for a take not stored yet). Hovering a chip shows that take in the frame; clicking it makes it the pick. The card never changes size. It works the same in the grid and on the canvas (`ShotCard.svelte`).
+- **A pick always reaches Review Room or says so.** Making a take the pick sets Review Room's current version at once. Before, a failure there was swallowed; now the answer reports it, the shot shows "Not sent", and the pick is sent again with every check until it lands (`action: "current"`). A newer pick on the same shot withdraws an older one still waiting.
+- **Review Room to here** was already in place from part one: its current version becomes the pick here within ten seconds, and at once on coming back to this window.
+- **Review Room's own screen** did not notice changes made elsewhere until reloaded. That is being built in `review-room-svelte` on a branch (`live-current-version`): an open workspace follows the current version, status and exclusions within about ten seconds and on focus.
+- **The link back** (step 7, this app's half). Once per opened project, this app writes its own address for the project into every locked folder it owns in Review Room (`action: "link_back"`, then one PATCH per folder), so "Open in Creative Studio Pro" appears there. The address comes from `ORIGIN`, the setting the server already has; a copy without an https address (a local test copy) writes nothing. What was written is remembered on the project (`review_room.link`), so it is not repeated until folders are added.
+
+Checked on the local test copy: a two-take shot showed chips on selection, hovering the other chip showed its frame, clicking it made it the pick with nothing left waiting, the pick held through the next check, and clicking back restored it; the card stayed 158px tall throughout. Not exercised: a pick failing to reach Review Room (covered by tests), and the link back, which only a copy with an https address performs.
+
+Still open in slice 3: watching a link land on its version after Review Room's sign-in, and shipping Review Room's live refresh. The episode outline's own button, which also stores takes that are not in Review Room yet, is unchanged.
 
 ### 4 · Front door and story plan
 
@@ -295,6 +308,75 @@ Goal: from nothing to an approved shot list in one conversation, with names that
 6. Publish the series template as a public Notion page. This is a step for the operator; the plan only needs its address.
 
 Done when: a project can go from one sentence to an approved shot list with no Notion key, and no code changes after its level is approved.
+
+Status, part one, 2026-11-24 (steps 3 and 4 as rules; no screen yet):
+
+- **The five levels and their states** (`src/lib/domain/story-levels.ts`, written test-first from the parked draft): brief, acts, scenes, story beats, shot list. A level is empty until it holds something, proposed until approved, and levels are approved in order. Something added to an approved level (a scene with no code, a story beat not approved, a shot with no shot code) puts it back to proposed until it is approved again.
+- **What approving fixes.** The brief fixes the show code and the project code (suggested from the brief's title, `TR100` unless given; a project already in Review Room keeps the codes it has there). Scenes fix each scene code (three capitals from the title, by the rule show codes already follow). Story beats approve each beat. The shot list puts the planned shots on the board and gives each its shot code: tens within its scene, a number between its neighbours for a shot added later, never a number the scene once gave.
+- **A shot's code is its own.** A shot now carries the scene code it was numbered under (`scene_code` beside `shot_number`), so `BLR_TR100_VHA_0020` stays that when the shot moves to another scene. Review Room registers a named shot under that name.
+- **Where approvals are stored:** `production.story_levels` (when each level was approved, and the two codes the brief fixed). Only approving a level writes it.
+- **Where the lock is enforced:** in the gateway. `approveStoryLevel` is the one command that approves and names. `saveProduction`, which every whole-project save goes through, keeps the stored approvals whatever it is sent, puts back a fixed code the incoming copy does not carry (a draft made before the approval), and refuses a save that changes a fixed code or hands it to something else ("Scene code VHA is fixed: its level is approved, so only the title can change"). A title always saves.
+- Changed from the draft test: scene codes follow the existing rule, so "The rooftop leap" is `RFL`, not `RLP`; a shot with no room between its neighbours takes the next ten after the scene's last number (`0020`, not `0021`); the lock compares shot codes (`VHA_0010`), not bare numbers.
+
+Checked: 28 new tests (rules, the gateway on a real store, Review Room registration with a fake client); `bun run check`, `bun test` (the two known failures only), `check:env`, `build`. Nothing to see in the browser yet.
+
+Not done here: an episode imported from a Notion series keeps its own codes and lock (`setShotCodes`, the series' "codes locked"); the levels read the story plan, which such an episode does not have. A code freed by removing its scene is not remembered, so a later scene could be given it; Review Room already refuses that for scenes it holds.
+
+Status, part two, 2026-11-24 (steps 3 and 4 on screen; local test copy, checked in the browser at 1440px and 375px):
+
+- **The story plan is one level at a time** (`src/lib/ui/StoryPlan.svelte`, rewritten in the look). Its bar carries the five levels, where the open one stands ("5 proposed"), the level's Add button, Save while something is unsaved, and one approve button ("Approve 5 scenes", "Approve 1 new scene"). Approving saves what is on screen first. A row is selected with a teal fill and edited in a pane beside the list, so the list never moves.
+- **The notice comes before the button.** The line under the bar reads "Names lock on approve · Approving the scenes fixes each scene code. Titles can still change." whenever the level can be approved, says why when it cannot ("Approve the acts first"), and after approval says what is now fixed. A fixed code is shown as text, never as a field.
+- **The brief is a level, not a form to lock** (`src/lib/ui/story/BriefSheet.svelte`): drafted by the Agent or typed, saved, approved. The show code and project code sit above it, suggested (from the brief's title, `TR100`) and editable until the brief is approved.
+- **By hand as well as by the Agent.** Acts, scenes, story beats and planned shots can each be added, changed and removed here; the Agent's existing proposals (story beats from the source, shots for a beat) are buttons in the same places.
+- **The outline** (`src/lib/ui/shell/Outline.svelte`) lists the five levels with their state on top; clicking one opens it on the Story stage. Under them, scenes with their scene codes in story order, then **Unplaced** for groups that are not scenes (slice 2, step 4). A shot shows its own number even after it has moved.
+- **The "Next" line** follows the levels while a project is being planned here ("Approve the scenes, then story beats"), then goes back to the line about shots.
+- A plan route action, `approve_level`, approves through the gateway; for a trailer stored in Review Room, approving the shot list also makes its scene folders and registers the shots there, as "Add to Board" did.
+- Fixed on the way: the outline panel had a one-pixel frame since slice 0 (its class was named `outline`, which is also a Tailwind utility). A test now refuses local classes named after layout utilities in the new screens.
+
+Checked in the browser on a scratch project made for this ("Slice 4 check (scratch)", no Notion, no Review Room): brief typed and approved (codes `LTF`, `TR100`), three acts approved, a scene added and approved (`VHA`), a story beat added and approved, two shots added and the shot list approved (`VHA_0010`, `VHA_0020`, benched on the board). A request that tried to change the approved scene code was refused with "Scene code VHA is fixed: its level is approved, so only the title can change". At 375px nothing overflows; the pane sits under the list.
+
+Not exercised: the two Agent buttons (they call the model), and approving the shot list of a trailer connected to Review Room (it would create folders there); the second is covered by tests with a fake client.
+
+Status, part three, 2026-11-24 (step 1; local test copy, checked in the browser at 1440px and 375px):
+
+- **The front door** (`src/lib/ui/story/FrontDoor.svelte`) takes the place of the work, not a dialog over it: "What are we making?", one input, and four drop targets on it (Notion series, Show folder, Images or video, Song). Anything can be dropped on the screen or picked from a target; what is held shows on its target and can be let go. "New project" in the menu opens it, an app with no projects opens on it, and `/?new` links to it. The outline beside it lists the five levels a new project will go through.
+- **The two groups of example phrases** open under the input once it is clicked or typed in (180ms, off under reduced motion); the input itself does not move. A phrase from "You have nothing yet" turns Start into "Pitch three".
+- **What a start means is a rule** (`src/lib/domain/front-door.ts`, test-first): one sentence starts from the idea; a Notion link (picked, pasted or typed into the sentence) or a show folder's text starts from the story; an ask for a pitch, or nothing at all, starts with the Agent pitching; pictures, clips or a song alone still start a project. A dropped folder's text files are the story, its pictures and clips become shots (unplaced), a song becomes the score.
+- **Every new project has a story plan from the first second** (three empty acts), so its levels show at once. Until the brief names it, a project is called by its first sentence cut at a word; a project still carrying that name takes the brief's title when the brief is approved.
+- After a start the app opens the brief level and the Agent's dock, and records what the Agent should do first (draft the brief, or pitch): part four acts on it.
+- **Gone:** the start dialog (`NewProjectFlow.svelte`) and the brief form with its lock field (`BriefPanel.svelte`). A project with a story plan now shows only the plan on Story. A project from before the plan keeps its notes with the new brief sheet, and can be given a plan with "Start a story plan"; an episode imported from a series keeps its outline.
+
+Checked in the browser: the door with a project open behind it and its way back, the examples opening on focus, a phrase chosen (teal, "Pitch three"), a sentence typed ("Start"), and a start that made "It's a vampire thing, but it all happens in a…" and landed on its brief level with the Agent docked. No request went to a model. At 375px the headline stays on one line and nothing overflows.
+
+Not exercised: dropping or picking real files, a folder or a song, and starting from a Notion link (each would upload to the scratch project or read Notion); their sorting and routing are covered by the rule tests, and the upload paths are the ones the Shots stage and the score already use. The Trailer House panel still stands on projects without a story plan until part four replaces it.
+
+Status, part four, 2026-11-24 (step 2; local test copy, checked in the browser with the model's answers stood in for):
+
+- **The Agent's actions** (`src/lib/ui/story/agent-work.svelte.ts`): pitch three loglines, three more, "Make this", quick teaser, draft the brief, and propose a level. Each is one function, offered both in place (the pitch, the brief, the story plan's bar) and in the Agent's dock (`AgentActions.svelte`), and each says what it is doing and what came of it in the dock ("Proposing the scenes…", then "2 scenes proposed. Read them, change anything, then approve.").
+- **The Agent leads.** A project started from a sentence has its brief drafted at once; one started with nothing has three loglines pitched at once. It happens once, for the project just started, never again on a reload.
+- **The pitch** (`Pitch.svelte`, on the brief level): three loglines with "Make this", "Three more" with a place to say what is off, and the quick teaser of the pick. "Make this" (a new `pick` action, no model) makes the logline the project's and the plan's source, and the Agent drafts the brief from it. The teaser's writing is the Agent's; its price and Confirm are two separate steps of the operator's, and the Agent's actions never reach the render route.
+- **The Agent proposes every level** (`src/lib/server/story-propose.ts`, plan action `propose`): acts, scenes, story beats, shots, each from the brief and the levels above. What it may put where is a rule (`src/lib/domain/story-propose.ts`): a proposal fills what is empty and never replaces or removes what is there. Story beats are made to add up to the brief's length less what is already planned; shots to their beat. It replaces the old one-step proposal that rewrote acts and beats together.
+- **The interview no longer waits for a locked brief.** It opens at once, reads the brief when there is one and the idea when there is not, and its rounds are recorded as before. A brief can be redrafted at any time; only a version carrying the old lock with interview rounds against it stays fixed. The stage gate panel lost its brief form.
+- **Gone:** the Trailer House panel. Not carried over from it: the main-character text and reference image, the choice of video model and aspect for the teaser (it is Seedance 2.5 at 16:9; the length can be set), the live highlighting of what the prompt check finds, and the "characters" and "outline" continuations, which the story plan and Prep now cover. Teasers already made keep everything they had.
+
+Checked in the browser on scratch projects, with the page answering in the model's place (a stand-in for `fetch` installed for the check; `brief/draft`, `pitch` and `propose` never reached the server's model): from the sentence "A night clerk at a dying video store learns the regulars are not renting for the movies." the brief was drafted unasked and approved (the project became "Late Fees", codes `LTF` `TR100`), then acts, scenes, story beats and shots were each proposed and approved, ending with four shots on the list (`VHA_0010`, `VHA_0020`, `CDB_0010`, `CDB_0020`), no Notion and no Review Room. On a second project the pitch path: a failed pitch is said in the dock in red; with three stand-in loglines, "Make this" picked one for real, drafted the brief from it, and the quick teaser bar offered Write teaser, then Get price and Confirm.
+
+**Not exercised live, because each costs money:** every call to the Agent's model (drafting the brief, pitching, the teaser, proposing acts, scenes, story beats and shots, the interview) and the teaser's price and render. They are covered by tests with the suite's fake model (`tests/integration/story-propose.test.ts`, `brief-draft`, `trailer-house`, `stage-agent-handler`), which check what is asked, what is accepted, and what is refused; whether the real model's answers are any good has not been seen.
+
+Status, part five, 2026-11-24 (step 5; local test copy):
+
+- **The Notion key is a setting** (Settings → Notion, `src/lib/ui/settings/NotionSettings.svelte`, `/api/settings/notion`). It is entered once, kept in the server-side settings file beside the provider keys (never in a project, never sent back to the browser), and can be replaced or removed. A new key is checked with Notion before it is saved: one Notion refuses is not kept; if Notion cannot be reached it is saved and the answer says it was not checked.
+- **`NOTION_TOKEN` is the fallback.** The key in Settings is used when there is one, else the variable; the panel says which is in use. With neither, nothing is read from Notion or written to it. Every route that opens the Notion API checks for a key first (a test walks the routes), and the messages that used to say "add NOTION_TOKEN to .env.local" now point at Settings.
+- **The template's public address is a setting too**, marked "Not set" until it is given. The front door shows "Notion template · view or duplicate" once it is, "not published yet" until then, and says "No Notion key yet" beside a series link when there is no key.
+- No new environment variable. `.env.example` now says what `NOTION_TOKEN` is for.
+
+Checked in the browser: the panel reports the key as coming from the server variable on this copy; an `http://` template address is refused; an `https://` one is saved and reaches the front door's data; it was cleared again afterwards, so the copy is as it was. No key was entered or removed.
+
+Not exercised: entering a real key (it would replace the one this copy uses) and Notion's answer to it; the check is covered by tests with a stand-in for Notion.
+
+**Step 6 is still the operator's:** publish the series template as a public Notion page and paste its address into Settings → Notion. Nothing else waits on it.
+
+Slice 4 against its "Done when", 2026-11-24, on the local test copy: a project went from one sentence to an approved shot list with no Notion and no Review Room, twice (once by hand, once with the Agent's proposals stood in for), and a request to change an approved scene code was refused. What that does not show is in the notes above: no real model call, no real file drop, no key entered, and nothing against Review Room.
 
 ### 5 · Voice
 
@@ -327,6 +409,91 @@ Goal: Cuts, Sound and Export in the shell, with the viewer's lanes.
 3. The cut timeline reuses the viewer's lanes with a music lane added.
 
 Done when: a cut can be opened, locked, mixed and exported without leaving the Cut stage.
+
+**Status 2026-11-24: built on `claude/laughing-haibt-7a8ce2` and merged into `ux-streamline` at the operator's word; not released.** The mock (`mockups/Cut.html`) was agreed by the operator as drawn, with the eleven choices listed under it.
+
+- Rules: `src/lib/domain/cut-stage.ts` (test-first, `tests/domain/cut-stage.test.ts`): the steps, a cut's versions newest first with Editing / Locked · mixed · exported, which cut and version each step shows (Sound and Export only ever a locked one), what stops a step, the header's line of facts and the Next line.
+- Screens: `src/lib/ui/cut/` (`CutOutline`, `CutStage`, `SoundStep`, `ExportStep`, `EffectsProposal`, the shared `cut-view` and `sound-desk` state). The cut player (`SequencePlayer.svelte`) has an inline mode that is the Picture step: it opens paused, Esc does not close it, and the selected entry (take, trim and speed, drop, suggested trims, song, source) goes to Details. `timeline/Timeline.svelte` and `SpeedLane.svelte` now draw the viewer's lanes (picture, scrub, take audio, music, speed; rectangles, no borders), also in the selection player over Shots. Gone: `SoundStage`, `ExportStage`, `QcReport`, and the old Cuts tab with its "spine" preview and "Finalize all picks".
+- Shell: the outline is the Cut outline on this stage (cuts; the open cut's versions; the entries of the version on screen, which jump the player; assemblies, which open on the canvas); below 768px a Cuts key opens it over the work area. The Agent tab shows the effects pass while Sound is open. The Next line speaks of the version on screen. Look rules now cover `src/lib/ui/cut` and `src/lib/ui/timeline`.
+- Checked: `bun run check` (0 errors, the 2 old warnings), `bun test` (only the known drawtext failure), `bun run build`; in the browser at 1440px and 390px on "Blood Rush — Teaser Trailer". No cut on any local project has ever been locked or mixed, so Sound and Export were looked at with a stand-in for `fetch` in the page that showed "Rough cut 2 · tight" as locked v1 with an invented mix, export and QC report; nothing was saved.
+- **Not tried for real:** pressing Lock, Unlock, Build mix, Suggest effects, Export or Run QC through the new screens (the calls are the old screens' calls, moved). A real lock leaves a version behind and a real export stores a deliverable in Review Room, so they wait for the operator's word or a throwaway project without Review Room.
+- Known gaps: Details is hidden below 1024px (as on Shots), so a phone cannot reach an entry's take, trims or song; a take's own sound lane fills in only as clips are read, as before; the stage view toggles stay in the top bar, where Grid and Canvas are in the built shell (the mock drew them in the work area's header); the dev server's file watcher ignores `.claude/`, so in a worktree under it the server must be restarted to see an edit.
+
+### 8 · Re-render queue
+
+Goal: from "Needs changes" to a new take without leaving the review, with one place that says where and how every take was made.
+
+Designed with the operator on 2026-11-24: decisions 27 to 40 in `DECISIONS.md`, stories 56 to 70 and the implementation decisions in `SPEC.md`, the terms under "Rendering" in the root `CONTEXT.md`, and ADR 0011 for how it runs. Nothing is built.
+
+**Status 2026-11-24: steps 1 to 4 and step 9 are built on `ux-streamline`; nothing is released. A take marked Needs changes can be queued, its prompt change drafted, edited and approved. Pricing, Confirm, sending and landing (steps 5 to 8) are not built, so nothing can be rendered through this yet.**
+
+- Step 1: `src/lib/domain/render-queue.ts` and the render record in `schemas.ts` (`generationSchema`, optional fields only; `provider` now accepts `higgsfield`, `fal`, `swarmui`). `request_id` is the render's own id; the provider's job id is `job_id`. Records made before the queue have no `state` and are read from `status` by `renderState`. Decided while building: every state but done is "open" (so a failed re-render is the one reopened); "Try again" is failed to approved with the price dropped; editing the prompt sends an approved entry back to approval and keeps its price, changing provider, model or resolution keeps the approval and drops the price; the still must be known for a record to be the request's source, otherwise the Higgsfield job id is.
+- Step 2: `src/lib/server/render-providers/` (`types.ts`, `higgsfield.ts`, `fal.ts`, `swarmui.ts`, `index.ts`) and `getRenderProviders()` in `config.ts`. Nothing calls it yet; "Make a take" still goes through the old adapter and still sends `draft` (step 9). Higgsfield's request as read back was checked against one real job with `generate get` (read only): the media are in `params.medias` with a `role`, the still's is `start_image`. `FAL_KEY` is in `.env.example`, the vault note and proxmox-home (pushed there).
+- **fal.ai has not been called**: no key. Three things are from its documentation only and need one real try: a local still is sent as a data URI (fal advises against it for large files; its upload flow is documented only for its SDKs); the pricing address gives a unit price and a unit, so the total is unit price times seconds for a per-second unit and nothing says whether resolution changes it; `duration` is sent as text.
+- Step 3, first half: `src/lib/domain/prompt-change.ts` (`promptChange`, `changeCount`).
+- Step 3, second half: `src/lib/server/prompt-change.ts` (`draftPromptChange`, `promptChangeCheck`), tested with a fake model. The Agent gets the Ghost skill's own text and the prompting guide, the prompt by section, the shot spec, the requested change and the open notes with timecodes, and returns only changed sections; a prompt not in sections is edited whole and checked by the Seedance linter. Decided while building: **the check answers for the change only.** What it finds is what the earlier prompt did not already carry, because that prompt was already rendered and the names of an older take's references are not known here; without this every older take would be held up by its own history.
+- Step 4: `src/lib/server/rerender.ts` (queue, draft, ask again, edit, settings, approve, remove), the route `src/routes/api/projects/[projectId]/renders/+server.ts` (GET lists the providers and whether each is set up), and `src/lib/ui/shots/Rerender.svelte`, drawn by the viewer under the review decisions for a take marked Needs changes or with an open entry. No action there prices, confirms or sends.
+- Walked in the browser at 1440px on a throwaway local project (deleted afterwards), two takes marked Needs changes: "Queue re-render", the box, "Render again unchanged", the highlight after an edit (plain prompt and Ghost sections), "Save edit", the check, the three drop-downs (fal.ai and SwarmUI listed as not set up and not choosable), Approve, and the approved hint.
+- **Not exercised:** the Agent writing a prompt change with the real model (tests use a fake; the walk used "Render again unchanged" and hand edits, so no model was called); notes read from the real Review Room into an entry; a take read back from Higgsfield through the screen (the read-back was checked once by hand against a real job, read only). At phone width the block sits in the dock's Details tab with the other review controls and was not walked there; the page does not scroll sideways.
+- Known and left: each action takes about two seconds, and choosing a provider, model or size runs `higgsfield account status` each time to see that it is set up. An approved entry has nowhere to go until the Queue view exists.
+- Step 9: draft mode and Finalize are out. Gone: the Finalize route, `FinalizePanel`, `domain/finalize.ts`, the shared clock, `quoteFinalize` and `sendFinalize`, `recordFinalizes`, the "drafts close within 3 days" banner, the "1080p · 6d left" badge and the Finalize button on the canvas card, "Finalize all picks" on a cut, and the `--draft` flag on every send ("Make a take", Animate, scene batches, the teaser). A finished Finalize that was still in flight would now land as a new take. Kept so stored projects and ledgers load: the `draft`, `finalizes`, `finalized_at`, `finalize_job_id` and `draft_url` fields and the `project.finalize_sent.v1` event; nothing sets them. "Draft" on a take now means it was rendered at 480p (the glossary's meaning). The export warning lists takes rendered at 480p or 720p instead of "not finalized". Linking takes to their Higgsfield jobs moved to the renders route (`link_jobs`), since a re-render reads the job id. Looked at in the browser on the Blood Rush trailer (grid and canvas, nothing pressed): no Finalize anywhere, no errors. **No send was made**, so the CLI accepting a Seedance 2.5 request without `--draft` rests on its own parameter list (`draft` is optional, default false), not on a render.
+- Next: step 5 needs the operator to agree a mock of the Queue view; step 6 needs their Trigger.dev project.
+
+1. **The render record and its rules**, test-first, as pure functions in `src/lib/domain/render-queue.ts`:
+   - the states (drafting, to approve, approved, queued, rendering, done, failed, refused) and which moves are allowed;
+   - one open re-render per take;
+   - what may be confirmed (approved, check clean, priced for exactly these settings) and the total per render provider;
+   - where a re-render's request comes from (the app's own record, a Higgsfield job id, or neither, with the reason);
+   - the colour of an answer code.
+
+   Grow `generationSchema` in `src/lib/domain/schemas.ts` into the render record with optional fields only, so stored projects still load.
+2. **Render providers behind one interface** (`src/lib/server/render-providers/`): set up or not and why, price, send, check, cancel.
+   - Higgsfield: the CLI adapter that exists in `src/lib/server/higgsfield.ts`, no longer sending `draft`, with 480p, 720p and 1080p. Reuse reads an earlier job back with `generate get` and sends its media again by id.
+   - fal.ai: read its queue and pricing documentation first. Seedance 2.5 image-to-video and reference-to-video; the price in dollars; the HTTP status kept as the answer code. Nano Banana Pro and GPT Image 2 are listed as still models and not wired to anything.
+   - SwarmUI on the desktop: listed, never set up.
+   - `FAL_KEY` is documented in the three places (`.env.example`, the vault note's table, proxmox-home) before this step is called done.
+3. **The prompt change.**
+   - A pure word-level compare for the highlight (`src/lib/domain/prompt-change.ts`), test-first.
+   - A server command that hands the Agent the skill's own text (through `src/lib/server/agent-skills.ts`), the earlier prompt by section, the shot spec, the requested change and the shot's open notes; applies the sections it returns with `withGhostSection`; and runs the Ghost check, asking once more if it finds something.
+   - A prompt that is not in sections is edited whole and checked by the Seedance linter.
+   - Tested with a fake model. The Agent has no command that approves, prices or confirms.
+4. **"Queue re-render" in the review block** (`src/lib/ui/shots/Viewer.svelte`, the block drawn into the dock). On a take marked Needs changes: the button, the box "What do you want to change?", and "Render again unchanged". The entry shows Drafting, then To approve with the highlight, an editor per section, and drop-downs for render provider, model and resolution (480p first). Approve is the only way forward.
+5. **The Queue view**, a third view of Shots in `src/lib/domain/stages.ts`.
+   - Read TanStack Table's current Svelte documentation first, then build the table: one fixed-height line per render, click a heading to sort, a header that stays put, nothing wraps. Pindeck's `src/components/pd/TableView.tsx` is the model for behaviour.
+   - The selected line's detail opens in the dock.
+   - Above the table: "Get price" for everything approved, the total per provider, and one Confirm.
+   - On a line: Remove, Cancel where the provider can, Try again, and "Render at another resolution".
+   - A count of open entries in the top bar.
+   - Mock the view in look B and agree it before building, as slice 7 does for Cut.
+6. **Trigger.dev** (ADR 0011). Read Trigger.dev's current documentation and `proxmox-home/docs/triggerdev-vm100-runbook.md` first.
+   - The operator creates the project "Creative Studio Pro" on `trigger.v1su4.dev` (it asks only for a name) and a production key; give them a short guided script (the `wizard` skill) for the key, the secrets and the deploy file on the App VM.
+   - Add `trigger.config.ts`, one render task and a queue per render provider (Higgsfield and fal.ai a few at a time, the desktop one at a time). Copy `scripts/deploy-trigger-vm100.sh` from `review-room-svelte`.
+   - Add the addresses the task calls on this app (send, check), accepting only the task's token, answering a repeated send with the job already started, and refusing a stale report.
+   - Confirm starts one run per render, keyed by the render and tagged with the project. The task never retries a send.
+   - Locally the task runs in Trigger.dev's dev mode on the same machine.
+   - Document every new setting in the three places.
+7. **Landing.** When a render is done the app collects the file, records the take with where and how it was made, and stores it in Review Room. A re-render is not made the pick and goes to Review Room as the next version, not the current one. Move "Make a take"'s Confirm onto the same path (its result stays the pick) and remove the browser-driven collection (`action: "poll"`) once nothing calls it.
+8. **Live lines.** The Queue view follows the project's record through the check that already runs every ten seconds, and moves sooner from Trigger.dev's live updates for the project's tag. Find the non-React way to subscribe in the documentation; Pindeck and Stack Structure use the React hooks.
+9. **Draft and Finalize leave the app**: the `draft` flag, the Finalize action and its route, the draft window and its notes on the card, and the glossary's old wording (already changed).
+10. **Higgsfield on Hosted Studio** (the operator's urgent list, not part of "Done when"): ship the CLI's package in the app's image and hand it the sign-in file as a secret, the way Stack Structure does (`src/lib/higgsfieldGateway.ts` there). Record it in proxmox-home.
+
+Done when, on the local test copy:
+
+- a take marked Needs changes is queued with a typed change, and its prompt change is shown highlighted, edited and approved;
+- it is priced and confirmed together with a second one, in one Confirm;
+- both render with the browser closed and land as new takes that are not the pick, here and in Review Room, awaiting review;
+- the Queue view shows for each where and how it was made;
+- a failed render shows its answer code and a Try again that asks for a new price.
+
+Confirm is exercised once for real, on the operator's word; everything else is proved with fake providers.
+
+Not in this slice: re-rendering stills, a working SwarmUI provider, cloud ComfyUI, a queue across projects, carrying a 480p take to 1080p with the same motion, and ticking off answered notes in Review Room.
+
+Open, to raise with the operator when they come up:
+
+- Whether the shot's own video prompt should follow an approved re-render (assumed: no).
+- What happens to the old Animate window and its session cap (not touched here).
+- The trial of a 480p take attached as a video reference for a 1080p render (decision 33).
 
 ## Not in this plan
 

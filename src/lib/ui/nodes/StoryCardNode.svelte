@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * A shot on the canvas (DESIGN.md: Canvas): the same card the grid shows, at rest. Its actions (takes, bench,
-	 * hold, animate, finalize, split, exclude, references) sit in a bar that floats beside the card while it is
+	 * hold, animate, split, exclude, references) sit in a bar that floats beside the card while it is
 	 * selected, so the card itself never changes size. The story beat and prompts are in the dock's Details tab.
 	 */
 	import { referenceImageUrl } from '$lib/media/reference-images';
@@ -15,8 +15,6 @@
 	import Toggle from '$lib/ui/controls/Toggle.svelte';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import { isUnder2K } from '$lib/domain/media';
-	import { draftWindow, timeLeft } from '$lib/domain/finalize';
-	import { clock } from '$lib/ui/clock.svelte';
 
 	type StoryCardNodeData = {
 		card: StoryCard | null;
@@ -34,10 +32,6 @@
 		onAnimate?: () => void;
 		/** A generation from this shot is still running. */
 		animating?: boolean;
-		/** Finalize a draft take to 1080p (opens the priced confirm). */
-		onFinalize?: (takeId: string) => void;
-		/** Takes with a finalize sent and not yet landed. */
-		finalizing?: string[];
 		/** Split a video take into a group of shot beats (scene detection). */
 		onSplit?: (takeId: string) => void;
 		/** The take being split right now, if any. */
@@ -53,6 +47,8 @@
 		code?: string | null;
 		/** A missing shot (no take yet) plays as this text card (V1S-495). */
 		slate?: { src: string; assetId: string } | null;
+		/** On a row laid out right to left (a group board snakes), links come in on the right and leave on the left. */
+		flip?: boolean;
 	};
 
 	let { data, selected }: NodeProps = $props();
@@ -117,9 +113,6 @@
 	/** "Shots" arms on the first click and splits on the second. */
 	let armedSplit = $state<string | null>(null);
 
-	// Finalize: a draft take's 7-day window to re-render at 1080p; red for the last 48 h, gone once closed.
-	let shownFinalizing = $derived(!!shown && (story.finalizing ?? []).includes(shown.asset_id));
-	let shownWindow = $derived(shown && !shown.rejected && !shownFinalizing ? draftWindow(shown, clock.now) : { state: 'none' as const });
 
 	function openHold() {
 		holdLength = Math.min(30, Math.max(0.5, (card?.duration_ms ?? 3000) / 1000));
@@ -140,13 +133,11 @@
 	// What the card shows at rest: the grid's facts, numbered by its shot code or its place on the spine.
 	let facts = $derived.by(() => {
 		if (!card) return null;
-		const base = shotCardFacts(card, takes, story.pickId ?? null);
-		return { ...base, number: story.code ?? (number ? String(number).padStart(2, '0') : '--') };
+		const fallback = number ? String(number).padStart(2, '0') : '--';
+		return { ...shotCardFacts(card, takes, story.pickId ?? null, story.code ?? fallback), number: fallback };
 	});
-	/** One note over the frame: a draft's time left, an excluded or under-2K take, or a generation still running. */
+	/** One note over the frame: an excluded or under-2K take, or a generation still running. */
 	let tag = $derived.by(() => {
-		if (shownFinalizing) return { text: '1080p · finalizing…', tone: 'warn' as const, title: 'Finalizing to 1080p from the same render' };
-		if (shownWindow.state === 'open' || shownWindow.state === 'closing') return { text: `1080p · ${timeLeft(shownWindow.ms_left)}`, tone: shownWindow.state === 'closing' ? 'bad' as const : 'warn' as const, title: `480p draft: finalizable to 1080p until ${new Date(shownWindow.closes_at).toLocaleString()}` };
 		if (shown?.rejected) return { text: 'Excluded', tone: 'bad' as const };
 		if (shown && isUnder2K(shown)) return { text: 'Under 2K', tone: 'bad' as const, title: `${shown.width}×${shown.height}: under 2K on the long edge` };
 		if (story.animating) return { text: 'Animating…', tone: 'warn' as const, title: 'A Seedance generation from this shot is running' };
@@ -161,8 +152,8 @@
 	}
 </script>
 
-<Handle type="target" position={Position.Left} />
-<Handle type="source" position={Position.Right} />
+<Handle type="target" position={story.flip ? Position.Right : Position.Left} />
+<Handle type="source" position={story.flip ? Position.Left : Position.Right} />
 
 {#if card && facts}
 	<NodeToolbar position={Position.Bottom} offset={6}>
@@ -177,9 +168,6 @@
 				{#if canHold}
 					<button type="button" class="tg" aria-pressed={holdOpen} onclick={() => (holdOpen ? (holdOpen = false) : openHold())} title="Make a video take from this still (local, no credits)">Hold</button>
 					<button type="button" class="tg" onclick={() => story.onAnimate?.()} aria-label={`Animate ${card.title}'s still`} title="Send this still to Seedance as the start frame (costs credits; you see the price first)">Animate</button>
-				{/if}
-				{#if (shownWindow.state === 'open' || shownWindow.state === 'closing') && shown}
-					<button type="button" class="tg" onclick={() => story.onFinalize?.(shown.asset_id)} aria-label={`Finalize this take of ${card.title} to 1080p`} title="Re-render this draft at 1080p from the same generation (costs credits; you see the price first)">Finalize</button>
 				{/if}
 				{#if shown && shown.kind === 'video' && !shown.rejected && !shown.source_take && story.onSplit}
 					<!-- Two steps: a stray click only arms it. -->
@@ -249,7 +237,7 @@
 	}}
 >
 	{#if card && facts}
-		<ShotCard {card} {facts} pick={shown} {selected} dropTarget={dropping || referenceOver} position={inSequence} draggable={false} {tag} onselect={(shift) => { if (shift) gather(); }} onopen={() => {}} />
+		<ShotCard {card} {facts} {takes} onpick={(takeId) => story.onPick?.(takeId)} pick={shown} {selected} dropTarget={dropping || referenceOver} position={inSequence} draggable={false} {tag} onselect={(shift) => { if (shift) gather(); }} onopen={() => {}} />
 	{:else}
 		<div class="awaiting" aria-label={`Shot ${story.order + 1}, awaiting draft`}>
 			<span class="cp">Awaiting story draft</span>
@@ -259,17 +247,18 @@
 </div>
 
 <style>
-	.node { width: 240px; border-radius: 9px; background: var(--color-panel); }
+	.node { width: 240px; border-radius: 9px; }
 	.awaiting { display: flex; aspect-ratio: 16 / 10; flex-direction: column; justify-content: center; gap: 6px; border-radius: 9px; background: var(--color-raised); padding: 0 18px; text-align: center; color: var(--color-ink-3); }
 	.awaiting p { margin: 0; font-size: 11.5px; line-height: 1.5; }
-	.bar { display: flex; flex-direction: column; gap: 3px; border-radius: 8px; background: var(--color-raised); padding: 4px; box-shadow: 0 10px 24px rgb(0 0 0 / 0.6); }
+	/* The shot's actions: a strip on the bar tone, no line or shadow (Look fix 6). */
+	.bar { display: flex; flex-direction: column; gap: 3px; border-radius: 8px; background: var(--bar-tone); padding: 4px; }
 	.row { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
 	.count { padding: 0 4px; color: var(--color-ink-2); font: 10.5px var(--font-mono); }
 	.row label, .opt { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; color: var(--color-ink-3); }
 	.row input[type='number'] { width: 46px; height: 20px; border: 0; border-radius: 5px; background: var(--color-control); padding: 0 4px; color: var(--color-ink); font: 11px var(--font-mono); }
 	.refs { max-width: 420px; flex-wrap: wrap; }
 	.ref { display: inline-flex; height: 20px; align-items: center; gap: 4px; border-radius: 5px; background: var(--color-control); padding: 0 2px 0 4px; color: var(--color-ink-2); font-size: 11px; }
-	.ref.prev { color: #7fb2ff; }
+	.ref.prev { color: var(--color-amber); }
 	.ref.missing { color: #ff7a6b; }
 	.ref img { width: 22px; height: 13px; border-radius: 2px; object-fit: cover; }
 	.ref .name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }

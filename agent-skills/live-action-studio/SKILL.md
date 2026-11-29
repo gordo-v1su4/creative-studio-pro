@@ -53,8 +53,9 @@ and what to reject), and a FILENAME (`[NAME]_sheet_v1`).
 A short test, so the user checks the character moves right before building a big
 scene. Upload line: `7 s. Upload: @Image_1 = [NAME] sheet`.
 
-- **Format:** write it in the `seedance-higgsfield` skill's format (Seedance 2.5
-  unless the user names 2.0) and run its linter. Either way: open with
+- **Format:** write it in ONE SHOT Ghost's prompt structure (SCENE + REALISM
+  LOCK, REFERENCES, CHARACTERS, SPACE, FIRST FRAME, TIMELINE, PHYSICS, CAMERA,
+  LIGHT / COLOUR, SOUND, LOCKS) and run Ghost's final gate. Either way: open with
   `@Image_1 = [FULL NAME] — definitive identity lock`, then use the full name
   every time, never a pronoun or "the fighter", and never re-describe what the
   sheet shows.

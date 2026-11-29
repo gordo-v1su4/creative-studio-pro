@@ -43,16 +43,16 @@
 </div>
 
 <style>
-	.score { display: grid; gap: 8px; margin-bottom: 16px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; padding: 10px; }
+	.score { display: grid; gap: 8px; margin-bottom: 16px; border: 0; border-radius: 6px; background: var(--color-panel); padding: 10px; }
 	.head { display: flex; align-items: center; gap: 8px; }
 	.grow { flex: 1; }
-	.cap { color: var(--color-nr-dim); font: 600 9px var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase; }
+	.cap { color: var(--color-nr-dim); font: 9px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
 	.cue { color: var(--color-nr-ink); font-size: 12.5px; }
 	.box { display: grid; gap: 4px; }
-	pre { margin: 0; max-height: 240px; overflow: auto; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: #0b0d11; padding: 8px; color: var(--color-nr-text); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
+	pre { margin: 0; max-height: 240px; overflow: auto; border: 0; border-radius: 5px; background: var(--color-raised); padding: 8px; color: var(--color-nr-text); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
 	.muted { color: var(--color-nr-muted); font-size: 11.5px; }
 	.reason { color: var(--color-nr-danger-text); font-size: 11.5px; }
-	.key { display: inline-flex; align-items: center; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 10px; color: var(--color-nr-muted); font: 600 9px/24px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
-	.key:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
+	.key { display: inline-flex; align-items: center; border: 0; border-radius: 4px; background: var(--color-control); padding: 0 9px; color: var(--color-ink-2); font: 9.5px/22px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; transition: background-color 140ms ease, color 140ms ease; }
+	.key:hover:not(:disabled) { background: oklch(.26 .0039 70); color: var(--color-ink); }
 	.key:disabled { opacity: 0.5; }
 </style>

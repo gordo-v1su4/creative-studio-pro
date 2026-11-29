@@ -37,12 +37,13 @@
 {/if}
 
 <style>
-	.take-review { border-top: 1px solid #223039; margin-top: 8px; padding-top: 8px; color: #9fc9cf; font-size: 11px; }
+	.take-review { margin-top: 8px; border-radius: 6px; background: var(--color-panel); padding: 8px 10px; color: var(--color-ink-2); font-size: 11px; }
 	summary { cursor: pointer; }
-	p { color: #789da7; line-height: 1.5; margin: 8px 0; }
-	.take-review div { border-top: 1px solid #1b262c; padding: 8px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+	p { color: var(--color-ink-3); line-height: 1.5; margin: 8px 0; }
+	.take-review div { padding: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 	span { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	label { display: flex; align-items: center; gap: 5px; flex: 1; }
-	select, button { background: #101b21; border: 1px solid #29434c; border-radius: 4px; color: #b3d5db; padding: 4px; font: inherit; }
-	.excluded span { color: #f2c14e; text-decoration: line-through; }
+	select, button { background: var(--color-control); border: 0; border-radius: 4px; color: var(--color-ink); padding: 4px; font: inherit; }
+	select:focus-visible, button:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
+	.excluded span { color: var(--color-amber); text-decoration: line-through; }
 </style>

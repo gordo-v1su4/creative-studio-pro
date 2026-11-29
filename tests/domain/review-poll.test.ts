@@ -21,7 +21,7 @@ test('coming back to the window checks at once, whatever the clock says', () => 
 test('the top bar says where the two apps stand', () => {
 	expect(roomLine({ connected: false, lastAt: null, error: null, waiting: 0, now })).toEqual({ text: 'not connected', tone: 'off' });
 	expect(roomLine({ connected: true, lastAt: null, error: null, waiting: 0, now })).toEqual({ text: 'checking', tone: 'ok' });
-	expect(roomLine({ connected: true, lastAt: now - 4_200, error: null, waiting: 0, now })).toEqual({ text: 'in step · 4s', tone: 'ok' });
+	expect(roomLine({ connected: true, lastAt: now - 4_200, error: null, waiting: 0, now })).toEqual({ text: 'in step', tone: 'ok' });
 	expect(roomLine({ connected: true, lastAt: now - 4_200, error: 'offline', waiting: 0, now })).toEqual({ text: 'not reached · retrying', tone: 'bad' });
 	expect(roomLine({ connected: true, lastAt: now - 4_200, error: null, waiting: 2, now })).toEqual({ text: '2 changes not sent · retrying', tone: 'bad' });
 	expect(roomLine({ connected: true, lastAt: now - 4_200, error: null, waiting: 1, now })).toEqual({ text: '1 change not sent · retrying', tone: 'bad' });
@@ -54,4 +54,15 @@ test('a review is kept to try again only when Review Room could not be reached, 
 	expect(worthKeeping({ status: 400, message: 'Store this take in Review Room before setting its review status' })).toBe(false);
 	expect(worthKeeping({ status: 400, message: 'Take not found' })).toBe(false);
 	expect(worthKeeping({ status: 400, message: 'Choose a review decision' })).toBe(false);
+});
+
+test('a pick that could not be sent is kept like any other review, alongside a status on the same take', () => {
+	let box: Outbox = [];
+	box = queued(box, { take_id: 't1', card_id: 'a', current: true }, 'offline');
+	box = queued(box, { take_id: 't1', card_id: 'a', status: 'approved' }, 'offline');
+	expect(box).toEqual([{ take_id: 't1', card_id: 'a', current: true, status: 'approved', error: 'offline' }]);
+	// Another take of the same shot becoming the pick replaces the earlier pick: only the last choice is sent.
+	box = queued(box, { take_id: 't2', card_id: 'a', current: true }, 'offline');
+	expect(box.filter((entry) => entry.current).map((entry) => entry.take_id)).toEqual(['t2']);
+	expect(box.find((entry) => entry.take_id === 't1')).toEqual({ take_id: 't1', card_id: 'a', status: 'approved', error: 'offline' });
 });
