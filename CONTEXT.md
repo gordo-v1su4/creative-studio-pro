@@ -226,6 +226,10 @@ A chosen passage of a song placed at a specific point in a cut. The same passage
 The single in-app assistant that reasons about the story, drafts beats and prompts, and makes judgment calls inside the app's rules; measurable work is never left to it.
 _Avoid_: NERATE, Stage Agent, assistant, copilot, bot
 
+**Live chat**:
+A spoken session with the Agent that the operator turns on and off. Its voice talks and steers the app; real work (pitches, prompts, story writing, judging the cut) is done by the Agent, the same one the operator types to. Nothing runs or bills while it is off.
+_Avoid_: voice mode, voice agent, call, second Agent
+
 **Model provider**:
 Where the Agent's language model runs, chosen as an app default with a per-project override that locks once the project has run.
 _Avoid_: Backend, LLM service
