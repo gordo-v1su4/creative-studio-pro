@@ -2127,9 +2127,10 @@
 	.board :global(.svelte-flow__node:hover .node) { background: linear-gradient(135deg, oklch(.29 .004 70), oklch(.15 .003 70) 70%); }
 	.board :global(.svelte-flow__node.selected .node) { background: linear-gradient(135deg, oklch(.38 .005 70), oklch(.2 .004 70) 75%); box-shadow: inset 0 1px 0 oklch(1 0 0 / .12); }
 	.board :global(.svelte-flow__node .node .shot) { background: none; }
-	/* Links are the Agent's purple at 3px (operator picked, 2026-11-28: "much bigger", "really hard to see"). */
-	.board :global(.svelte-flow__edge-path) { stroke: oklch(.68 .14 290 / .85); stroke-width: 3; stroke-linecap: round; }
-	.board :global(.svelte-flow__edge.selected .svelte-flow__edge-path) { stroke: oklch(.78 .12 290); }
+	/* Links are one solid graphite, the lighter tone of a selected shot's tile, 2px (operator, 2026-11-28: "the same color
+	   as the background of the cards when they're selected… solid… a step down with the thickness"). */
+	.board :global(.svelte-flow__edge-path) { stroke: oklch(.38 .005 70); stroke-width: 2; stroke-linecap: round; }
+	.board :global(.svelte-flow__edge.selected .svelte-flow__edge-path) { stroke: oklch(.48 .005 70); }
 	.rail { overflow: hidden; }
 	.rail-resize { position: absolute; top: 0; right: -3px; bottom: 0; z-index: 30; width: 7px; cursor: col-resize; touch-action: none; }
 	.rail-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background 120ms ease; }
