@@ -38,6 +38,8 @@
 	const blocked = $derived(cut ? stepBlocked(cut, version, step) : null);
 	const facts = $derived(cut && version !== null ? cutBar(cut, version, step) : '');
 	let locking = $state(false);
+	/** The cut player, so Lock can write its last edit first. */
+	let player = $state<ReturnType<typeof SequencePlayer>>();
 	let error = $state<string | null>(null);
 	let scoring = $state(false);
 	/** Below 768px the shell hides its outline: the Cuts key opens the same list over the work area. */
@@ -49,6 +51,9 @@
 		if (!cut) return;
 		locking = true; error = null;
 		try {
+			// An edit still waiting on its half-second save goes in first: Lock freezes what is on screen, and an edit
+			// written after it would be refused on the locked cut.
+			if (lock && player && !(await player.flushSave())) throw new Error('The last edit did not save, so the cut was not locked');
 			const response = await fetch(`/api/projects/${project.project_id}/cuts`, {
 				method: 'POST', headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ command: lock ? 'lock_cut' : 'unlock_cut', expected_version: project.version, cut_id: cut.cut_id })
@@ -103,7 +108,7 @@
 		</div>
 	{:else if step === 'picture'}
 		{#key `${project.project_id}:${cut.cut_id}:${version}`}
-			<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version: version === cut.version ? undefined : version }} inline lanes="edit" {facts} actions={lockKey} {detailsHost} bind:entry={cutView.entry} onscore={() => (scoring = true)} />
+			<SequencePlayer bind:this={player} {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version: version === cut.version ? undefined : version }} inline lanes="edit" {facts} actions={lockKey} {detailsHost} bind:entry={cutView.entry} onscore={() => (scoring = true)} />
 		{/key}
 	{:else if step === 'sound'}
 		<SoundStep {project} {cut} {version} {facts} {detailsHost} {onUpdated} {onAgent} />
