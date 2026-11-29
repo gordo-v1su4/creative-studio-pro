@@ -307,7 +307,7 @@
 <svelte:window onpointermove={windowMove} onpointerup={windowUp} onpointercancel={windowUp} onkeydown={altKey} onkeyup={altKey} onblur={() => (alt = false)} />
 
 <!-- The viewer's lanes (DESIGN.md: Viewer lanes): an 18px frame ruler to scrub on, picture, the takes' own sound and the
-     song, with one 2px playhead across them and its amber tab in the ruler; the selected clip's speed ramp sits under it. -->
+     song, with one 1px playhead across them and its amber tab in the ruler; the selected clip's speed ramp sits under it. -->
 <div class="timeline select-none">
 	{#if showZoom && rows === 'all'}
 		<div class="zoom" role="group" aria-label="Timeline zoom">
@@ -474,7 +474,7 @@
 	.tick.major { height: 8px; background: oklch(.46 .004 70); }
 	.fr { position: absolute; top: 1px; color: var(--color-ink-3); font: 9px/1.2 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; }
 	/* The playhead's handle in the ruler: an amber tab, pointed at the bottom, over the 2px line. */
-	.tab { position: absolute; top: 0; z-index: 6; width: 9px; height: 12px; margin-left: -4.5px; border-radius: 2px 2px 0 0; background: var(--color-amber); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); pointer-events: none; }
+	.tab { position: absolute; top: 0; z-index: 6; width: 9px; height: 12px; margin-left: -4.5px; border-radius: 2px 2px 0 0; background: var(--color-amber); opacity: 0.7; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); pointer-events: none; }
 	/* Alt held: every lane scrubs, so every lane shows the scrub cursor. */
 	.lanes.alt, .lanes.alt :global(*) { cursor: ew-resize !important; }
 	.wav { position: relative; height: 80px; overflow: hidden; border-radius: 2px; background: oklch(.155 .002 70); pointer-events: none; }
@@ -482,8 +482,8 @@
 	.say { position: absolute; top: 3px; z-index: 2; border-radius: 3px; background: #000000a6; padding: 1px 5px; color: var(--color-ink-3); font: 9.5px/1.3 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
-	/* The playhead: 2px, in the timecode's amber. */
-	.head { position: absolute; top: 0; bottom: -2px; z-index: 5; width: 2px; margin-left: -1px; background: var(--color-amber); pointer-events: none; }
+	/* The playhead: 1px, in the timecode's amber (thinner, operator 2026-11-28). */
+	.head { position: absolute; top: 0; bottom: -2px; z-index: 5; width: 1px; margin-left: -0.5px; background: var(--color-amber); pointer-events: none; }
 	.spd { position: relative; min-height: 80px; margin-top: 3px; }
 	.ramp { position: absolute; top: 0; }
 	@media (prefers-reduced-motion: reduce) { .clip.settle, .clip::after, .edge::after { transition: none; } }
