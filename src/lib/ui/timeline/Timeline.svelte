@@ -94,6 +94,9 @@
 	}
 
 	const EDGE = 7;
+	/** Sound lanes drawn like SVS Studio (V1S-554): two greys, the peaks darker and the body lighter; what has played in the timecode's amber. */
+	const WAVE = { peak: 'oklch(.31 .004 70)', body: 'oklch(.52 .0045 70)' };
+	const WAVE_PLAYED = { peak: '#f5b84a66', body: '#f5b84a' };
 	/** Most a clip block may be stretched: one second of program as wide as the view. */
 	const MAX_PX_PER_S = 900;
 	/** A long cut opens zoomed in enough that an average clip is about this wide. */
@@ -308,22 +311,21 @@
 				<div class="wav">
 					<span class="say" style:left={`${scrollX + 6}px`}>Take sound · plays with its picture</span>
 					{#each clips as clip, i (clip.id)}
-						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color="oklch(.393 .004 70)" /></div>{/if}
+						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE.peak} body={WAVE.body} /></div>{/if}
 					{/each}
 					<div class="played" style:width={`${programTime * scale}px`}>
 						{#each clips as clip, i (clip.id)}
-							{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color="oklch(.708 .0049 70)" /></div>{/if}
+							{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} /></div>{/if}
 						{/each}
 					</div>
 				</div>
 			{/if}
 			{#if rows === 'all' && song}
-				<!-- The song, straight through from the cut's start; its beats are the faint ticks -->
+				<!-- The song, straight through from the cut's start (no beat ticks: no grid lines across the lanes, V1S-554) -->
 				<div class="wav" aria-label="Song waveform">
 					<span class="say" style:left={`${scrollX + 6}px`}>Song{songName ? ` · ${songName}` : ''} · {songOn ? 'plays over the take sound' : 'off'}</span>
-					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="oklch(.393 .004 70)" /></div>
-					<div class="played" style:width={`${programTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="oklch(.708 .0049 70)" /></div></div>
-					{#each beats.filter((b) => b <= total) as b, i (i)}<i class="beat" style:left={`${b * scale}px`}></i>{/each}
+					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE.peak} body={WAVE.body} /></div>
+					<div class="played" style:width={`${programTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color={WAVE_PLAYED.peak} body={WAVE_PLAYED.body} /></div></div>
 				</div>
 			{/if}
 			<!-- Playhead -->
@@ -363,20 +365,21 @@
 	.content { position: relative; }
 	.lanes { position: relative; display: flex; flex-direction: column; gap: 3px; }
 	.pic { position: relative; height: 120px; }
-	.clip { position: absolute; top: 0; bottom: 0; z-index: 1; overflow: hidden; border-radius: 2px; background: var(--color-raised); cursor: grab; }
+	.clip { position: absolute; top: 0; bottom: 0; z-index: 1; overflow: hidden; border-radius: 4px; background: var(--color-raised); cursor: grab; }
 	.clip:active { cursor: grabbing; }
 	.clip .strip { position: absolute; inset: 0; opacity: 0.55; pointer-events: none; }
 	.clip[data-now] .strip { opacity: 1; }
-	/* The selected clip (the one whose speed ramp is open): a quiet 2px mark at each end, not a border. */
-	.clip[data-focus]::before, .clip[data-focus]::after { content: ''; position: absolute; top: 0; bottom: 0; z-index: 2; width: 2px; background: oklch(.62 .004 70); pointer-events: none; }
-	.clip[data-focus]::before { left: 0; }
-	.clip[data-focus]::after { right: 0; }
+	/* Rings (V1S-554): drawn inside the block on all four sides, in its own rounded shape, so nothing reads clipped.
+	   Hover is 1px light grey; the selected clip (the one whose speed ramp is open) 1.5px teal. Only colour and weight differ. */
+	.clip::after { content: ''; position: absolute; inset: 0; z-index: 4; border-radius: inherit; box-shadow: inset 0 0 0 1px transparent; pointer-events: none; transition: box-shadow 90ms ease; }
+	.clip:hover::after { box-shadow: inset 0 0 0 1px oklch(.78 .004 70 / .75); }
+	.clip[data-focus]::after { box-shadow: inset 0 0 0 1.5px var(--color-teal); }
 	.clip.lifted { z-index: 3; opacity: 0.9; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
-	.num { position: absolute; left: 3px; top: 2px; z-index: 2; border-radius: 2px; background: #000000b8; padding: 0 3px; color: var(--color-ink-2); pointer-events: none; }
-	.clip[data-focus] .num { left: 6px; background: var(--color-selected); color: var(--color-teal-ink); }
+	.num { position: absolute; left: 4px; top: 4px; z-index: 2; border-radius: 2px; background: #000000b8; padding: 0 3px; color: var(--color-ink-2); pointer-events: none; }
+	.clip[data-focus] .num { background: var(--color-selected); color: var(--color-teal-ink); }
 	/* After a drop or a swap the other clips slide to their new places instead of jumping. */
 	.clip.settle { transition: left 180ms cubic-bezier(0.2, 0.7, 0.2, 1), width 180ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-	.ghost { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: oklch(.9 .004 70 / .07); pointer-events: none; }
+	.ghost { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: oklch(.9 .004 70 / .07); pointer-events: none; }
 	.mark-cut { position: absolute; top: 0; bottom: 0; z-index: 2; background: #f5b84a40; pointer-events: none; }
 	.mark-line { position: absolute; top: 0; bottom: 0; z-index: 2; width: 2px; background: var(--color-amber); pointer-events: none; }
 	.edge { position: absolute; top: 0; bottom: 0; z-index: 3; cursor: ew-resize; }
@@ -397,10 +400,9 @@
 	.say { position: absolute; top: 3px; z-index: 2; border-radius: 3px; background: #000000a6; padding: 1px 5px; color: var(--color-ink-3); font: 9.5px/1.3 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
-	.beat { position: absolute; top: 0; bottom: 0; width: 1px; background: #ffffff26; }
 	/* The playhead: 2px, in the timecode's amber. */
 	.head { position: absolute; top: -2px; bottom: -2px; z-index: 5; width: 2px; margin-left: -1px; background: var(--color-amber); pointer-events: none; }
 	.spd { position: relative; min-height: 80px; margin-top: 3px; }
 	.ramp { position: absolute; top: 0; }
-	@media (prefers-reduced-motion: reduce) { .clip.settle, .edge::after { transition: none; } }
+	@media (prefers-reduced-motion: reduce) { .clip.settle, .clip::after, .edge::after { transition: none; } }
 </style>
