@@ -51,7 +51,9 @@
 <style>
 	.ref { display: flex; min-width: 0; flex-direction: column; gap: 6px; border-radius: 8px; padding: 6px; cursor: default; user-select: none; transition: background-color 140ms ease-out; }
 	.ref:hover { background: oklch(.2 .0036 70 / .7); }
-	.ref.selected { background: var(--color-selected); }
+	/* Approval fix 2 (GitHub #85 / V1S-563, operator: "that's really harsh… I really do want that gradient"): a selected
+	   sheet card is lit at its top left and darkens towards its bottom-right corner, not one flat block. */
+	.ref.selected { background: linear-gradient(135deg, oklch(.265 .0044 70), oklch(.235 .004 70) 45%, oklch(.165 .0034 70)); }
 	.ref.over { background: var(--color-control); }
 	.ref:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	/* Every frame keeps its 16:9 shape at any width and its picture fills it: a sheet a few pixels off 16:9 loses them. */

@@ -40,9 +40,20 @@ test('the chevron and [ fold and unfold it; folded, the names are in tooltips', 
 	expect(rule('.tree.folded .name')).toContain('display: none');
 });
 
-test('folded, the column is 58px, at about 200ms', () => {
-	expect(style).toContain(':global(.work-area:has(.wa-outline .tree.folded)) { --outline-width: 58px !important; }');
+test('folded, the column is 64px, at about 200ms', () => {
+	expect(style).toContain(':global(.work-area:has(.wa-outline .tree.folded)) { --outline-width: 64px !important; }');
 	expect(style).toContain('transition-duration: 200ms !important');
+});
+
+// Approval fix 2 (GitHub #85 / V1S-563): folded, the codes keep their tree. Nothing re-centres them or takes their
+// indent, size or row height away, and what hides above them keeps its height.
+test('folded, every code keeps its place in the tree; only the names go', () => {
+	const folded = style.split('\n').filter((line) => line.includes('.tree.folded')).join('\n');
+	expect(folded).not.toContain('justify-content: center');
+	expect(folded).not.toContain('text-align: center');
+	expect(folded).not.toMatch(/padding|height|font-size/);
+	expect(rule('.tree.folded :is(.lock, .head.sub, .room)')).toContain('visibility: hidden');
+	expect(outline).not.toContain('&& !folded}');
 });
 
 test('up and down step through the rows, folded or not', () => {
