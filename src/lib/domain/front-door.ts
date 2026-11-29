@@ -18,7 +18,13 @@ const TEXT = /\.(md|markdown|txt|json|fountain)$/i;
 /** A drop, sorted by what each file is: pictures and clips, songs, text that tells the story, and the rest. */
 export function sortDrop(names: string[]): { media: string[]; songs: string[]; texts: string[]; other: string[] } {
 	const out = { media: [] as string[], songs: [] as string[], texts: [] as string[], other: [] as string[] };
-	for (const name of names) (mediaKind(name) ? out.media : SONG.test(name) ? out.songs : TEXT.test(name) ? out.texts : out.other).push(name);
+	const bucketFor = (name: string): string[] => {
+		if (mediaKind(name)) return out.media;
+		if (SONG.test(name)) return out.songs;
+		if (TEXT.test(name)) return out.texts;
+		return out.other;
+	};
+	for (const name of names) bucketFor(name).push(name);
 	return out;
 }
 
@@ -34,14 +40,22 @@ export function workingTitle(text: string): string {
 	if (!sentence) return UNTITLED;
 	if (sentence.length <= TITLE_MAX) return sentence;
 	const cut = sentence.slice(0, TITLE_MAX + 1);
-	return `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : TITLE_MAX).replace(/[,;:\s]+$/, '')}…`;
+	const lastSpace = cut.lastIndexOf(' ');
+	return `${cut.slice(0, lastSpace > 0 ? lastSpace : TITLE_MAX).replace(/[,;:\s]+$/, '')}…`;
 }
 
 const NOTION_LINK = /https:\/\/(?:www\.)?notion\.(?:so|site)\/\S+/i;
 /** "…/Blood-Rush-0123456789abcdef0123456789abcdef" → "Blood Rush": a title from a Notion link, until the series itself is read. */
 function notionTitle(link: string): string {
-	const slug = decodeURIComponent(link.split(/[?#]/)[0].split('/').filter(Boolean).at(-1) ?? '').replace(/-?[0-9a-f]{32}$/i, '');
-	return slug.replace(/-/g, ' ').trim() || 'Notion series';
+	const raw = link.split(/[?#]/)[0].split('/').filter(Boolean).at(-1) ?? '';
+	// The link is typed, so it can hold a stray `%` mid-word; then the raw segment names it.
+	let slug = raw;
+	try {
+		slug = decodeURIComponent(raw);
+	} catch {
+		slug = raw;
+	}
+	return slug.replace(/-?[0-9a-f]{32}$/i, '').replace(/-/g, ' ').trim() || 'Notion series';
 }
 
 /** Words that only ask for a pitch; what follows them, if anything, is the direction to pitch in. */
@@ -61,7 +75,6 @@ export interface DoorInput {
 }
 
 export type DoorStart = {
-	ok: true;
 	/** From an idea, from a story that already exists, or from nothing (the Agent pitches). */
 	way: 'idea' | 'story' | 'pitch';
 	path: 'have_idea' | 'have_story' | 'need_idea';
@@ -75,17 +88,23 @@ export type DoorStart = {
 export function doorStart(input: DoorInput): DoorStart {
 	const text = input.text.trim();
 	const link = input.notion?.trim() || NOTION_LINK.exec(text)?.[0];
-	if (input.seriesId) return { ok: true, way: 'story', path: 'have_story', title: input.seriesTitle?.trim() || workingTitle(text), text: '', series_id: input.seriesId, then: 'draft_brief' };
-	if (link) return { ok: true, way: 'story', path: 'have_story', title: notionTitle(link), text: '', notion_root: link, then: 'draft_brief' };
-	if (input.story?.trim()) return { ok: true, way: 'story', path: 'have_story', title: workingTitle(text || input.story), text: input.story.trim(), then: 'draft_brief' };
+	if (input.seriesId) return { way: 'story', path: 'have_story', title: input.seriesTitle?.trim() || workingTitle(text), text: '', series_id: input.seriesId, then: 'draft_brief' };
+	if (link) return { way: 'story', path: 'have_story', title: notionTitle(link), text: '', notion_root: link, then: 'draft_brief' };
+	if (input.story?.trim()) return { way: 'story', path: 'have_story', title: workingTitle(text || input.story), text: input.story.trim(), then: 'draft_brief' };
 	const held = (input.media ?? 0) > 0 || !!input.song;
 	const asks = PITCH_ASK.test(text);
 	if (input.pitch || asks || (!text && !held)) {
 		const direction = asks ? text.replace(PITCH_ASK, '').trim() : text;
-		return { ok: true, way: 'pitch', path: 'need_idea', title: workingTitle(direction), text: direction, then: 'pitch' };
+		return { way: 'pitch', path: 'need_idea', title: workingTitle(direction), text: direction, then: 'pitch' };
 	}
-	const files = input.media ?? 0;
-	return { ok: true, way: 'idea', path: 'have_idea', title: workingTitle(text), text: text || `Made from ${files} dropped file${files === 1 ? '' : 's'}.`, then: 'draft_brief' };
+	return { way: 'idea', path: 'have_idea', title: workingTitle(text), text: text || madeFrom(input.media ?? 0, !!input.song), then: 'draft_brief' };
+}
+
+/** The brief's seed when nothing was typed: what was dropped, the song included. */
+function madeFrom(files: number, song: boolean): string {
+	const dropped = `${files} dropped file${files === 1 ? '' : 's'}`;
+	if (!files) return 'Made from a dropped song.';
+	return song ? `Made from ${dropped} and a song.` : `Made from ${dropped}.`;
 }
 
 /** What each drop target holds, as the few words shown on it. */
