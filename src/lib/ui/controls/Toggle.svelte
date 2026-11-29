@@ -18,20 +18,20 @@
 <style>
 	.key {
 		flex: none;
-		border: 1px solid #262c31;
+		border: 1px solid oklch(.289 .004 70);
 		border-radius: 2px;
 		background: transparent;
 		padding: 0 4px;
 		line-height: 14px;
-		color: #59646b;
+		color: oklch(.496 .004 70);
 		font: 600 9px/14px var(--font-sans);
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		cursor: pointer;
 		transition: border-color 140ms ease, color 140ms ease;
 	}
-	.key:hover { color: #8a969e; }
-	.key.lit { border-color: rgba(78, 232, 210, 0.45); color: #7de5dc; }
-	.key:focus-visible { outline: 1px solid #4ee8d2; outline-offset: 1px; }
+	.key:hover { color: oklch(.666 .004 70); }
+	.key.lit { border-color: var(--color-graphite-600); color: var(--color-ink); }
+	.key:focus-visible { outline: 1px solid var(--color-teal); outline-offset: 1px; }
 	@media (prefers-reduced-motion: reduce) { .key { transition: none; } }
 </style>

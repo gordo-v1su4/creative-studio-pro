@@ -73,8 +73,8 @@
 	.head [data-status='approved'] { color: var(--color-teal); }
 	.head [data-status='awaiting'] { color: var(--color-amber); }
 	.head [data-status='changes'] { color: #ff7a6b; }
-	.head [data-status='progress'] { color: #7fb2ff; }
+	.head [data-status='progress'] { color: var(--color-amber); }
 	.title { margin: 0; color: var(--color-ink); font-size: 13px; }
-	.text { margin: 0; color: #c8c8ce; line-height: 1.5; }
+	.text { margin: 0; color: oklch(.835 .004 70); line-height: 1.5; }
 	.foot { margin-top: 10px; }
 </style>

@@ -101,27 +101,27 @@
 <div class="fixed inset-0 z-50 flex items-center justify-center bg-[#050607]/90 p-4" role="dialog" aria-label="Animate a still">
 	<div class="panel">
 		<header class="flex items-center gap-2">
-			<span class="meta-label text-[#59d9cf]">ANIMATE</span>
+			<span class="meta-label text-ink-3">ANIMATE</span>
 			<b class="min-w-0 grow truncate">{prepared?.title ?? '…'}</b>
 			<button type="button" class="ctl" onclick={onclose}>close</button>
 		</header>
 		{#if !prepared}
-			<p class="mt-4 text-[#789da7]">{error ?? 'The Agent is drafting a prompt…'}</p>
+			<p class="mt-4 text-[oklch(.672_.004_70)]">{error ?? 'The Agent is drafting a prompt…'}</p>
 		{:else}
 			<div class="mt-3 grid gap-3 md:grid-cols-[220px_1fr]">
 				<div>
-					<img src={referenceImageUrl(prepared.still.url)} alt={`${prepared.title} start frame`} class="w-full border border-[#26383f] object-contain" />
-					<p class="mt-1 font-mono text-[10px] text-[#668d98]">@Image_1 · {prepared.still.name}{prepared.still.width ? ` · ${prepared.still.width}×${prepared.still.height}` : ''}</p>
+					<img src={referenceImageUrl(prepared.still.url)} alt={`${prepared.title} start frame`} class="w-full border border-[oklch(.328_.004_70)] object-contain" />
+					<p class="mt-1 font-mono text-[10px] text-[oklch(.619_.004_70)]">@Image_1 · {prepared.still.name}{prepared.still.width ? ` · ${prepared.still.width}×${prepared.still.height}` : ''}</p>
 					{#if stillUnder2K}<p class="mt-1 font-mono text-[10px] text-gate-failed">Under 2K: sends are blocked until the still is at least {MIN_LONG_EDGE}px on the long edge.</p>{/if}
 				</div>
 				<div class="grid gap-2">
 					{#if prepared.draft_note}<p class="font-mono text-[10px] text-gate-pending">{prepared.draft_note}</p>{/if}
-					<label class="field">Prompt <span class="text-[#55747c]">(drafted by the Agent; edit freely)</span>
+					<label class="field">Prompt <span class="text-[oklch(.538_.004_70)]">(drafted by the Agent; edit freely)</span>
 						<textarea bind:value={prompt} rows="9"></textarea>
 					</label>
 					{#if lint.length}
 						<ul class="grid gap-0.5 font-mono text-[10px]">
-							{#each lint as issue, i (i)}<li class={issue.severity === 'error' ? 'text-gate-failed' : 'text-gate-pending'}>{issue.severity === 'error' ? 'Blocks send' : 'Note'} · {issue.message} <span class="text-[#55747c]">{issue.context}</span></li>{/each}
+							{#each lint as issue, i (i)}<li class={issue.severity === 'error' ? 'text-gate-failed' : 'text-gate-pending'}>{issue.severity === 'error' ? 'Blocks send' : 'Note'} · {issue.message} <span class="text-[oklch(.538_.004_70)]">{issue.context}</span></li>{/each}
 						</ul>
 					{/if}
 					<div class="flex flex-wrap items-center gap-3">
@@ -131,15 +131,15 @@
 					</div>
 				</div>
 			</div>
-			<footer class="mt-4 flex flex-wrap items-center gap-3 border-t border-[#223039] pt-3">
+			<footer class="mt-4 flex flex-wrap items-center gap-3 border-t border-[oklch(.301_.004_70)] pt-3">
 				{#if !prepared.configured}
 					<span class="text-gate-pending">The Higgsfield CLI isn't set up on this machine; see <a href="/settings" class="underline">Settings</a>.</span>
 				{:else}
-					<span class="font-mono text-[11px] text-[#bce6e8]">{pricing ? 'pricing…' : estimate ? `${estimate.credits} credits` : 'no price'}{#if prepared.balance} · <span class={estimate && estimate.credits > prepared.balance.credits ? 'text-gate-failed' : 'text-[#668d98]'}>{prepared.balance.credits} left</span>{/if}</span>
+					<span class="font-mono text-[11px] text-[oklch(.896_.004_70)]">{pricing ? 'pricing…' : estimate ? `${estimate.credits} credits` : 'no price'}{#if prepared.balance} · <span class={estimate && estimate.credits > prepared.balance.credits ? 'text-gate-failed' : 'text-[oklch(.619_.004_70)]'}>{prepared.balance.credits} left</span>{/if}</span>
 					<span class="field-inline"><Toggle label="YOLO: skip the confirm, stop at the session cap" bind:checked={yolo} /> YOLO</span>
 					{#if yolo}
 						<label class="field-inline">Session cap <input type="number" min="0" step="5" bind:value={cap} /> credits</label>
-						<span class="font-mono text-[10px] text-[#668d98]">spent this session {prepared.session_spent_credits}</span>
+						<span class="font-mono text-[10px] text-[oklch(.619_.004_70)]">spent this session {prepared.session_spent_credits}</span>
 					{/if}
 				{/if}
 				<span class="grow"></span>
@@ -154,11 +154,11 @@
 </div>
 
 <style>
-	.panel { width: min(920px, 100%); max-height: 92vh; overflow: auto; border: 1px solid #26383f; background: #0d1116; padding: 14px; color: #a8cbd2; }
-	.ctl { border: 1px solid #233034; background: #0f1517; padding: 2px 8px; color: #9fc9cf; }
-	.field { display: grid; gap: 5px; color: #63d9d0; font: 600 10px var(--font-mono); text-transform: uppercase; }
-	.field textarea { width: 100%; border: 1px solid #26383f; background: #0a0d11; padding: 8px; color: #bce6e8; font: 12px/1.55 var(--font-mono); text-transform: none; outline: none; }
-	.field textarea:focus { border-color: #4ee8d2; }
-	.field-inline { display: flex; align-items: center; gap: 5px; color: #84cbd0; font: 600 10px var(--font-mono); text-transform: uppercase; }
-	.field-inline input[type='number'] { width: 64px; border: 1px solid #26383f; background: #0a0d11; padding: 2px 4px; color: #bce6e8; font: inherit; }
+	.panel { width: min(920px, 100%); max-height: 92vh; overflow: auto; border: 1px solid oklch(.328 .004 70); background: oklch(.176 .004 70); padding: 14px; color: oklch(.819 .004 70); }
+	.ctl { border: 1px solid oklch(.299 .004 70); background: oklch(.190 .004 70); padding: 2px 8px; color: oklch(.808 .004 70); }
+	.field { display: grid; gap: 5px; color: var(--color-ink-3); font: 600 10px var(--font-mono); text-transform: uppercase; }
+	.field textarea { width: 100%; border: 1px solid oklch(.328 .004 70); background: oklch(.158 .004 70); padding: 8px; color: oklch(.896 .004 70); font: 12px/1.55 var(--font-mono); text-transform: none; outline: none; }
+	.field textarea:focus { border-color: var(--color-graphite-500); }
+	.field-inline { display: flex; align-items: center; gap: 5px; color: var(--color-ink-3); font: 600 10px var(--font-mono); text-transform: uppercase; }
+	.field-inline input[type='number'] { width: 64px; border: 1px solid oklch(.328 .004 70); background: oklch(.158 .004 70); padding: 2px 4px; color: oklch(.896 .004 70); font: inherit; }
 </style>

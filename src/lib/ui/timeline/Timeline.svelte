@@ -299,11 +299,11 @@
 				<!-- Each take's own sound, under its clip, through its ramp -->
 				<div class="wav">
 					{#each clips as clip, i (clip.id)}
-						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color="#45454d" /></div>{/if}
+						{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color="oklch(.393 .004 70)" /></div>{/if}
 					{/each}
 					<div class="played" style:width={`${programTime * scale}px`}>
 						{#each clips as clip, i (clip.id)}
-							{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color="var(--color-teal)" /></div>{/if}
+							{#if clip.wave}<div class="part" style:left={`${starts[i] * scale}px`} style:width={`${Math.max(2, lengths[i] * scale - 2)}px`}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color="oklch(.708 .0049 70)" /></div>{/if}
 						{/each}
 					</div>
 				</div>
@@ -311,8 +311,8 @@
 			{#if rows === 'all' && song}
 				<!-- The song, straight through from the cut's start; its beats are the faint ticks -->
 				<div class="wav" aria-label="Song waveform">
-					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="#45454d" /></div>
-					<div class="played" style:width={`${programTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="var(--color-teal)" /></div></div>
+					<div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="oklch(.393 .004 70)" /></div>
+					<div class="played" style:width={`${programTime * scale}px`}><div class="part" style:left="0" style:width={`${total * scale}px`}><Waveform peaks={song} from={0} to={total} color="oklch(.708 .0049 70)" /></div></div>
 					{#each beats.filter((b) => b <= total) as b, i (i)}<i class="beat" style:left={`${b * scale}px`}></i>{/each}
 				</div>
 			{/if}
@@ -348,7 +348,7 @@
 	.l-trk { height: 8px; }
 	.l-wav { height: 22px; }
 	.l-spd { height: 48px; }
-	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #26262b transparent; }
+	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.content { position: relative; }
 	.lanes { position: relative; display: flex; flex-direction: column; gap: 3px; }
 	.pic { position: relative; height: 40px; }
@@ -362,27 +362,27 @@
 	.clip[data-focus]::after { right: 0; }
 	.clip.lifted { z-index: 3; opacity: 0.9; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
 	.num { position: absolute; left: 3px; top: 2px; z-index: 2; border-radius: 2px; background: #000000b8; padding: 0 3px; color: var(--color-ink-2); pointer-events: none; }
-	.clip[data-focus] .num { left: 6px; background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.clip[data-focus] .num { left: 6px; background: var(--color-selected); color: var(--color-teal-ink); }
 	/* After a drop or a swap the other clips slide to their new places instead of jumping. */
 	.clip.settle { transition: left 180ms cubic-bezier(0.2, 0.7, 0.2, 1), width 180ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-	.ghost { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: #7dd9c814; pointer-events: none; }
+	.ghost { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: oklch(.9 .004 70 / .07); pointer-events: none; }
 	.mark-cut { position: absolute; top: 0; bottom: 0; z-index: 2; background: #f5b84a40; pointer-events: none; }
 	.mark-line { position: absolute; top: 0; bottom: 0; z-index: 2; width: 2px; background: var(--color-amber); pointer-events: none; }
 	.edge { position: absolute; top: 0; bottom: 0; z-index: 3; cursor: ew-resize; }
 	.edge-in { left: 0; }
 	.edge-out { right: 0; }
-	.edge::after { content: ''; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--color-teal-ink); opacity: 0; transition: opacity 90ms ease; }
+	.edge::after { content: ''; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--color-ink); opacity: 0; transition: opacity 90ms ease; }
 	.edge-in::after { left: 0; }
 	.edge-out::after { right: 0; }
 	.edge:hover::after { opacity: 1; }
-	.drop { position: absolute; top: -3px; bottom: -3px; z-index: 4; width: 2px; margin-left: -1px; background: var(--color-teal); pointer-events: none; }
-	.trk { position: relative; height: 8px; background: #1f1f23; cursor: ew-resize; touch-action: none; }
-	.trk i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #123a35, #8be0c6); pointer-events: none; }
+	.drop { position: absolute; top: -3px; bottom: -3px; z-index: 4; width: 2px; margin-left: -1px; background: var(--color-ink); pointer-events: none; }
+	.trk { position: relative; height: 8px; background: oklch(.241 .004 70); cursor: ew-resize; touch-action: none; }
+	.trk i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, oklch(.319 .004 70), var(--color-graphite-400)); pointer-events: none; }
 	.wav { position: relative; height: 22px; overflow: hidden; pointer-events: none; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.played { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
 	.beat { position: absolute; top: 0; bottom: 0; width: 1px; background: #ffffff26; }
-	.head { position: absolute; top: -2px; bottom: -2px; z-index: 5; width: 3px; margin-left: -1px; background: #d9f7ef; pointer-events: none; }
+	.head { position: absolute; top: -2px; bottom: -2px; z-index: 5; width: 3px; margin-left: -1px; background: oklch(.952 .004 70); pointer-events: none; }
 	.spd { position: relative; min-height: 48px; margin-top: 3px; }
 	.ramp { position: absolute; top: 0; }
 	@media (prefers-reduced-motion: reduce) { .clip.settle, .edge::after { transition: none; } }

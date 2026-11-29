@@ -192,9 +192,9 @@
 <style>
 	.clip-canvas { opacity: 0; transition: opacity 220ms ease; }
 	.clip-canvas.shown { opacity: 1; }
-	.clip-wait { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--color-nr-accent) 6%, transparent) 50%, transparent 70%) 0 0 / 220% 100%; animation: clip-sweep 1.4s ease-in-out infinite; pointer-events: none; }
+	.clip-wait { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, oklch(.9 .004 70 / .05) 50%, transparent 70%) 0 0 / 220% 100%; animation: clip-sweep 1.4s ease-in-out infinite; pointer-events: none; }
 	.clip-line { position: absolute; inset: auto 0 0 0; height: 2px; background: rgb(255 255 255 / 0.07); pointer-events: none; }
-	.clip-fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, color-mix(in srgb, var(--color-nr-accent) 15%, transparent), var(--color-nr-accent)); }
+	.clip-fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, oklch(.708 .0049 70 / .15), var(--color-graphite-400)); }
 	.clip-fill.loading { animation: clip-pulse 1.1s ease-in-out infinite; transition: width 160ms linear; }
 	.clip-span { position: absolute; inset: -1px auto -1px auto; border-inline: 1px solid var(--color-nr-mark); }
 	.clip-chip { position: absolute; top: 5px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgb(255 255 255 / 0.08); border-radius: 2px; background: rgb(5 7 10 / 0.72); padding: 1px 5px; color: var(--color-nr-text); font: 500 9px/14px var(--font-mono); letter-spacing: 0.04em; pointer-events: none; }
@@ -202,8 +202,8 @@
 	.clip-chip.time i { margin: 0 2px; color: var(--color-nr-faint); font-style: normal; }
 	.clip-chip.sound { left: 5px; color: var(--color-nr-dim); font-family: var(--font-sans); font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
 	.clip-chip.sound b { width: 5px; height: 5px; border-radius: 999px; background: var(--color-nr-faint); }
-	.clip-chip.sound.on { color: var(--color-nr-accent); }
-	.clip-chip.sound.on b { background: var(--color-nr-accent); box-shadow: 0 0 6px var(--color-nr-accent); }
+	.clip-chip.sound.on { color: var(--color-ink); }
+	.clip-chip.sound.on b { background: var(--color-ink); }
 	@keyframes clip-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 	@keyframes clip-pulse { 50% { opacity: 0.45; } }
 	@media (prefers-reduced-motion: reduce) {

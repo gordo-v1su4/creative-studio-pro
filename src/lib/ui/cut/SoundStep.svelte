@@ -89,7 +89,7 @@
 					{#each [false, true] as played (played)}
 						<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 							{#each lane.clips as clip, i (i)}
-								{#if clip.wave}<div class="part" style:left={pct(clip.start, lane.total)} style:width={pct(clip.length, lane.total)}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={played ? 'var(--color-teal)' : '#45454d'} /></div>{/if}
+								{#if clip.wave}<div class="part" style:left={pct(clip.start, lane.total)} style:width={pct(clip.length, lane.total)}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>{/if}
 							{/each}
 						</div>
 					{/each}
@@ -99,7 +99,7 @@
 						{#each [false, true] as played (played)}
 							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 								{#each Array.from({ length: Math.min(200, Math.ceil(lane.total / Math.max(0.5, length))) }, (_, n) => n) as i (i)}
-									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} color={played ? 'var(--color-teal)' : '#45454d'} /></div>
+									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>
 								{/each}
 							</div>
 						{/each}
@@ -112,7 +112,7 @@
 						{#each [false, true] as played (played)}
 							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 								{#each pieces as piece, i (i)}
-									<div class="part" class:bed={piece.gain_db < 0} style:left={pct(piece.at_s, lane.total)} style:width={pct(piece.to - piece.from, lane.total)}><Waveform peaks={songPeaks} from={piece.from} to={piece.to} color={played ? 'var(--color-teal)' : '#45454d'} /></div>
+									<div class="part" class:bed={piece.gain_db < 0} style:left={pct(piece.at_s, lane.total)} style:width={pct(piece.to - piece.from, lane.total)}><Waveform peaks={songPeaks} from={piece.from} to={piece.to} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>
 								{/each}
 							</div>
 						{/each}
@@ -219,13 +219,13 @@
 	.loop { position: absolute; top: 50%; padding-left: 4px; transform: translateY(-50%); color: var(--color-ink-2); pointer-events: none; }
 	.empty { position: absolute; top: 50%; left: 0; transform: translateY(-50%); color: var(--color-ink-3); pointer-events: none; }
 	.fx { position: absolute; inset: 0; background: var(--color-raised); pointer-events: none; }
-	.fx i { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -1px; background: #2f6f66; }
+	.fx i { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -1px; background: var(--color-graphite-500); }
 	.fx i.suggested { background: #6d5bd0; }
-	.head { position: absolute; top: -2px; bottom: -2px; z-index: 2; width: 3px; margin-left: -1px; background: #d9f7ef; pointer-events: none; }
+	.head { position: absolute; top: -2px; bottom: -2px; z-index: 2; width: 3px; margin-left: -1px; background: oklch(.952 .004 70); pointer-events: none; }
 	/* A slider is a tall rectangle on a fine groove (DESIGN.md rule 8). */
-	.gain { width: auto; min-width: 40px; height: 22px; flex: 1; margin: 0; appearance: none; -webkit-appearance: none; background: linear-gradient(#2f6f66, #2f6f66) 0 50% / var(--at) 3px no-repeat, linear-gradient(#27272a, #27272a) 0 50% / 100% 3px no-repeat; cursor: ew-resize; }
-	.gain::-webkit-slider-thumb { width: 2px; height: 13px; appearance: none; -webkit-appearance: none; border-radius: 0; background: #d9f7ef; }
-	.gain::-moz-range-thumb { width: 2px; height: 13px; border: 0; border-radius: 0; background: #d9f7ef; }
+	.gain { width: auto; min-width: 40px; height: 22px; flex: 1; margin: 0; appearance: none; -webkit-appearance: none; background: linear-gradient(var(--color-graphite-400), var(--color-graphite-400)) 0 50% / var(--at) 3px no-repeat, linear-gradient(oklch(.274 .004 70), oklch(.274 .004 70)) 0 50% / 100% 3px no-repeat; cursor: ew-resize; }
+	.gain::-webkit-slider-thumb { width: 2px; height: 13px; appearance: none; -webkit-appearance: none; border-radius: 0; background: oklch(.952 .004 70); }
+	.gain::-moz-range-thumb { width: 2px; height: 13px; border: 0; border-radius: 0; background: oklch(.952 .004 70); }
 	.gain:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
 	.lines { display: flex; flex-direction: column; padding: 8px 0 6px; }
 	.ln { display: flex; min-height: 24px; flex-wrap: wrap; align-items: center; gap: 3px 10px; }

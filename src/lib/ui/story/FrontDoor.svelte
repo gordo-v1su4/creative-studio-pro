@@ -131,14 +131,14 @@
 
 <style>
 	.door { display: flex; min-height: 100%; box-sizing: border-box; flex-direction: column; align-items: center; gap: 14px; padding: 84px 24px 20px; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
-	.kicker { color: var(--color-teal); }
+	.kicker { color: var(--color-ink-3); }
 	h1 { margin: 0; color: var(--color-ink); font: 400 18px/1.2 var(--font-mono); letter-spacing: 0.22em; text-align: center; text-transform: uppercase; }
 	.ask { display: flex; width: 100%; max-width: 600px; box-sizing: border-box; flex-direction: column; gap: 8px; margin-top: 8px; border-radius: 12px; background: var(--color-raised); padding: 12px 12px 8px; transition: background-color 150ms ease-out; }
 	.ask.over { background: var(--color-selected); }
 	.ask textarea { width: 100%; min-height: 54px; box-sizing: border-box; resize: none; border: 0; background: none; padding: 0; color: var(--color-ink); font: 14px/1.5 var(--font-sans); outline: none; }
 	.ask textarea::placeholder { color: var(--color-ink-3); }
 	.r { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-	.r .tg b { margin-left: 6px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: var(--color-teal); font-weight: 400; text-transform: none; letter-spacing: 0.02em; }
+	.r .tg b { margin-left: 6px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-2); font-weight: 400; text-transform: none; letter-spacing: 0.02em; }
 	.sp { margin-left: auto; }
 	.notion { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 	.notion select, .notion input { height: 24px; min-width: 0; flex: 1 1 180px; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-control); padding: 0 8px; color: var(--color-ink); font: 12px var(--font-sans); outline: none; }
@@ -150,17 +150,17 @@
 	.ways { display: grid; width: 100%; max-width: 600px; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 180ms ease-out, opacity 180ms ease-out; }
 	.ways[data-open] { grid-template-rows: 1fr; opacity: 1; }
 	.ways-in { display: flex; min-height: 0; flex-wrap: wrap; gap: 3px; overflow: hidden; }
-	.way { min-width: 0; flex: 1 1 260px; border-radius: 10px; background: #101012; padding: 10px 6px 8px; }
+	.way { min-width: 0; flex: 1 1 260px; border-radius: 10px; background: oklch(.174 .004 70); padding: 10px 6px 8px; }
 	.way > .cp { display: block; padding: 0 8px 6px; color: var(--color-ink-3); }
 	.ex { display: block; width: 100%; height: 26px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 0 8px; color: var(--color-ink-2); font: 12.5px/26px var(--font-sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; transition: color 110ms ease-out; }
 	.ex:hover { color: var(--color-ink); }
 	.ex[data-on] { background: var(--color-selected); color: var(--color-teal-ink); }
 	.ex:focus-visible, .back:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	.flow { display: flex; gap: 10px; overflow: hidden; padding: 8px 8px 0; color: var(--color-ink-3); letter-spacing: 0.07em; }
-	.flow b { color: var(--color-teal); font-weight: 400; }
+	.flow b { color: var(--color-ink-2); font-weight: 400; }
 	.foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-top: auto; padding-top: 16px; color: var(--color-ink-3); }
 	.foot a { color: var(--color-ink-3); text-decoration: none; }
-	.foot a:hover, .back:hover { color: var(--color-teal); }
+	.foot a:hover, .back:hover { color: var(--color-ink); }
 	.back { border: 0; background: none; padding: 0; color: var(--color-ink-3); font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
 	.sr { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 

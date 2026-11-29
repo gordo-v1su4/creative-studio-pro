@@ -61,7 +61,7 @@
 	.refs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 	.refs li { display: grid; width: 96px; gap: 2px; }
 	.refs img, .noimg { width: 96px; height: 72px; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; object-fit: contain; background: var(--color-nr-deep); }
-	.n { color: #4ab8ff; font: 600 9px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
+	.n { color: var(--color-ink-3); font: 600 9px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
 	.name { overflow: hidden; color: var(--color-nr-text); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 	.none { color: var(--color-nr-muted); font-size: 11.5px; }
 	.link { justify-self: start; border: 0; background: transparent; padding: 0; color: var(--color-nr-muted); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
@@ -69,7 +69,7 @@
 	.prompt { max-height: 220px; overflow: auto; margin: 0; border: 1px solid var(--color-nr-line-soft); border-radius: 2px; background: var(--color-nr-deep); padding: 8px; color: var(--color-nr-text); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
 	.reason { color: var(--color-nr-danger-text); font-size: 11px; }
 	.key { display: inline-flex; align-items: center; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 10px; color: var(--color-nr-muted); font: 600 9px/24px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
-	.key:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
-	.key.on { border-color: color-mix(in srgb, var(--color-nr-accent) 45%, transparent); color: var(--color-nr-accent); }
+	.key:hover:not(:disabled) { border-color: var(--color-graphite-600); color: var(--color-nr-ink); }
+	.key.on { border-color: var(--color-graphite-600); color: var(--color-ink); }
 	.key:disabled { opacity: 0.5; }
 </style>

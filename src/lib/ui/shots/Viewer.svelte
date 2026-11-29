@@ -270,7 +270,7 @@
 	.statuses { display: flex; flex-direction: column; }
 	.st { display: flex; height: 22px; align-items: center; border: 0; border-radius: 5px; background: none; padding: 0 6px; margin: 0 !important; text-align: left; cursor: pointer; }
 	.st[data-status='awaiting_review'] { color: var(--color-amber); }
-	.st[data-status='in_progress'] { color: #7fb2ff; }
+	.st[data-status='in_progress'] { color: var(--color-amber); }
 	.st[data-status='needs_changes'] { color: #ff7a6b; }
 	.st[data-status='approved'] { color: var(--color-teal); }
 	.st[aria-pressed='true'] { background: var(--color-selected); }

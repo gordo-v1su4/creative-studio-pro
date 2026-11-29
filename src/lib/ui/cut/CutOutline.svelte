@@ -137,7 +137,7 @@
 	.entry[data-status='approved'] .num { color: var(--color-teal); }
 	.entry[data-status='awaiting'] .num { color: var(--color-amber); }
 	.entry[data-status='changes'] .num { color: #ff7a6b; }
-	.entry[data-status='progress'] .num { color: #7fb2ff; }
+	.entry[data-status='progress'] .num { color: var(--color-amber); }
 	.entry[data-status='missing'] .num { color: var(--color-ink-3); }
 	.name-edit { width: 100%; height: 24px; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-raised); padding: 0 8px; color: var(--color-ink); font: 12.5px var(--font-sans); outline: none; }
 </style>

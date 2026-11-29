@@ -83,7 +83,7 @@
 <style>
 	.season { display: grid; gap: 10px; margin-bottom: 28px; }
 	.cap { color: var(--color-nr-dim); font: 600 10px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
-	.cap.accent { color: var(--color-nr-accent); }
+	.cap.accent { color: var(--color-ink-2); }
 	.gaps { border: 1px solid var(--color-nr-danger-line); border-radius: 2px; padding: 8px 10px; color: var(--color-nr-text); font-size: 11.5px; display: grid; gap: 3px; }
 	.gaps b { color: var(--color-nr-danger-text); font-weight: 600; }
 	.sections { display: grid; gap: 2px; }
@@ -98,7 +98,7 @@
 	.where { color: var(--color-nr-dim); font: 10.5px var(--font-mono); white-space: nowrap; }
 	.none { color: var(--color-nr-faint); font-size: 11px; }
 	.key { display: inline-flex; align-items: center; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 8px; color: var(--color-nr-muted); font: 600 9px/20px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
-	.key:hover { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
+	.key:hover { border-color: var(--color-graphite-600); color: var(--color-nr-ink); }
 	@media (max-width: 640px) {
 		.section { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
 		.beat { grid-template-columns: 8px minmax(0, 1fr) auto; }

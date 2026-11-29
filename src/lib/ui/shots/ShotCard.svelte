@@ -162,7 +162,7 @@
 	.shot { display: flex; min-width: 0; align-self: start; flex-direction: column; gap: 6px; border-radius: 8px; padding: 6px; cursor: default; user-select: none; transition: background-color 140ms ease-out; }
 	.shot:hover { background: oklch(.2 .0036 70 / .7); }
 	.shot.selected { background: var(--color-selected); }
-	.shot.over { background: var(--color-teal-deep); }
+	.shot.over { background: var(--color-control); }
 	.shot.benched .frame { opacity: 0.45; }
 	/* Grown, the card takes the keys (it is focused as it moves), so it shows no focus ring over its picture. */
 	.shot.grown:focus-visible { outline: none; }
@@ -183,14 +183,14 @@
 	.shot:hover .marks.opens, .shot.selected .marks.opens, .shot:focus-within .marks.opens { display: none; }
 	.chip { height: 18px; flex: none; border: 0; border-radius: 3px; background: rgb(0 0 0 / 0.72); padding: 0 5px; color: var(--color-ink-2); font: 10.5px var(--font-mono); cursor: pointer; }
 	.chip:hover:not([aria-disabled='true']) { background: var(--color-control); color: var(--color-ink); }
-	.chip.pick { background: var(--color-teal-deep); color: var(--color-teal-ink); cursor: default; }
+	.chip.pick { background: var(--color-selected); color: var(--color-teal-ink); cursor: default; }
 	.chip.excluded { color: var(--color-ink-3); text-decoration: line-through; cursor: default; }
 	.chip[aria-disabled='true']:not(.pick) { cursor: default; }
 	.chip:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	.frame img.looking { z-index: 1; }
 	.chips, .marks, .length, .place, .tag { z-index: 2; }
 	.length { position: absolute; right: 5px; bottom: 4px; color: rgb(255 255 255 / 0.87); font: 10px var(--font-mono); text-shadow: 0 1px 2px #000; pointer-events: none; }
-	.place { position: absolute; top: 4px; left: 4px; border-radius: 3px; background: var(--color-teal-deep); padding: 0 5px; color: var(--color-teal-ink); font: 10.5px var(--font-mono); pointer-events: none; }
+	.place { position: absolute; top: 4px; left: 4px; border-radius: 3px; background: oklch(.1 .003 70 / .8); padding: 0 5px; color: var(--color-ink); font: 10.5px var(--font-mono); pointer-events: none; }
 	.tag { position: absolute; top: 4px; right: 4px; border-radius: 3px; background: rgb(0 0 0 / 0.72); padding: 0 4px; color: var(--color-ink-2); font: 10.5px var(--font-mono); pointer-events: none; }
 	.tag[data-tone='warn'] { color: var(--color-amber); }
 	.tag[data-tone='bad'] { color: #ff7a6b; }
@@ -206,6 +206,6 @@
 	.shot[data-status='approved'] .status { color: var(--color-teal); }
 	.shot[data-status='awaiting'] .status { color: var(--color-amber); }
 	.shot[data-status='changes'] .status { color: #ff7a6b; }
-	.shot[data-status='progress'] .status { color: #7fb2ff; }
+	.shot[data-status='progress'] .status { color: var(--color-amber); }
 	.bench { color: var(--color-amber); }
 </style>

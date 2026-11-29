@@ -704,11 +704,11 @@
 	{#if scoreError}<p class="scoreline-error" role="alert">{scoreError}</p>{/if}
 {/snippet}
 
-<section class={['h-full', onCutStage || tab === 'beats' ? 'overflow-hidden' : 'overflow-y-auto bg-[#0b0d11]']} aria-label="Production workspace">
+<section class={['h-full', onCutStage || tab === 'beats' ? 'overflow-hidden' : 'overflow-y-auto']} aria-label="Production workspace">
 	<!-- The story plan carries its own bar (levels, Save, Approve), Shots its work bar (Save is in a shot's details) and Prep its own grid (Prep look 2); every other view keeps the workspace strip. -->
 	{#if !(tab === 'story' && project.production.story_plan) && !onCutStage && tab !== 'beats' && tab !== 'prep'}
-	<div class="sticky top-0 z-10 flex min-w-max items-center justify-end gap-3 border-b border-[#26333a] bg-[#10141a]/95 px-4 py-2 backdrop-blur">
-		<span class="meta-label text-[#63838c]">{draft.cards.length} shots · {(totalDuration / 1000).toFixed(0)}s</span>
+	<div class="sticky top-0 z-10 flex min-w-max items-center justify-end gap-3 border-b border-[oklch(.312_.004_70)] bg-[oklch(.190_.004_70)]/95 px-4 py-2 backdrop-blur">
+		<span class="meta-label text-[oklch(.589_.004_70)]">{draft.cards.length} shots · {(totalDuration / 1000).toFixed(0)}s</span>
 		<button type="button" class="btn btn-accent" onclick={() => void save()} disabled={saving || busy}>{saving ? 'Saving…' : 'Save workspace'}</button>
 	</div>
 	{/if}
@@ -730,19 +730,19 @@
 			{/if}
 			{#if !project.series}<div class="mb-8"><Pitch {project} {onUpdated} /></div>{/if}
 			<details open>
-				<summary class="mb-5 cursor-pointer text-sm text-[#80aeb9]">Brief and working story notes</summary>
+				<summary class="mb-5 cursor-pointer text-sm text-ink-2">Brief and working story notes</summary>
 			<div class="mb-12">
 				<BriefSheet {project} {onUpdated} />
 				<details class="mt-4">
-					<summary class="cursor-pointer font-mono text-[10px] uppercase tracking-[.14em] text-[#5b6b70]">Stage gate · {project.stage.id} (optional)</summary>
+					<summary class="cursor-pointer font-mono text-[10px] uppercase tracking-[.14em] text-[oklch(.516_.004_70)]">Stage gate · {project.stage.id} (optional)</summary>
 					<div class="mt-2 max-w-md"><StageGatePanel {project} {onUpdated} /></div>
 				</details>
 			</div>
 			<div class="flex items-start gap-4">
 				<div class="grow">
-					<div class="meta-label text-[#59d9cf]">{project.production.story_plan ? 'WORKING STORY NOTES' : 'DRAFT STORY SPINE'}</div>
-					<h2 class="mt-2 text-xl font-semibold text-[#c7eef0]">{draft.title || project.title}</h2>
-					<p class="mt-2 max-w-3xl text-[13px] leading-6 text-[#80aeb9]">{draft.logline || 'Generate the first story draft from the seed, interview evidence, and selected creative voice.'}</p>
+					<div class="meta-label text-ink-3">{project.production.story_plan ? 'WORKING STORY NOTES' : 'DRAFT STORY SPINE'}</div>
+					<h2 class="mt-2 text-xl font-semibold text-[oklch(.922_.004_70)]">{draft.title || project.title}</h2>
+					<p class="mt-2 max-w-3xl text-[13px] leading-6 text-ink-2">{draft.logline || 'Generate the first story draft from the seed, interview evidence, and selected creative voice.'}</p>
 				</div>
 				{#if !project.production.story_plan}<button type="button" class="btn btn-accent" onclick={() => void generate()} disabled={busy}>{busy ? 'The Agent is building…' : draft.cards.length ? 'Rebuild story' : 'Build story draft'}</button>{/if}
 			</div>
@@ -928,17 +928,17 @@
 	.shot-details .head [data-status='approved'] { color: var(--color-teal); }
 	.shot-details .head [data-status='awaiting'] { color: var(--color-amber); }
 	.shot-details .head [data-status='changes'] { color: #ff7a6b; }
-	.shot-details .head [data-status='progress'] { color: #7fb2ff; }
+	.shot-details .head [data-status='progress'] { color: var(--color-amber); }
 	.shot-details input, .shot-details textarea { width: 100%; border: 0; border-radius: 6px; background: var(--color-raised); padding: 6px 8px; color: var(--color-ink); font: 12.5px/1.5 var(--font-sans); outline: none; resize: vertical; }
 	.shot-details input:focus-visible, .shot-details textarea:focus-visible { background: var(--color-control); }
-	.shot-details .text { margin: 0; color: #c8c8ce; line-height: 1.5; }
+	.shot-details .text { margin: 0; color: oklch(.835 .004 70); line-height: 1.5; }
 	.shot-details .actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-	.shot-details .key.on { background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.shot-details .key.on { background: var(--color-selected); color: var(--color-teal-ink); }
 	.shot-details .key.danger { color: #ff7a6b; }
-	.workspace-field { display: grid; gap: 7px; color: #63d9d0; font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-	.workspace-field textarea { width: 100%; border: 1px solid #26383f; background: #0d1116; color: #a8cbd2; padding: 10px; outline: none; font: 12px/1.6 var(--font-mono); }
-	.workspace-field textarea:focus { border-color: #4ee8d2; }
-	.empty-action { min-height: 240px; border: 1px dashed #31565d; color: #6ca1a8; }
+	.workspace-field { display: grid; gap: 7px; color: var(--color-ink-3); font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+	.workspace-field textarea { width: 100%; border: 1px solid oklch(.328 .004 70); background: oklch(.176 .004 70); color: oklch(.819 .004 70); padding: 10px; outline: none; font: 12px/1.6 var(--font-mono); }
+	.workspace-field textarea:focus { border-color: var(--color-graphite-500); }
+	.empty-action { min-height: 240px; border: 1px dashed oklch(.428 .004 70); color: var(--color-ink-3); }
 	/* What letting go will do, said in one line above the bands; the shot under the pointer is tinted by its card. */
 	.shots-drop-hint { position: absolute; left: 50%; bottom: 140px; transform: translateX(-50%); z-index: 6; width: fit-content; margin: 0 auto; border-radius: 6px; background: var(--color-selected); padding: 5px 10px; color: var(--color-teal-ink); pointer-events: none; }
 </style>

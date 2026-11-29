@@ -354,12 +354,12 @@
 <style>
 	.episode-outline { border-top: 1px solid var(--color-nr-line-soft); padding-top: 14px; }
 	.cap { color: var(--color-nr-dim); font: 600 10px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
-	.cap.accent { color: var(--color-nr-accent); }
+	.cap.accent { color: var(--color-ink-2); }
 	.title { margin-top: 4px; color: var(--color-nr-mark); font-size: 18px; font-weight: 600; }
 	.summary { margin-top: 4px; max-width: 760px; color: var(--color-nr-muted); font-size: 12.5px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 	.key { display: inline-flex; align-items: center; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; padding: 0 10px; color: var(--color-nr-muted); font: 600 9px/24px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; transition: border-color 140ms ease, color 140ms ease; }
-	.key:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-nr-accent) 55%, transparent); color: var(--color-nr-ink); }
-	.key.on { border-color: color-mix(in srgb, var(--color-nr-accent) 45%, transparent); color: var(--color-nr-accent); }
+	.key:hover:not(:disabled) { border-color: var(--color-graphite-600); color: var(--color-nr-ink); }
+	.key.on { border-color: var(--color-graphite-600); color: var(--color-ink); }
 	.key:disabled { opacity: 0.5; }
 	.readout { color: var(--color-nr-dim); font: 11px var(--font-mono); }
 	.readout b { color: var(--color-nr-text); font-weight: 500; }
@@ -367,7 +367,7 @@
 	.timeline { margin-top: 12px; display: flex; gap: 3px; }
 	.act { min-width: 0; flex-basis: 0; }
 	.act-bar { height: 6px; border-radius: 1px; background: var(--color-nr-line-soft); overflow: hidden; }
-	.act-bar span { display: block; height: 100%; background: linear-gradient(90deg, #4ee8d2, #4ab8ff 60%, #8174e8); opacity: 0.85; transition: width 300ms ease; }
+	.act-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--color-graphite-600), var(--color-graphite-400)); opacity: 0.85; transition: width 300ms ease; }
 	.act-label { margin-top: 4px; display: flex; gap: 6px; overflow: hidden; color: var(--color-nr-dim); font: 10px var(--font-mono); white-space: nowrap; }
 	.act-label b { color: var(--color-nr-text); font: 600 9.5px var(--font-sans); letter-spacing: 0.1em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; }
 	.act-head { margin-bottom: 6px; display: flex; align-items: center; gap: 10px; }
@@ -385,17 +385,17 @@
 	.batch-row .reason { grid-column: 2 / -1; color: var(--color-nr-danger-text); font-size: 11px; }
 	.batch-row.bad b { color: var(--color-nr-danger-text); }
 	.minutes { width: 46px; border: 1px solid var(--color-nr-line); border-radius: 2px; background: var(--color-nr-deep); padding: 3px 6px; color: var(--color-nr-ink); font: 500 12px var(--font-mono); text-align: center; outline: none; }
-	.minutes:focus { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); }
+	.minutes:focus { border-color: var(--color-graphite-600); }
 	.budget { flex: none; display: grid; width: 104px; gap: 4px; justify-items: end; }
 	.meter { display: block; width: 100%; height: 2px; background: var(--color-nr-line-soft); }
-	.meter span { display: block; height: 100%; background: linear-gradient(90deg, #4ee8d2, #4ab8ff); transition: width 300ms ease; }
+	.meter span { display: block; height: 100%; background: linear-gradient(90deg, var(--color-graphite-600), var(--color-graphite-400)); transition: width 300ms ease; }
 	.scene-body { margin: 2px 0 6px; display: grid; gap: 6px; border-left: 1px solid var(--color-nr-line); padding: 4px 0 4px 12px; color: var(--color-nr-text); font-size: 12px; line-height: 1.6; }
 	.scene-body .beats { color: var(--color-nr-muted); white-space: pre-wrap; }
 	.fit-chip { flex: none; border: 1px solid var(--color-nr-line); border-radius: 2px; padding: 0 6px; color: var(--color-nr-dim); font: 10px/16px var(--font-mono); white-space: nowrap; }
-	.fit-chip.writing, .fit-chip.linting { border-color: color-mix(in srgb, #4ab8ff 45%, transparent); color: #4ab8ff; }
-	.fit-chip.done { border-color: color-mix(in srgb, var(--color-nr-accent) 40%, transparent); color: var(--color-nr-accent); }
+	.fit-chip.writing, .fit-chip.linting { border-color: var(--color-graphite-600); color: var(--color-amber); }
+	.fit-chip.done { border-color: var(--color-graphite-600); color: var(--color-nr-accent); }
 	.fit-chip.failed { border-color: var(--color-nr-danger-line); color: var(--color-nr-danger-text); }
-	.pulse { width: 6px; height: 6px; border-radius: 50%; background: #4ab8ff; animation: pulse 1.2s ease-in-out infinite; }
+	.pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--color-ink-2); animation: pulse 1.2s ease-in-out infinite; }
 	@keyframes pulse { 50% { opacity: 0.25; } }
 	@media (max-width: 560px) { .meta { display: none; } .budget { width: 86px; } }
 	@media (prefers-reduced-motion: reduce) { .act-bar span, .meter span { transition: none; } .pulse { animation: none; } }

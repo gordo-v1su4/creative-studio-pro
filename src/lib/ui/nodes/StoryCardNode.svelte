@@ -255,7 +255,7 @@
 	.row input[type='number'] { width: 46px; height: 20px; border: 0; border-radius: 5px; background: var(--color-control); padding: 0 4px; color: var(--color-ink); font: 11px var(--font-mono); }
 	.refs { max-width: 420px; flex-wrap: wrap; }
 	.ref { display: inline-flex; height: 20px; align-items: center; gap: 4px; border-radius: 5px; background: var(--color-control); padding: 0 2px 0 4px; color: var(--color-ink-2); font-size: 11px; }
-	.ref.prev { color: #7fb2ff; }
+	.ref.prev { color: var(--color-amber); }
 	.ref.missing { color: #ff7a6b; }
 	.ref img { width: 22px; height: 13px; border-radius: 2px; object-fit: cover; }
 	.ref .name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }

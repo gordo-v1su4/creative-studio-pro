@@ -265,6 +265,6 @@
 	.item { display: flex; min-width: 0; gap: 6px; white-space: nowrap; }
 	.item .tc { flex: none; color: var(--color-amber); }
 	.item[data-status='pass'] .tc, .item[data-status='pass'] .m { color: var(--color-ink-3); }
-	.item .m { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #c8c8ce; }
+	.item .m { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: oklch(.835 .004 70); }
 	.item[data-status='fail'] .m { color: #ff7a6b; }
 </style>

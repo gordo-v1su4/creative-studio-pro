@@ -8,7 +8,7 @@
 	 * mapped through the speed ramp onto the width, so a hit sits where it
 	 * is heard. Used for the song lane and each clip's own audio.
 	 */
-	let { peaks, from, to, speed = undefined, color = '#99f6e4', mirror = true }: {
+	let { peaks, from, to, speed = undefined, color = 'oklch(.708 .0049 70)', mirror = true }: {
 		peaks: number[]; from: number; to: number; speed?: SpeedPoint[]; color?: string; mirror?: boolean;
 	} = $props();
 

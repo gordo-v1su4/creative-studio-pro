@@ -44,7 +44,7 @@
 <style>
 	.player { display: flex; align-items: center; gap: 10px; }
 	.play { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 20px; border: 1px solid var(--color-nr-line); border-radius: 2px; background: transparent; color: var(--color-nr-muted); transition: border-color 140ms ease, color 140ms ease; }
-	.play:hover, .play.on { border-color: color-mix(in srgb, var(--color-nr-accent) 50%, transparent); color: var(--color-nr-accent); }
+	.play:hover, .play.on { border-color: var(--color-graphite-600); color: var(--color-ink); }
 	.tri { width: 0; height: 0; margin-left: 2px; border-block: 4px solid transparent; border-left: 6px solid currentColor; }
 	.bars { width: 6px; height: 8px; border-inline: 2px solid currentColor; }
 	.seek { min-width: 0; flex: 1; }

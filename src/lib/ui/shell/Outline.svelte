@@ -262,7 +262,7 @@
 	.fold:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
 	.room { display: block; flex: none; padding: 2px 8px 3px 16px; color: var(--color-amber); }
 	.room:hover { color: var(--color-ink); }
-	.group.over { background: var(--color-teal-deep); color: var(--color-teal-ink); }
+	.group.over { background: var(--color-control); color: var(--color-teal-ink); }
 	.head.sub { padding-top: 10px; }
 	.level { display: flex; width: 100%; height: 24px; flex: none; align-items: center; gap: 10px; overflow: hidden; border: 0; border-radius: 5px; background: none; padding: 0 8px; color: var(--color-ink-2); font: 12.5px var(--font-sans); text-align: left; white-space: nowrap; cursor: pointer; }
 	.level:hover { color: var(--color-ink); }
@@ -299,7 +299,7 @@
 	li[data-status='approved'] .num { color: var(--color-teal); }
 	li[data-status='awaiting'] .num { color: var(--color-amber); }
 	li[data-status='changes'] .num { color: #ff7a6b; }
-	li[data-status='progress'] .num { color: #7fb2ff; }
+	li[data-status='progress'] .num { color: var(--color-amber); }
 	li[data-status='missing'] .num { color: var(--color-ink-3); }
 	/* A reference: its code quiet, amber while it needs a sheet, teal once selected. */
 	li[data-ref] .num { color: var(--color-ink-3); }
