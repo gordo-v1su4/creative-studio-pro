@@ -7,11 +7,11 @@
 	 * to add a point, drag to shape, double-click (or Delete) to remove. Rates snap to
 	 * quarter steps; hold Alt for free values. Speed-up only: 1× to 4×.
 	 */
-	let { points, phase = null, onchange, locked = false }: { points: SpeedPoint[] | undefined; phase?: number | null; onchange: (points: SpeedPoint[]) => void; locked?: boolean } = $props();
+	let { points, phase = null, onchange, locked = false, height = 48 }: { points: SpeedPoint[] | undefined; phase?: number | null; onchange: (points: SpeedPoint[]) => void; locked?: boolean; height?: number } = $props();
 
-	const H = 48;
+	const H = $derived(height);
 	const TOP = 5;
-	const BOTTOM = H - 5;
+	const BOTTOM = $derived(H - 5);
 	let svg = $state<SVGSVGElement>();
 	let W = $state(400);
 	let drag = $state<number | null>(null);
@@ -84,7 +84,8 @@
 	bind:this={svg}
 	viewBox={`0 0 ${W} ${H}`}
 	preserveAspectRatio="none"
-	class={['block h-[48px] w-full touch-none', locked ? 'cursor-default opacity-60' : 'cursor-crosshair']}
+	style:height={`${H}px`}
+	class={['block w-full touch-none', locked ? 'cursor-default opacity-60' : 'cursor-crosshair']}
 	role="group"
 	aria-label="Speed ramp: click to add a point, drag to shape, double-click to remove"
 	tabindex="-1"
