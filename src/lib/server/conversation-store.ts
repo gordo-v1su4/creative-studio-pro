@@ -12,7 +12,8 @@ import { idSchema } from '$lib/domain/schemas';
  * `<project>/conversation/index.json` (the current thread and the list) and `threads/<id>.json`.
  */
 /** `delegated`: an Agent turn Live chat handed over (its delegation id, ticket 7). */
-export type TurnMetadata = { spoken?: boolean; delegated?: string; at?: string };
+/** `opening`: the Agent's first turn of a thread (summary + "What do you want to work on?"); `suggestions`: the next things offered on "I don't know". */
+export type TurnMetadata = { spoken?: boolean; delegated?: string; at?: string; opening?: boolean; suggestions?: string[] };
 export type Turn = UIMessage<TurnMetadata>;
 export type ThreadSummary = { thread_id: string; started_at: string; turns: number };
 export type Thread = { thread_id: string; started_at: string; turns: Turn[] };

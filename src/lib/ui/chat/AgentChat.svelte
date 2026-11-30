@@ -18,6 +18,7 @@
 	import { batchAnswer } from '$lib/domain/drift-batch';
 	import EffectsProposal from '$lib/ui/cut/EffectsProposal.svelte';
 	import { soundDesk } from '$lib/ui/cut/sound-desk.svelte';
+	import { hasStory } from '$lib/domain/has-story';
 
 	let { open = $bindable(false), projectTitle = '', project = null, place, talk = false }: {
 		open?: boolean;
@@ -29,10 +30,13 @@
 		talk?: boolean;
 	} = $props();
 	type TranscriptMessage = Pick<UIMessage, 'id' | 'role'> & { text: string };
-	type AgentData = { project: Project; message: string; next_question: string | null; provider?: string; model?: string };
+	type AgentData = { project: Project; message: string; next_question: string | null; handoff?: 'story'; provider?: string; model?: string };
 
 	/** Brief: the scripted S1 interview. Story: the free story-interview chat on the AI SDK (V1S-282). */
 	let mode = $state<'brief' | 'story'>('brief');
+	/** A project that has its story is never re-interviewed: the Agent is the Story chat, and the Brief tab is hidden. */
+	let storyOnly = $derived(Boolean(project && hasStory(project)));
+	let view = $derived(storyOnly ? 'story' : mode);
 	// Live chat 5 (V1S-570): "Build the story" opens the Story chat on this project; the chat sends the first message.
 	$effect(() => {
 		if (ui.storyAsk && ui.storyAsk.projectId === project?.project_id) { mode = 'story'; open = true; }
@@ -40,6 +44,8 @@
 	let composer = $state('');
 	let pendingQuestion = $state<string | null>(null);
 	let assistantMessage = $state('');
+	/** Set when the brief is settled and the Agent hands what was asked to the Story chat. */
+	let handoff = $state(false);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let loadedProjectId = $state('');
@@ -67,7 +73,8 @@
 			const match = line.match(/^([A-E])\.\s+(.+)$/);
 			return match ? { key: match[1], text: match[2] } : null;
 		}).filter((option): option is DecisionOption => option !== null);
-		return options.length === 5 ? { prompt: lines.slice(0, firstOption).join(' '), options } : { prompt: value, options: [] };
+		// Two to five lettered lines: the Agent's suggestions (A–C) or an older five-line menu.
+		return options.length >= 2 ? { prompt: lines.slice(0, firstOption).join(' '), options } : { prompt: value, options: [] };
 	}
 	let decision = $derived(parseDecisionQuestion(pendingQuestion));
 	/** A project of a series (imported, or built from its story) can always ask "what's out of step?" (Drift 03), with or without an interview question. */
@@ -75,7 +82,7 @@
 	let asksDrift = $derived(inSeries && isDriftQuestion(composer));
 	let answersDrift = $derived(Boolean(project && agentWork.drift?.projectId === project.project_id && batchAnswer(composer, agentWork.drift.report.items)));
 	let canSubmit = $derived(!busy && (asksDrift || answersDrift || Boolean(pendingQuestion && (
-		decision.options.length === 0 ? composer.trim() : selectedChoice === 'E' ? otherAnswer.trim() : selectedChoice
+		decision.options.length === 0 || !selectedChoice ? composer.trim() : selectedChoice === 'E' ? otherAnswer.trim() : selectedChoice
 	))));
 	function checkDrift() {
 		if (!project) return;
@@ -92,7 +99,6 @@
 				const answer = round.answers.find((candidate) => candidate.question_id === question.question_id);
 				if (answer) messages.push({ id: `a-${question.question_id}`, role: 'user', text: answer.raw_text });
 			}
-			messages.push({ id: `round-${round.round_id}`, role: 'assistant', text: `Round ${round.round_number}: ${round.overall}/100 · lowest ${round.lowest_dimension.replaceAll('_', ' ')} ${round.lowest_score} · ${round.status}` });
 		}
 		return messages;
 	});
@@ -125,6 +131,7 @@
 			const data = await callAgent({ mode: 'start' });
 			assistantMessage = data.message;
 			pendingQuestion = data.next_question;
+			handoff = false;
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : 'The Agent failed to start';
 		} finally {
@@ -150,12 +157,13 @@
 			loadedVersion = null;
 			pendingQuestion = null;
 			assistantMessage = '';
+			handoff = false;
 			composer = '';
 			error = null;
 		}
 		// In focus the interview starts by itself, as it always has. Docked, the Agent stays open beside the work,
 		// so it waits to be asked: starting on every project change would call the model without the operator knowing.
-		if (open && !docked && loadedVersion !== project.version && !busy) void start(project);
+		if (open && !docked && !storyOnly && loadedVersion !== project.version && !busy) void start(project);
 	});
 
 	async function submit() {
@@ -175,6 +183,7 @@
 			otherAnswer = '';
 			assistantMessage = data.message;
 			pendingQuestion = data.next_question;
+			handoff = data.handoff === 'story';
 			loadedVersion = data.project.version;
 			ui.adoptActiveProject(data.project);
 		} catch (cause) {
@@ -256,8 +265,10 @@
 		{#if more}
 			<div class="agent-more">
 				<div class="modes" role="group" aria-label="Agent mode">
-					<button type="button" class="tg" aria-pressed={mode === 'brief'} onclick={() => (mode = 'brief')} title="The brief interview">Brief</button>
-					<button type="button" class="tg" aria-pressed={mode === 'story'} onclick={() => (mode = 'story')} title="Story interview: idea, three directions, then season and episode structure">Story</button>
+					{#if !storyOnly}
+						<button type="button" class="tg" aria-pressed={mode === 'brief'} onclick={() => (mode = 'brief')} title="The brief interview">Brief</button>
+						<button type="button" class="tg" aria-pressed={mode === 'story'} onclick={() => (mode = 'story')} title="Story interview: idea, three directions, then season and episode structure">Story</button>
+					{/if}
 					<span class="grow"></span>
 					{#if !dropped}<button type="button" class="tg" onclick={() => (ui.chatMode = docked ? 'focus' : 'dock')} aria-label={docked ? 'Open Agent in focus mode' : 'Dock Agent on the right'}>{docked ? 'Focus' : 'Dock'}</button>{/if}
 					<button type="button" class="tg" onclick={() => (open = false)} aria-label="Close the Agent">Close</button>
@@ -269,8 +280,8 @@
 
 		{#if project && soundDesk.open}<EffectsProposal />{:else if project && !project.series}<AgentActions {project} buttons={more} />{:else if project}<AgentActions {project} buttons={false} />{/if}
 		{#if project}<DriftMessage {project} />{/if}
-		{#if mode === 'story' && project}
-			<div class="min-h-0 grow px-3 py-3"><div class="mx-auto h-full max-w-2xl"><StoryChat projectId={project.project_id} onDrift={inSeries ? checkDrift : undefined} onDriftWords={inSeries ? (text) => agentWork.answerWords(project!, text) : undefined} /></div></div>
+		{#if view === 'story' && project}
+			<div class="min-h-0 grow px-3 py-3"><div class="mx-auto h-full max-w-2xl"><StoryChat projectId={project.project_id} active={open} onDrift={inSeries ? checkDrift : undefined} onDriftWords={inSeries ? (text) => agentWork.answerWords(project!, text) : undefined} /></div></div>
 		{:else}
 		<div class="agent-transcript min-h-0 grow overflow-y-auto px-3 py-3" aria-live="polite">
 			{#if !project}
@@ -286,10 +297,11 @@
 							<p class="whitespace-pre-wrap">{message.text}</p>
 						</div>
 					{/each}
-					{#if assistantMessage || pendingQuestion}
+					{#if assistantMessage || pendingQuestion || handoff}
 						<div class="agent-message agent-assistant agent-current">
 							<span class="cp who">Agent</span>
 							{#if assistantMessage}<p class="whitespace-pre-wrap">{assistantMessage}</p>{/if}
+							{#if handoff}<button type="button" class="key mt-2" onclick={() => (mode = 'story')}>Open the Story chat</button>{/if}
 							{#if pendingQuestion}
 								<strong class="agent-question mt-2 block whitespace-pre-wrap">{decision.prompt}</strong>
 								{#if decision.options.length}
@@ -321,7 +333,7 @@
 		<footer class="agent-footer">
 			<div class="mx-auto max-w-2xl">
 				<div class="agent-composer">
-					<textarea bind:value={composer} onkeydown={onComposerKeydown} rows="1" class="max-h-28 grow resize-none bg-transparent outline-none" placeholder={pendingQuestion ? decision.options.length ? 'Add optional details…' : 'Answer or add context…' : inSeries ? 'Ask what’s out of step…' : 'Waiting for the next question…'} disabled={!project || (!pendingQuestion && !inSeries) || busy}></textarea>
+					<textarea bind:value={composer} onkeydown={onComposerKeydown} rows="1" class="max-h-28 grow resize-none bg-transparent outline-none" placeholder={pendingQuestion ? decision.options.length ? 'Pick one, or type something else…' : 'Answer or add context…' : inSeries ? 'Ask what’s out of step…' : 'Waiting for the next question…'} disabled={!project || (!pendingQuestion && !inSeries) || busy}></textarea>
 					<button type="button" class={['agent-mic', listening && 'is-listening']} onclick={toggleDictation} disabled={!project || !pendingQuestion || busy} aria-pressed={listening} aria-label={listening ? 'Stop dictation' : 'Start voice dictation'} title={canDictate ? 'Push to talk' : 'Voice input may be unavailable'}>
 						<svg class="h-[14px] w-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 							<rect x="9" y="2" width="6" height="12" rx="3"></rect>
