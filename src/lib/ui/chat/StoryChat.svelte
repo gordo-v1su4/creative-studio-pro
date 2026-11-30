@@ -3,7 +3,9 @@
 	import { DefaultChatTransport } from 'ai';
 	import { isDriftQuestion } from '$lib/domain/drift';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
-	import { isStoryCard, writeInOrder, type StoryCard, type StoryCardWrite } from '$lib/domain/story-card';
+	import { SERIES_MADE_FOLLOW_UP, isStoryCard, writeInOrder, type StoryCard, type StoryCardWrite } from '$lib/domain/story-card';
+	import type { Project } from '$lib/domain/schemas';
+	import { ui } from '$lib/ui/app-state.svelte';
 	import NotionWriteCard from './NotionWriteCard.svelte';
 
 	/**
@@ -32,8 +34,17 @@
 		loadError = null;
 		threadId = result.data.thread.thread_id;
 		target.messages = result.data.thread.turns;
+		loaded = true;
 	}
-	$effect(() => { void chat; threadId = null; void loadThread('GET'); });
+	let loaded = $state(false);
+	// Live chat 5 (V1S-570): "Build the story" after a pick sends its first message here, once the saved chat is in.
+	$effect(() => {
+		const ask = ui.storyAsk;
+		if (!loaded || ask?.projectId !== projectId || busy) return;
+		ui.storyAsk = null;
+		void chat.sendMessage({ text: ask.text });
+	});
+	$effect(() => { void chat; threadId = null; loaded = false; void loadThread('GET'); });
 	function newChat() { if (!busy) void loadThread('POST'); }
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
 
@@ -73,8 +84,15 @@
 			result = { ok: false, error: error instanceof Error ? error.message : 'The write failed' };
 		}
 		writing[id] = false;
-		if (result.ok) part.output = { ...part.output, written: result };
-		else failures[id] = result.error;
+		if (result.ok) {
+			const { project, ...written } = result as typeof result & { project?: Project };
+			part.output = { ...part.output, written };
+			// The series is made and this project is its Episode 1: the page takes the linked project, and the chat goes on.
+			if (part.output.tool === 'write_series') {
+				if (project) ui.adoptIfOpen(project);
+				void chat.sendMessage({ text: SERIES_MADE_FOLLOW_UP });
+			}
+		} else failures[id] = result.error;
 		return result;
 	}
 	async function writeAll() {

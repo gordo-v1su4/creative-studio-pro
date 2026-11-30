@@ -36,7 +36,7 @@
 			<a href={written.url} target="_blank" rel="noreferrer">Open in Notion</a>
 		{:else}
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<button type="button" class="key go" disabled={disabled || writing} onclick={onWrite}>{writing ? 'Writing…' : error ? 'Try again' : 'Write to Notion'}</button>
+			<button type="button" class="key go" disabled={disabled || writing} onclick={onWrite}>{writing ? (card.kind === 'series' ? 'Making…' : 'Writing…') : error ? 'Try again' : card.kind === 'series' ? 'Make the series' : 'Write to Notion'}</button>
 		{/if}
 	</footer>
 </article>

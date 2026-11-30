@@ -3,7 +3,7 @@
  * says what one write would do; nothing reaches Notion until the operator clicks it (the write route).
  */
 
-export type StoryCardTool = 'write_story_beat' | 'write_episode_outline' | 'write_scene';
+export type StoryCardTool = 'write_story_beat' | 'write_episode_outline' | 'write_scene' | 'write_series';
 
 export interface StoryCard {
 	ok: true;
@@ -11,7 +11,8 @@ export interface StoryCard {
 	tool: StoryCardTool;
 	/** A new page or an update of one. */
 	action: 'create' | 'update';
-	kind: 'story beat' | 'episode' | 'scene';
+	/** 'series' (Live chat 5, V1S-570): a whole new series from template v3, the card that comes before the rest. */
+	kind: 'story beat' | 'episode' | 'scene' | 'series';
 	/** The section or episode it lands in ("Catalyst · Episode 101", "Act 1 · Scene 020"). */
 	where: string;
 	title: string;
@@ -37,3 +38,18 @@ export async function writeInOrder<T>(items: T[], write: (item: T) => Promise<St
 	}
 	return { written, failed: null };
 }
+
+/** Live chat 5 (V1S-570): the "Make the series" card, for a project not yet in a series. */
+export function seriesCard(input: { title: string; story: string; episode_title: string; episode_summary?: string }): StoryCard {
+	return {
+		ok: true, card: true, tool: 'write_series', action: 'create', kind: 'series', where: 'Creative Studio Pro · template v3', title: input.title.trim(),
+		fields: [
+			{ label: 'Makes', text: 'The series page, its Season 1 Story page, the References, Episodes, Scenes, Story Beats and Shots databases, and Episode 1. This project becomes Episode 1.' },
+			{ label: 'Episode 1', text: [input.episode_title.trim(), input.episode_summary?.trim()].filter(Boolean).join(' — ') },
+			{ label: 'Story', text: input.story.trim() }
+		]
+	};
+}
+
+/** After the series card is written, the chat goes on by itself: this is what it says. */
+export const SERIES_MADE_FOLLOW_UP = 'The series is made in Notion and this project is Episode 1. Read it, then propose the story beats, the episode outline and Episode 1\'s scenes as cards.';

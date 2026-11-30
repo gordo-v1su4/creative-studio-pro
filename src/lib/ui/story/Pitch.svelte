@@ -8,6 +8,8 @@
 	import type { Project } from '$lib/domain/schemas';
 	import { DEFAULT_TARGET, SEEDANCE_TARGETS, checkTarget } from '$lib/domain/trailer-house';
 	import { agentWork } from '$lib/ui/story/agent-work.svelte';
+	import { ui } from '$lib/ui/app-state.svelte';
+	import { buildStoryOpener } from '$lib/domain/front-door';
 
 	let { project, onUpdated }: { project: Project; onUpdated: (project: Project) => void } = $props();
 
@@ -122,6 +124,13 @@
 			<input id="pitch-off" bind:value={off} placeholder="None of these? Say what's off" maxlength="600" disabled={working} />
 		</form>
 
+		{#if pickedPitch && !project.series}
+			<div class="qt story">
+				<span class="cp kicker">Story</span>
+				<span class="d">The Agent builds the season from the pick, then makes the series in Notion.</span>
+				<button type="button" class="key go" disabled={working} onclick={() => (ui.storyAsk = { projectId: project.project_id, text: buildStoryOpener(pickedPitch) })} title="Open the Agent's Story chat on the pick: it asks only the real gaps, then proposes the series as cards">Build the story</button>
+			</div>
+		{/if}
 		{#if pickedPitch}
 			<div class="qt">
 				<span class="cp kicker">Quick teaser</span>

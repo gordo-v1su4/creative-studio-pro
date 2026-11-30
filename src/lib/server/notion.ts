@@ -27,6 +27,11 @@ export interface NotionApi {
 	createPage(dataSourceId: string, properties: Record<string, unknown>): Promise<{ id: string }>;
 	/** V1S-371: moves a shot page taken off the board to Notion's Trash (restorable there for 30 days). */
 	trashPage(pageId: string): Promise<void>;
+	/** Live chat 5 (V1S-570): making a new series from template v3 (series-create.ts). Nothing else calls these. */
+	createChildPage(parentPageId: string, title: string, children: unknown[]): Promise<{ id: string }>;
+	appendBlocks(blockId: string, children: unknown[]): Promise<void>;
+	createDatabase(parentPageId: string, title: string, properties: Record<string, unknown>): Promise<{ id: string; data_sources?: Array<{ id: string; name?: string }> }>;
+	updateDataSource(dataSourceId: string, change: { title?: string; properties?: Record<string, unknown> }): Promise<void>;
 }
 
 /** `fetch`: tests answer with replies captured from the real API (tests/helpers/notion-fetch-fake.ts). */
@@ -42,7 +47,18 @@ export function createNotionApi(token: string, options: { fetch?: typeof fetch }
 			const page = (await client.pages.create({ parent: { type: 'data_source_id', data_source_id: dataSourceId }, properties } as never)) as unknown as { id: string };
 			return { id: page.id };
 		},
-		trashPage: async (pageId) => { await client.pages.update({ page_id: pageId, in_trash: true } as never); }
+		trashPage: async (pageId) => { await client.pages.update({ page_id: pageId, in_trash: true } as never); },
+		createChildPage: async (parentPageId, title, children) => {
+			const page = (await client.pages.create({ parent: { type: 'page_id', page_id: parentPageId }, properties: { title: { title: [{ type: 'text', text: { content: title } }] } }, children } as never)) as unknown as { id: string };
+			return { id: page.id };
+		},
+		appendBlocks: async (blockId, children) => { await client.blocks.children.append({ block_id: blockId, children } as never); },
+		createDatabase: async (parentPageId, title, properties) => (await client.databases.create({
+			parent: { type: 'page_id', page_id: parentPageId }, title: [{ type: 'text', text: { content: title } }], initial_data_source: { properties }
+		} as never)) as unknown as { id: string; data_sources?: Array<{ id: string; name?: string }> },
+		updateDataSource: async (dataSourceId, change) => {
+			await client.dataSources.update({ data_source_id: dataSourceId, ...(change.title ? { title: [{ type: 'text', text: { content: change.title } }] } : {}), ...(change.properties ? { properties: change.properties } : {}) } as never);
+		}
 	};
 }
 

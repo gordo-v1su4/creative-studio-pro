@@ -142,3 +142,8 @@ export function doorHeld(held: { media: number; song: string | null; texts: numb
 	const count = (n: number, one: string) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : '');
 	return { notion: held.notion ? 'Linked' : '', folder: count(held.texts, 'text file'), media: count(held.media, 'file'), song: held.song ?? '' };
 }
+
+/** Live chat 5 (V1S-570): the Story chat's first message after a pick on the "No" path. */
+export function buildStoryOpener(pitch: { logline: string; description: string }): string {
+	return `Build the story from the pick.\n\n${pitch.logline}\n\n${pitch.description}`.trim();
+}

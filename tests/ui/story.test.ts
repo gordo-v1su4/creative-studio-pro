@@ -124,3 +124,15 @@ test('Agent work that finishes after the operator moved to another project leave
 	expect(work).not.toContain('ui.adoptActiveProject(next)');
 	expect(state).toMatch(/adoptIfOpen\(project: Project\): boolean \{\s*if \(this\.activeProject\?\.project_id !== project\.project_id\) return false;\s*this\.adoptActiveProject\(project\);\s*return true;/);
 });
+
+test('the "No" path goes on after the pick: Build the story opens the Story chat, and making the series continues it (V1S-570)', () => {
+	// The pick offers the story step only while the project is in no series.
+	expect(pitch).toContain('{#if pickedPitch && !project.series}');
+	expect(pitch).toContain('ui.storyAsk = { projectId: project.project_id, text: buildStoryOpener(pickedPitch) }');
+	// The Agent panel switches to Story and opens; the Story chat sends the opener once, after the saved chat loads.
+	expect(chat).toMatch(/ui\.storyAsk\.projectId === project\?\.project_id\) \{ mode = 'story'; open = true; \}/);
+	const story = read('src/lib/ui/chat/StoryChat.svelte');
+	expect(story).toMatch(/if \(!loaded \|\| ask\?\.projectId !== projectId \|\| busy\) return;\s+ui\.storyAsk = null;/);
+	// Once the series card is written the page takes the linked project and the chat asks for the cards.
+	expect(story).toMatch(/part\.output\.tool === 'write_series'[\s\S]{0,160}ui\.adoptIfOpen\(project\)[\s\S]{0,80}SERIES_MADE_FOLLOW_UP/);
+});

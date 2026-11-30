@@ -17,3 +17,11 @@ Each file holds `_source`, `_call` and the `reply`.
 Scrubbing: every id becomes a `00000000-0000-4000-8000-…` placeholder, every text becomes `Placeholder text`,
 request and integration ids are replaced. Template names (properties, sections, select options) stay. Lists are cut
 to two items. Never run a write just to capture its reply.
+
+## template-v3/
+
+The blank Series Template's five data sources and its Episodes database, read once with `dataSources.retrieve` and
+`databases.retrieve` (read-only, 2026-11-29), scrubbed the same way (select option ids included). They are what
+`src/lib/domain/notion-template-v3.ts` was copied from, and `tests/helpers/notion-template-fake.ts` answers with
+them when the app makes a series (Live chat 5, V1S-570). `databases.create` answers with the same database object
+as `databases.retrieve`; nobody has captured a create yet. The first live series (one, watched) replaces that guess.

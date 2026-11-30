@@ -6,13 +6,15 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
-import { getNotionToken, getProjectRoot, getProjectStore, getSeriesStore, resolveProjectModel } from '$lib/server/config';
+import { getNotionToken, getProjectRoot, getProjectStore, getSeriesParent, getSeriesStore, resolveProjectModel } from '$lib/server/config';
 import { ConversationStore, beginChatTurn, type Turn } from '$lib/server/conversation-store';
 import { SAVE_THE_CAT, TV_EPISODE } from '$lib/domain/structures';
 import { createNotionApi } from '$lib/server/notion';
 import { createStoryWriter, notionUrl } from '$lib/server/story-writer';
 import { readScreenState, screenContext } from '$lib/domain/screen-context';
 import { episodeOutlineInput, sceneInput, storyBeatInput } from '$lib/server/story-cards';
+import { seriesInput } from '$lib/server/series-create';
+import { seriesCard } from '$lib/domain/story-card';
 
 /**
  * The Agent's free chat (V1S-282) on the Vercel AI SDK: streamed replies through the project's model provider
@@ -43,7 +45,18 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const token = await getNotionToken();
 	const writer = record && token ? createStoryWriter({ api: createNotionApi(token), record, episodePageId: project.series?.episode_page_id ?? null }) : null;
 
+	// Live chat 5 (V1S-570): a project in no series can have one made, when Notion and a parent page are set.
+	const canMakeSeries = !record && !!token && !!getSeriesParent() && project.production.cards.length === 0;
+	const picked = project.trailer_house?.picked ? project.trailer_house.rounds[project.trailer_house.picked.round]?.pitches[project.trailer_house.picked.index] ?? null : null;
+
 	const tools: ToolSet = {};
+	if (canMakeSeries) {
+		tools.write_series = tool({
+			description: 'Propose making this show\'s series in Notion from the template: the show title, the season story (Markdown: # Logline, # World, # Characters, # The rules, # The truth, # Episodes with each episode\'s acts, twist and cliffhanger) and Episode 1\'s title and summary. Shows as a card; clicking it makes the series and makes this project Episode 1.',
+			inputSchema: seriesInput,
+			execute: async (input) => seriesCard(input)
+		});
+	}
 	if (record) {
 		tools.read_series = tool({
 			description: 'Read the connected Notion series: the season story, its story beats by section (with page ids), every episode (page id, summary, outline), this episode\'s scenes (Action, Dialogue, linked story beats and references) and the References (exact names, @handles, kinds, page ids).',
@@ -87,13 +100,17 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			`Save the Cat sections: ${SAVE_THE_CAT.sections.join(', ')}. TV episode sections: ${TV_EPISODE.sections.join(', ')}.`,
 			writer
 				? `You can propose Notion writes with write_story_beat, write_episode_outline and write_scene (only this project's episode gets scenes). Each call shows the operator a card; nothing is written until they click Write to Notion on it, so never say a page was written. Call read_series first. Propose writes only after the user agrees to the structure; then propose everything, and end with a short line saying the cards are ready to write. Series page: ${notionUrl(record!.notion_root_id)}.`
-				: 'You cannot write to Notion from here (no Notion connection); finish with the filled structure as Markdown (season story beats by section, episode outlines, then this episode\'s scenes with Action and Dialogue) for the writer to put into the Notion template.',
+				: canMakeSeries ? '' : 'You cannot write to Notion from here (no Notion connection); finish with the filled structure as Markdown (season story beats by section, episode outlines, then this episode\'s scenes with Action and Dialogue) for the writer to put into the Notion template.',
 			record ? 'This project is an episode of a connected series: call read_series before suggesting changes to it.' : 'This project is not connected to a series; work from what the user tells you.',
+			canMakeSeries
+				? 'No series exists for this show yet. When the user agrees to the structure, call write_series once with the title, the season story and Episode 1; it shows a card, and nothing is made until they click it. After it is made you can read the series and propose the story beat, outline and scene cards.'
+				: '',
+			picked ? `The direction is already picked (skip offering three directions): ${picked.logline}\n${picked.description}` : '',
 			skill,
 			screenContext(project, readScreenState(body.screen))
 		].filter(Boolean).join('\n\n'),
 		messages: await convertToModelMessages(body.messages),
-		stopWhen: stepCountIs(writer ? 60 : 4),
+		stopWhen: stepCountIs(writer ? 60 : canMakeSeries ? 8 : 4),
 		tools: Object.keys(tools).length ? tools : undefined
 	});
 	return result.toUIMessageStreamResponse(turn.stream);

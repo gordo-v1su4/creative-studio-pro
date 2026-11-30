@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { DOOR_ANSWERS, DOOR_EXAMPLES, DOOR_QUESTION, PITCH_OPENER, doorCanStart, doorExamples, doorHeld, doorStart, sortDrop, workingTitle } from '../../src/lib/domain/front-door';
 
 test('a drop is sorted into what each file is', () => {
@@ -99,4 +99,20 @@ test('a song with no words says it was made from the song, not from no files', (
 	expect(doorStart({ text: '', song: 'theme.mp3' })).toMatchObject({ way: 'idea', text: 'Made from a dropped song.' });
 	expect(doorStart({ text: '', media: 3, song: 'theme.mp3' })).toMatchObject({ way: 'idea', text: 'Made from 3 dropped files and a song.' });
 	expect(doorStart({ text: '', media: 1 })).toMatchObject({ text: 'Made from 1 dropped file.' });
+});
+
+describe('after the pick (V1S-570)', () => {
+	test('the Story chat opens on the picked logline and its description', async () => {
+		const { buildStoryOpener } = await import('../../src/lib/domain/front-door');
+		expect(buildStoryOpener({ logline: 'A locksmith robs a bank.', description: 'Quiet, patient.' })).toBe('Build the story from the pick.\n\nA locksmith robs a bank.\n\nQuiet, patient.');
+	});
+
+	test('the series card says what it makes, and that this project becomes Episode 1', async () => {
+		const { seriesCard } = await import('../../src/lib/domain/story-card');
+		const card = seriesCard({ title: ' Quiet Heist ', story: '# Logline\nA locksmith.', episode_title: 'The Vault Tour', episode_summary: 'Mara takes the tour.' });
+		expect(card).toMatchObject({ ok: true, card: true, tool: 'write_series', action: 'create', kind: 'series', title: 'Quiet Heist' });
+		expect(card.fields.map((field) => field.label)).toEqual(['Makes', 'Episode 1', 'Story']);
+		expect(card.fields[0].text).toContain('This project becomes Episode 1');
+		expect(card.fields[1].text).toBe('The Vault Tour — Mara takes the tour.');
+	});
 });

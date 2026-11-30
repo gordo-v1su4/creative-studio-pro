@@ -1,0 +1,370 @@
+{
+	"_source": "live, 2026-11-29",
+	"_call": "dataSources.retrieve (the blank Series Template's Scenes data source, read-only)",
+	"reply": {
+		"object": "data_source",
+		"id": "00000000-0000-4000-8000-000000000103",
+		"cover": null,
+		"icon": null,
+		"created_time": "2026-10-02T17:19:00.000Z",
+		"created_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_time": "2026-10-17T21:13:00.000Z",
+		"title": [
+			{
+				"type": "text",
+				"text": {
+					"content": "Scenes",
+					"link": null
+				},
+				"annotations": {
+					"bold": false,
+					"italic": false,
+					"strikethrough": false,
+					"underline": false,
+					"code": false,
+					"color": "default"
+				},
+				"plain_text": "Scenes",
+				"href": null
+			}
+		],
+		"description": [],
+		"is_inline": false,
+		"database_type": null,
+		"properties": {
+			"Action": {
+				"id": "%3E~%7BE",
+				"name": "Action",
+				"description": "Beat-by-beat what happens in the scene",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Episode": {
+				"id": "CoXK",
+				"name": "Episode",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000202",
+					"data_source_id": "00000000-0000-4000-8000-000000000102",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Scenes",
+						"synced_property_id": "LyKu"
+					}
+				}
+			},
+			"Notes": {
+				"id": "H%5BBV",
+				"name": "Notes",
+				"description": null,
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Section": {
+				"id": "O%3FED",
+				"name": "Section",
+				"description": "TV-episode section; when set it wins over the act in Timecode",
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000401",
+							"name": "Teaser",
+							"color": "gray",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000402",
+							"name": "Act 1",
+							"color": "blue",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000403",
+							"name": "Act 2",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000404",
+							"name": "Act 3",
+							"color": "purple",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000405",
+							"name": "Tag",
+							"color": "green",
+							"description": null
+						}
+					]
+				}
+			},
+			"Shots": {
+				"id": "OLPm",
+				"name": "Shots",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000205",
+					"data_source_id": "00000000-0000-4000-8000-000000000105",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Scene",
+						"synced_property_id": "e%60NE"
+					}
+				}
+			},
+			"Scene #": {
+				"id": "SefX",
+				"name": "Scene #",
+				"description": "Story order in tens: 10, 20, 30",
+				"type": "number",
+				"number": {
+					"format": "number"
+				}
+			},
+			"Location": {
+				"id": "Sq~%3C",
+				"name": "Location",
+				"description": null,
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"References": {
+				"id": "UQa%3A",
+				"name": "References",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000201",
+					"data_source_id": "00000000-0000-4000-8000-000000000101",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Scenes",
+						"synced_property_id": "%3F%3EXy"
+					}
+				}
+			},
+			"INT/EXT": {
+				"id": "esnJ",
+				"name": "INT/EXT",
+				"description": null,
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000406",
+							"name": "INT",
+							"color": "blue",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000407",
+							"name": "EXT",
+							"color": "green",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000408",
+							"name": "INT/EXT",
+							"color": "purple",
+							"description": null
+						}
+					]
+				}
+			},
+			"Status": {
+				"id": "nbO%40",
+				"name": "Status",
+				"description": null,
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000409",
+							"name": "Outline",
+							"color": "gray",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000410",
+							"name": "Shot List",
+							"color": "blue",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000411",
+							"name": "Generating",
+							"color": "yellow",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000412",
+							"name": "Review",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000413",
+							"name": "Locked",
+							"color": "green",
+							"description": null
+						}
+					]
+				}
+			},
+			"Dialogue": {
+				"id": "p%3An~",
+				"name": "Dialogue",
+				"description": "Spoken lines in order: SPEAKER (delivery): \"line\"",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Timecode": {
+				"id": "p%5EiE",
+				"name": "Timecode",
+				"description": "Act and runtime slot, e.g. Act 1 · 0:35-1:20, Teaser, Tag",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Season Beats": {
+				"id": "pnjY",
+				"name": "Season Beats",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000204",
+					"data_source_id": "00000000-0000-4000-8000-000000000104",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Scenes",
+						"synced_property_id": "y%3C%5D%5E"
+					}
+				}
+			},
+			"Total Duration (s)": {
+				"id": "r_k%7B",
+				"name": "Total Duration (s)",
+				"description": null,
+				"type": "rollup",
+				"rollup": {
+					"rollup_property_name": "Duration (s)",
+					"relation_property_name": "Shots",
+					"rollup_property_id": ":Z;|",
+					"relation_property_id": "OLPm",
+					"function": "sum"
+				}
+			},
+			"Characters": {
+				"id": "u~Mh",
+				"name": "Characters",
+				"description": null,
+				"type": "multi_select",
+				"multi_select": {
+					"options": []
+				}
+			},
+			"Scene code": {
+				"id": "vOPu",
+				"name": "Scene code",
+				"description": "Written by the app; do not edit",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Locked": {
+				"id": "x%7D%3E%7D",
+				"name": "Locked",
+				"description": "Ticked by the app when codes lock",
+				"type": "checkbox",
+				"checkbox": {}
+			},
+			"Summary": {
+				"id": "zunS",
+				"name": "Summary",
+				"description": "What happens in this scene",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Time of Day": {
+				"id": "%7BGrn",
+				"name": "Time of Day",
+				"description": null,
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000414",
+							"name": "Dawn",
+							"color": "pink",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000415",
+							"name": "Day",
+							"color": "yellow",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000416",
+							"name": "Dusk",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000417",
+							"name": "Night",
+							"color": "blue",
+							"description": null
+						}
+					]
+				}
+			},
+			"Shot Count": {
+				"id": "%7BcqZ",
+				"name": "Shot Count",
+				"description": null,
+				"type": "rollup",
+				"rollup": {
+					"rollup_property_name": "Shot",
+					"relation_property_name": "Shots",
+					"rollup_property_id": "title",
+					"relation_property_id": "OLPm",
+					"function": "count"
+				}
+			},
+			"Scene": {
+				"id": "title",
+				"name": "Scene",
+				"description": null,
+				"type": "title",
+				"title": {}
+			}
+		},
+		"parent": {
+			"type": "database_id",
+			"database_id": "00000000-0000-4000-8000-000000000203"
+		},
+		"database_parent": {
+			"type": "page_id",
+			"page_id": "00000000-0000-4000-8000-000000000301"
+		},
+		"url": "https://app.notion.com/p/00000000000040008000000000000203",
+		"public_url": null,
+		"in_trash": false,
+		"archived": false,
+		"request_id": "00000000-0000-4000-8000-000000000009"
+	}
+}
