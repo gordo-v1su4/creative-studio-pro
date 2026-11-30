@@ -16,7 +16,10 @@ test('the top bar holds a glass Agent bar that reads "Agent · Ask, or hold V to
 	expect(css).toContain('--agent-glass: transparent;');
 	expect(page).toMatch(/\.agentbar:hover \{ background: oklch\(/);
 	// The purple mark brightens when the Agent has something to say, and never glows (Look fix 3).
-	expect(page).toContain('.agent-mark.news { opacity: 1; }');
+	// Live chat 5: dim at rest, brighter with news, lit while the Agent works; it never pulses.
+	expect(page).toContain('.agent-mark.news { opacity: .7; }');
+	expect(page).toContain('.agent-mark.working { opacity: 1; }');
+	expect(page).not.toMatch(/\.agent-mark[^{]*\{[^}]*animation/);
 	expect(page).not.toMatch(/\.agent-mark[^{]*\{[^}]*box-shadow/);
 });
 

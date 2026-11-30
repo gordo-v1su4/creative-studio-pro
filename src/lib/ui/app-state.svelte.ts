@@ -26,6 +26,8 @@ class AppUiState {
 	agentAsk = $state<{ projectId: string; action: 'draft_brief' | 'pitch' } | null>(null);
 	/** Live chat 5 (V1S-570): open the Agent's Story chat on this project and send this first message. Taken once, by the Story chat. */
 	storyAsk = $state<{ projectId: string; text: string } | null>(null);
+	/** Live chat 5: the Story chat is waiting on the Agent (the top bar's Agent mark is lit while anything is). */
+	chatWorking = $state(false);
 	capabilitiesOpen = $state(false);
 	/** Canvas page context surfaced in global chrome (agent drawer). */
 	activeProjectTitle = $state('');

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AgentStatus from '$lib/ui/story/AgentStatus.svelte';
 	/**
 	 * The story plan, one level at a time (decision 3): brief, acts, scenes, story beats, shot list. Each level is
 	 * proposed (by the Agent or by hand), read and changed here, then approved; approving it fixes that level's
@@ -228,6 +229,7 @@
 			{/if}
 		</span>
 	</div>
+	<AgentStatus projectId={project.project_id} keys={['propose']} />
 	<p class={['lockn', said?.bad && 'bad']} aria-live="polite">
 		{#if said}{said.text}
 		{:else if states[level] === 'approved'}<b>Approved</b> · {level === 'brief' ? 'the show code and the project code are fixed' : level === 'scenes' ? 'each scene code is fixed' : level === 'shots' ? 'each shot code is fixed' : 'nothing more to do here'}{#if level === 'brief' || level === 'scenes' || level === 'shots'}; titles can still change{/if}

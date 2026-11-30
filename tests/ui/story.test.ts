@@ -151,7 +151,18 @@ test('the Agent shows it is working: in the Story chat and on the pitch (V1S-570
 	const story = read('src/lib/ui/chat/StoryChat.svelte');
 	expect(story).toContain('const activity = $derived(agentActivity(chat.messages, chat.status));');
 	expect(story).toContain('{#if activity}<ThinkingLine label={activity} />{/if}');
-	expect(pitch).toContain("{#if agentWork.busy === 'pitch'}<ThinkingLine");
+	// Where each action was asked: the pitch, three more / pick / brief, the teaser, the brief sheet, the plan's propose.
+	expect(pitch).toContain("<AgentStatus projectId={project.project_id} keys={['pitch', 'pick', 'brief']} />");
+	expect(pitch).toContain("<AgentStatus projectId={project.project_id} keys={['teaser']} />");
+	expect(sheet).toContain("<AgentStatus projectId={project.project_id} keys={['brief']} />");
+	expect(read('src/lib/ui/StoryPlan.svelte')).toContain("<AgentStatus projectId={project.project_id} keys={['propose']} />");
+	// The status stays once done (still, with the next step) and shows the newest line only.
+	expect(read('src/lib/ui/story/AgentStatus.svelte')).toContain("still={line.state !== 'doing'}");
+	expect(work).toContain('const last = this.lines.findLast((line) => line.projectId === projectId) ?? null;');
+	// The top bar stays clean, only its square lights while the Agent works; the words live in the page.
+	const page = read('src/routes/+page.svelte');
+	expect(page).not.toContain('agentDoing');
+	expect(page).toContain("(agentWork.busy || ui.chatWorking) && 'working'");
 	const line = read('src/lib/ui/chat/ThinkingLine.svelte');
 	expect(line).not.toMatch(/border(-(top|bottom|left|right|width|style|color))?\s*:|outline|dashed/);
 	expect(line).toContain('var(--color-agent-purple)');
