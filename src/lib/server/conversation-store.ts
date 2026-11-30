@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { UIMessage } from 'ai';
+import { idSchema } from '$lib/domain/schemas';
+
+/**
+ * One saved Agent conversation per project (Live chat 2, #89 / V1S-567, ADR 0014). A thread is the AI SDK's
+ * UIMessage list as the Story chat shows it: user and Agent turns, tool calls and their results. Each turn may
+ * carry `metadata.spoken`, so Live chat writes its spoken turns into the same thread as ordinary chat text.
+ * "New chat" starts a fresh thread and keeps the old ones. Stored inside the project's folder:
+ * `<project>/conversation/index.json` (the current thread and the list) and `threads/<id>.json`.
+ */
+export type TurnMetadata = { spoken?: boolean; at?: string };
+export type Turn = UIMessage<TurnMetadata>;
+export type ThreadSummary = { thread_id: string; started_at: string; turns: number };
+export type Thread = { thread_id: string; started_at: string; turns: Turn[] };
+type Index = { current: string; threads: { thread_id: string; started_at: string }[] };
+
+export class ConversationStore {
+	constructor(private readonly projectRoot: string, private readonly now: () => Date = () => new Date()) {}
+
+	private dir(projectId: string) { return join(this.projectRoot, idSchema.parse(projectId), 'conversation'); }
+
+	private async readIndex(projectId: string): Promise<Index | null> {
+		const text = await readFile(join(this.dir(projectId), 'index.json'), 'utf8').catch(() => null);
+		return text ? (JSON.parse(text) as Index) : null;
+	}
+
+	private async writeJson(file: string, value: unknown) {
+		await writeFile(`${file}.tmp`, JSON.stringify(value, null, '\t'));
+		await rename(`${file}.tmp`, file);
+	}
+
+	private async index(projectId: string): Promise<Index> {
+		return (await this.readIndex(projectId)) ?? (await this.newThreadIndex(projectId, null));
+	}
+
+	private async newThreadIndex(projectId: string, existing: Index | null): Promise<Index> {
+		const dir = this.dir(projectId);
+		await mkdir(join(dir, 'threads'), { recursive: true });
+		const thread = { thread_id: randomUUID(), started_at: this.now().toISOString() };
+		await this.writeJson(join(dir, 'threads', `${thread.thread_id}.json`), { ...thread, turns: [] } satisfies Thread);
+		const index: Index = { current: thread.thread_id, threads: [...(existing?.threads ?? []), thread] };
+		await this.writeJson(join(dir, 'index.json'), index);
+		return index;
+	}
+
+	/** The project's current thread, made empty on first use. */
+	async current(projectId: string): Promise<Thread> {
+		return (await this.read(projectId, (await this.index(projectId)).current))!;
+	}
+
+	/** One thread by id, or null when the project has no such thread. */
+	async read(projectId: string, threadId: string): Promise<Thread | null> {
+		if (!idSchema.safeParse(threadId).success) return null;
+		const text = await readFile(join(this.dir(projectId), 'threads', `${threadId}.json`), 'utf8').catch(() => null);
+		return text ? (JSON.parse(text) as Thread) : null;
+	}
+
+	/** Every thread, oldest first. */
+	async list(projectId: string): Promise<ThreadSummary[]> {
+		const index = await this.readIndex(projectId);
+		if (!index) return [];
+		return Promise.all(index.threads.map(async (thread) => ({ ...thread, turns: (await this.read(projectId, thread.thread_id))?.turns.length ?? 0 })));
+	}
+
+	/** "New chat": a fresh, empty current thread. The old threads stay on disk. */
+	async startThread(projectId: string): Promise<Thread> {
+		const index = await this.newThreadIndex(projectId, await this.readIndex(projectId));
+		return (await this.read(projectId, index.current))!;
+	}
+
+	/**
+	 * Save turns into a thread: a turn whose id is already there is replaced in place (an Agent reply that grew),
+	 * a new one goes on the end. Turns never sent again are kept, so a spoken turn saved by Live chat survives a
+	 * typed chat that didn't have it yet. Each new turn is stamped with the time it was first saved.
+	 */
+	async saveTurns(projectId: string, threadId: string, turns: Turn[]): Promise<Thread> {
+		const thread = await this.read(projectId, threadId);
+		if (!thread) throw new Error(`No conversation thread ${threadId} in project ${projectId}`);
+		const at = this.now().toISOString();
+		const saved = [...thread.turns];
+		for (const turn of turns) {
+			const i = saved.findIndex((existing) => existing.id === turn.id);
+			if (i >= 0) saved[i] = { ...turn, metadata: { ...saved[i].metadata, ...turn.metadata } };
+			else saved.push({ ...turn, metadata: { at, ...turn.metadata } });
+		}
+		const next = { ...thread, turns: saved };
+		await this.writeJson(join(this.dir(projectId), 'threads', `${threadId}.json`), next);
+		return next;
+	}
+}
+
+/**
+ * What the chat route needs to save a turn: the user's newest turn is saved before the model runs (so it survives
+ * a failed reply), and the stream options save the Agent's reply, tool results included, when it ends.
+ * `threadId` is the thread the browser shows; it falls back to the current one.
+ */
+export async function beginChatTurn(store: ConversationStore, projectId: string, messages: Turn[], threadId?: string | null) {
+	const thread = (threadId ? await store.read(projectId, threadId) : null) ?? (await store.current(projectId));
+	const last = messages.at(-1);
+	if (last?.role === 'user') await store.saveTurns(projectId, thread.thread_id, [last]);
+	return {
+		thread_id: thread.thread_id,
+		stream: {
+			originalMessages: messages,
+			generateMessageId: () => randomUUID(),
+			onFinish: async ({ responseMessage }: { responseMessage: Turn }) => {
+				await store.saveTurns(projectId, thread.thread_id, [responseMessage]).catch((cause) => {
+					console.warn(`Agent chat turn not saved: ${cause instanceof Error ? cause.message : String(cause)}`);
+				});
+			}
+		}
+	};
+}
+
+/**
+ * The thread route (`agent/chat/thread`): GET gives the current thread and the list, POST ("New chat") starts a
+ * fresh one. `exists` checks the project before anything is written.
+ */
+export async function handleConversation(method: 'GET' | 'POST', projectId: string, deps: { store: ConversationStore; exists: (projectId: string) => Promise<boolean> }) {
+	if (!idSchema.safeParse(projectId).success) return { status: 400, body: { ok: false, error: { message: 'Invalid project id' } } };
+	if (!(await deps.exists(projectId))) return { status: 404, body: { ok: false, error: { message: 'Project not found' } } };
+	const thread = method === 'POST' ? await deps.store.startThread(projectId) : await deps.store.current(projectId);
+	return { status: 200, body: { ok: true, data: { thread, threads: await deps.store.list(projectId) } } };
+}

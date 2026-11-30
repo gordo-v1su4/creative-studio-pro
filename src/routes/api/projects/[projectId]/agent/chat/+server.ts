@@ -6,7 +6,8 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
-import { getNotionToken, getProjectStore, getSeriesStore, resolveProjectModel } from '$lib/server/config';
+import { getNotionToken, getProjectRoot, getProjectStore, getSeriesStore, resolveProjectModel } from '$lib/server/config';
+import { ConversationStore, beginChatTurn, type Turn } from '$lib/server/conversation-store';
 import { SAVE_THE_CAT, TV_EPISODE } from '$lib/domain/structures';
 import { createNotionApi } from '$lib/server/notion';
 import { createStoryWriter, notionUrl } from '$lib/server/story-writer';
@@ -27,8 +28,11 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (!project) return json({ ok: false, error: { message: 'Project not found' } }, { status: 404 });
 	const resolved = await resolveProjectModel(project);
 	if (!resolved.ok) return json({ ok: false, error: { message: `No Agent model: ${resolved.message}` } }, { status: 503 });
-	const body = (await request.json().catch(() => null)) as { messages?: UIMessage[] } | null;
+	const body = (await request.json().catch(() => null)) as { messages?: UIMessage[]; thread_id?: string } | null;
 	if (!Array.isArray(body?.messages)) return json({ ok: false, error: { message: 'Send the chat messages' } }, { status: 400 });
+
+	// Live chat 2 (#89): every turn is saved in the project's conversation, and loads again on reload.
+	const turn = await beginChatTurn(new ConversationStore(getProjectRoot()), projectId.data, body.messages as Turn[], body.thread_id);
 
 	const skill = await readFile(SKILL, 'utf8').catch(() => '');
 	const provider = createOpenAICompatible({ name: resolved.connection.choice.provider, apiKey: resolved.connection.apiKey, baseURL: resolved.connection.baseURL });
@@ -96,5 +100,5 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		stopWhen: stepCountIs(writer ? 60 : 4),
 		tools: Object.keys(tools).length ? tools : undefined
 	});
-	return result.toUIMessageStreamResponse();
+	return result.toUIMessageStreamResponse(turn.stream);
 };

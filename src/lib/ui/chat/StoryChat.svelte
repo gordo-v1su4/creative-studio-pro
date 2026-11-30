@@ -12,8 +12,24 @@
 	/** `onDrift`: "what's out of step?" runs the drift check (Drift 03) instead of going to the model. */
 	/** `onDriftWords`: "add all six" answers the drift message's items (Drift 10); true when the words were that. */
 	let { projectId, onDrift, onDriftWords }: { projectId: string; onDrift?: () => void; onDriftWords?: (text: string) => boolean } = $props();
-	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat` }) }));
+	// Live chat 2 (#89): the project's saved conversation loads into the chat, and each send names its thread.
+	let threadId = $state<string | null>(null);
+	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat`, body: () => ({ thread_id: threadId }) }) }));
 	let input = $state('');
+	let loadError = $state<string | null>(null);
+
+	async function loadThread(method: 'GET' | 'POST') {
+		const target = chat;
+		const response = await fetch(`/api/projects/${projectId}/agent/chat/thread`, { method }).catch(() => null);
+		const result = (await response?.json().catch(() => null)) as { ok: boolean; data?: { thread: { thread_id: string; turns: typeof target.messages } }; error?: { message: string } } | null;
+		if (target !== chat) return;
+		if (!result?.ok || !result.data) { loadError = result?.error?.message ?? 'The saved chat could not be loaded'; return; }
+		loadError = null;
+		threadId = result.data.thread.thread_id;
+		target.messages = result.data.thread.turns;
+	}
+	$effect(() => { void chat; threadId = null; void loadThread('GET'); });
+	function newChat() { if (!busy) void loadThread('POST'); }
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
 
 	function send() {
@@ -31,6 +47,9 @@
 </script>
 
 <div class="story-chat">
+	<div class="bar">
+		<button type="button" class="key" onclick={newChat} disabled={busy || chat.messages.length === 0} title="Start a fresh thread; this one stays saved">New chat</button>
+	</div>
 	<div class="log" aria-live="polite">
 		{#if chat.messages.length === 0}
 			<p class="hint">Tell me the idea in a sentence or two. I'll offer three directions, fill the season (Save the Cat) and the episode acts, and only ask about real gaps — three rounds at most.</p>
@@ -63,6 +82,7 @@
 			</div>
 		{/each}
 		{#if chat.error}<p class="error" role="alert">{chat.error.message}</p>{/if}
+		{#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
 	</div>
 	<form class="composer" onsubmit={(event) => { event.preventDefault(); send(); }}>
 		<textarea bind:value={input} rows="1" placeholder="Your idea, or an answer…" aria-label="Message the Agent" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }}></textarea>
@@ -75,13 +95,14 @@
 </div>
 
 <style>
-	.story-chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; height: 100%; min-height: 0; }
-	.log { display: grid; align-content: start; gap: 12px; overflow-y: auto; padding-right: 4px; scrollbar-color: oklch(.271 .004 70) transparent; }
+	.story-chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; height: 100%; min-height: 0; }
+	.bar { display: flex; justify-content: flex-end; }
+	.log { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; overflow-y: auto; padding-right: 4px; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.hint { color: var(--color-ink-3); font-size: 12px; line-height: 1.6; }
-	.msg { display: grid; gap: 6px; }
+	.msg { display: grid; min-width: 0; gap: 6px; }
 	.msg.user .text { justify-self: end; max-width: 85%; border-radius: 9px; background: var(--color-control); padding: 4px 9px; color: var(--color-ink); }
 	.msg.assistant .text { color: oklch(.835 .004 70); }
-	.text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; }
+	.text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 	.tool { color: var(--color-ink-3); font-size: 11px; }
 	.tool summary { cursor: pointer; font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
 	.tool pre { max-height: 220px; margin-top: 6px; overflow: auto; border-radius: 6px; background: var(--color-raised); padding: 6px 8px; color: var(--color-ink-2); font: 10.5px/1.5 var(--font-mono); white-space: pre-wrap; }
