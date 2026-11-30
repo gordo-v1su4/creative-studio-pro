@@ -41,6 +41,10 @@
 	import { shotCardFacts } from '$lib/domain/shot-card';
 	import { pickFor } from '$lib/domain/takes';
 	import { saveQueue } from '$lib/ui/save-queue';
+	import FrameCounter from '$lib/ui/cut/FrameCounter.svelte';
+	import { counterView, toggleCounter } from '$lib/ui/cut/frame-counter.svelte';
+	import { counterText, takeFrame, takeFrames } from '$lib/domain/frame-counter';
+	import { shortName, shotCode } from '$lib/domain/shot-card';
 
 	/**
 	 * Rough-cut review of a selection or a cut: each clip's kept span (in → out) plays
@@ -649,6 +653,8 @@
 	const takeChoices = $derived(current ? project.production.assets.filter((asset) => asset.card_id === current.cardId && asset.kind === 'video' && (!asset.rejected || asset.asset_id === current.assetId)) : []);
 	const currentTake = $derived(current ? assetOf(current.assetId) : undefined);
 	const currentCard = $derived(current ? project.production.cards.find((card) => card.card_id === current.cardId) : undefined);
+	/** Editor 3: the frame counter over the picture, the shot and its take frame (`PCK_0010 · 112/265`). */
+	const counterShot = $derived(current ? counterText({ code: currentCard ? shortName(shotCode(project, currentCard)) : '', frame: takeFrame(playhead, fps), total: takeFrames(current.duration, fps), slate: isSlateId(current.assetId) }) : '');
 
 	/** Put another take of the same beat in this entry's place; its trim and ramp stay, clamped to the new take's length. */
 	async function swapTake(i: number, assetId: string) {
@@ -1303,6 +1309,7 @@
 				<canvas bind:this={canvas} class="screen" onclick={togglePause}></canvas>
 				{#if standIn}<div class="cover" style={standIn} aria-hidden="true"></div>{/if}
 				<video bind:this={seekPreview} muted playsinline preload="auto" aria-hidden="true" class="cover peek" style:visibility={previewVisible ? 'visible' : 'hidden'} onloadedmetadata={seekPreviewAfterMetadata} onseeked={showSeekPreview} onloadeddata={showSeekPreview}></video>
+				<FrameCounter shot={counterShot} timecode={frameTimecode(programTime, editFps)} />
 			</div>
 		</div>
 		<div class="deck">
@@ -1316,6 +1323,7 @@
 				<button type="button" class="tg loop" aria-pressed={looping} onclick={toggleLoop} disabled={!clips.length} title={looping ? 'Looping the picked entries, or the entry under the playhead · click to stop (L)' : 'Loop the picked entries, or the entry under the playhead (L)'}>Loop</button>
 				<button type="button" class="tg" aria-pressed={muted} onclick={() => (muted = !muted)} disabled={!clips.length} title={muted ? 'Muted: the takes and the song or mix are silent · click to hear them' : 'Mute the takes and the song or mix'}>Mute</button>
 			{/if}
+			<button type="button" class="tg" aria-pressed={counterView.on} onclick={toggleCounter} title={counterView.on ? 'Hide the frame counter over the picture (never in a delivered file)' : 'Show the frame counter: shot, take frame and cut timecode'}>Counter</button>
 			{#if lanes === 'edit' && source.kind === 'cut'}
 				<span class="ukeys">
 					<button type="button" class="tg" onclick={undoEdit} disabled={!undoable || !canUndo(history)} title={frozen ? 'A locked cut can’t change' : 'Undo (⌘/Ctrl Z)'}>{undoable ? undoLabel(history) : 'Undo'}</button>
@@ -1488,6 +1496,7 @@
 					<button type="button" class="ctl push" onclick={() => (pushName = nextCutName(project.production))} disabled={!clips.length} title="Save this selection — order, takes, trims and ramps — as a new cut">push to cut</button>
 				{/if}
 			{/if}
+			<button type="button" class="ctl" aria-pressed={counterView.on} onclick={toggleCounter} title={counterView.on ? 'Hide the frame counter over the picture' : 'Show the frame counter: shot, take frame and cut timecode'}>counter</button>
 			<button type="button" class="ctl" onclick={close} title="Close (Esc)">close</button>
 		</div>
 
@@ -1498,6 +1507,7 @@
 			<canvas bind:this={canvas} class="block aspect-video max-w-full rounded-[3px] bg-black" style:height={`min(calc((100vw - 48px) * 0.5625), clamp(220px, calc(100dvh - ${source.kind === 'cut' ? 515 : 410}px), 670px))`} onclick={togglePause}></canvas>
 			{#if standIn}<div class="pointer-events-none absolute inset-0 rounded-[3px] bg-black bg-no-repeat" style={standIn} aria-hidden="true"></div>{/if}
 			<video bind:this={seekPreview} muted playsinline preload="auto" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full rounded-[3px] bg-black object-contain" style:visibility={previewVisible ? 'visible' : 'hidden'} onloadedmetadata={seekPreviewAfterMetadata} onseeked={showSeekPreview} onloadeddata={showSeekPreview}></video>
+			<FrameCounter shot={counterShot} timecode={frameTimecode(programTime, editFps)} />
 		</div>
 
 		<div class="transport mt-3" role="group" aria-label="Transport">
@@ -1582,6 +1592,7 @@
 	.ctl { border: 0; border-radius: 4px; background: var(--color-control); padding: 0 8px; color: var(--color-ink-2); font: 9.5px/20px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; transition: background-color 140ms ease, color 140ms ease; }
 	.ctl:hover:not(:disabled) { background: oklch(.26 .0039 70); color: var(--color-ink); }
 	.ctl:disabled { opacity: .45; }
+	.ctl[aria-pressed='true'] { background: color-mix(in oklch, var(--color-teal) 22%, var(--color-control)); color: var(--color-ink); }
 	.transport { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; font: 11px var(--font-mono); color: var(--color-nr-muted); }
 	.tkey { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 32px; border: 0; border-radius: 4px; background: var(--color-control); color: var(--color-ink-2); transition: background-color 140ms ease, color 140ms ease; }
 	.tkey:hover:not(:disabled), .tkey.on { background: oklch(.26 .0039 70); color: var(--color-ink); }

@@ -21,11 +21,11 @@ export const toFrames = (seconds: number) => Math.max(1, Math.round(seconds * EX
  * use the same points. Rounding each entry's own length instead drifted up to half a frame per
  * entry, which put the sound out of sync further into a long cut.
  */
-export function frameGrid(entries: ReadonlyArray<{ in_s: number; out_s: number; speed?: SpeedPoint[] }>): Array<{ start: number; frames: number }> {
+export function frameGrid(entries: ReadonlyArray<{ in_s: number; out_s: number; speed?: SpeedPoint[] }>, fps: number = EXPORT_FPS): Array<{ start: number; frames: number }> {
 	let planned = 0, previous = 0;
 	return entries.map((entry) => {
 		planned += programElapsed(entry.speed, entry.out_s - entry.in_s);
-		const end = Math.max(previous + 1, Math.round(planned * EXPORT_FPS));
+		const end = Math.max(previous + 1, Math.round(planned * fps));
 		const row = { start: previous, frames: end - previous };
 		previous = end;
 		return row;

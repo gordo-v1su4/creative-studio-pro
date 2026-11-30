@@ -20,7 +20,8 @@ async function exists(path: string) {
 }
 
 let fontFile: string | null | undefined;
-async function font(): Promise<string | null> {
+/** The first of FONTS on this machine, for text drawn by ffmpeg (slates, the Editor's frame counter). */
+export async function font(): Promise<string | null> {
 	if (fontFile !== undefined) return fontFile;
 	for (const path of FONTS) if (await exists(path)) return (fontFile = path);
 	return (fontFile = null);
