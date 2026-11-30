@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Cut → Export (slice 7): a locked, mixed version renders to an MP4 and a DaVinci Resolve timeline (V1S-130),
+	 * Cut → Deliver (slice 7; Export until ADR 0015 renamed it): a locked, mixed version renders to an MP4 and a DaVinci Resolve timeline (V1S-130),
 	 * stored as a Review Room deliverable when the project has one (V1S-280), then QC'd (V1S-505). No picture: the
 	 * files, the QC report with one row per check (its items open in the dock's Details), and the contact sheet.
 	 * What is rendered, stored and checked is unchanged; only where it is drawn moved.
@@ -47,13 +47,13 @@
 			onUpdated(result.data);
 			const d = result.deliverable;
 			stored = d ? ('code' in d ? `Stored in Review Room as ${d.code}_v${String(d.version).padStart(3, '0')}, with its QC report in the notes` : `Not stored in Review Room: ${d.error}`) : null;
-		} catch (cause) { error = cause instanceof Error ? cause.message : 'Export failed'; }
+		} catch (cause) { error = cause instanceof Error ? cause.message : 'Deliver failed'; }
 		finally { exporting = false; }
 	}
 
 	// --- QC (V1S-505): run after every export; "Check again" runs it on the export or on any rendered cut.
 	const renders = $derived([
-		...(done?.mp4 ? [{ value: done.mp4, label: 'The export' }] : []),
+		...(done?.mp4 ? [{ value: done.mp4, label: 'The deliverable' }] : []),
 		...project.production.assets.filter((a) => a.kind === 'video' && /cut|mix/i.test(a.name)).reverse().slice(0, 3).map((a) => ({ value: a.url, label: a.name }))
 	]);
 	let chosen = $state<string | null>(null);
@@ -82,13 +82,13 @@
 	}
 </script>
 
-<div class="step" role="region" aria-label="Export">
+<div class="step" role="region" aria-label="Deliver">
 	<div class="bar">
 		<span class="code teal">v{version}</span>
 		<h1>{cut.name}</h1>
 		<span class="code facts" title={facts}>{facts}</span>
 		<span class="grow"></span>
-		<button type="button" class="key go" onclick={() => void exportNow()} disabled={!mixed || exporting} title={mixed ? 'Render the MP4 and the Resolve timeline, with trims and ramps baked into each entry, the mix and one stem per layer' : 'Build its mix in Sound first'}>{exporting ? 'Rendering…' : done ? 'Export again' : 'Export'}</button>
+		<button type="button" class="key go" onclick={() => void exportNow()} disabled={!mixed || exporting} title={mixed ? 'Render the MP4 and the Resolve timeline, with trims and ramps baked into each entry, the mix and one stem per layer' : 'Build its mix in Sound first'}>{exporting ? 'Rendering…' : done ? 'Deliver again' : 'Deliver'}</button>
 	</div>
 
 	<div class="body">
@@ -129,7 +129,7 @@
 		{#if done}
 			<section>
 				<div class="hd">
-					<span class="cp">Exported</span><span class="code">{new Date(done.built_at).toLocaleString()}</span>
+					<span class="cp">Delivered</span><span class="code">{new Date(done.built_at).toLocaleString()}</span>
 					<span class="grow"></span>
 					<a class="key" href={done.mp4} download>MP4</a>
 					<a class="key" href={done.fcpxml} download>Resolve timeline</a>
@@ -186,7 +186,7 @@
 </div>
 
 {#if detailsHost}
-	<div class="details" role="group" aria-label="Export details" use:intoDock={detailsHost}>
+	<div class="details" role="group" aria-label="Deliver details" use:intoDock={detailsHost}>
 		{#if shownCheck}
 			<section data-status={shownCheck.status}>
 				<p class="cp">QC · {shownCheck.label}</p>
@@ -208,7 +208,7 @@
 				</section>
 			{/if}
 		{:else}
-			<section><p class="cp">QC</p><p class="hint">{done ? 'Run QC to see each check here.' : mixed ? 'Export this version, then its QC report shows here.' : 'Build the mix in Sound, then export.'}</p></section>
+			<section><p class="cp">QC</p><p class="hint">{done ? 'Run QC to see each check here.' : mixed ? 'Deliver this version, then its QC report shows here.' : 'Build the mix in Sound, then deliver.'}</p></section>
 		{/if}
 	</div>
 {/if}

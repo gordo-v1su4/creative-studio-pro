@@ -502,6 +502,8 @@ export const cutSchema = z.object({
 	versions: z.array(cutVersionSchema).max(500).optional(),
 	/** The song the cut is matched and mixed to (not part of the picture, so it can change on a locked cut). */
 	music: cutMusicSchema.optional(),
+	/** The cut and version this one was copied from: by the operator (Duplicate cut) or by the Editor (an edit pass). */
+	copied_from: z.object({ cut_id: idSchema, version: z.number().int().positive(), by: z.enum(['operator', 'editor']) }).optional(),
 	entries: z.array(cutEntrySchema).min(1).max(200),
 	/** Markers on any of the cut's versions (each says which); never part of the picture, so a locked version takes them too. */
 	markers: z.array(markerSchema).max(2000).optional(),
@@ -933,6 +935,7 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.cut_pushed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_edited.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_renamed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	z.object({ type: z.literal('project.cut_duplicated.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_music_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_score_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_sound_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
@@ -1253,6 +1256,15 @@ export const renameCutCommandSchema = z.object({
 	expected_version: z.number().int().nonnegative(),
 	cut_id: idSchema,
 	name: nonBlank(120)
+});
+
+/** Duplicate cut (#107): a new cut, unlocked at v1, copied from one version of another. */
+export const duplicateCutCommandSchema = z.object({
+	command: z.literal('duplicate_cut'),
+	project_id: idSchema,
+	expected_version: z.number().int().nonnegative(),
+	cut_id: idSchema,
+	version: z.number().int().positive()
 });
 
 /** Lock freezes the cut's picture as its current version; unlock opens the next version from it. */

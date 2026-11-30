@@ -1,9 +1,9 @@
 <script lang="ts">
 	/**
-	 * The Cut stage's work area (slice 7): one stage, three steps. Picture opens, edits and locks the cut (the cut
-	 * player, drawn in place); Sound lays sound against a locked version and builds its mix; Export renders and checks
-	 * it. Which cut and version is open comes from the Cut outline (cut-view). A cut can be opened, locked, mixed and
-	 * exported without leaving the stage.
+	 * The Cut stage's work area (slice 7): one stage, four steps (ADR 0015). Picture opens, edits, locks and duplicates
+	 * the cut (the cut player, drawn in place); Editor lists the copies the Editor made of it; Sound lays sound against
+	 * a locked version and builds its mix; Deliver renders and checks it. Which cut and version is open comes from the
+	 * Cut outline (cut-view). A cut can be opened, locked, mixed and delivered without leaving the stage.
 	 */
 	import type { Snippet } from 'svelte';
 	import type { Project } from '$lib/domain/schemas';
@@ -14,6 +14,7 @@
 	import ScorePromptPanel from '$lib/ui/ScorePromptPanel.svelte';
 	import SoundStep from './SoundStep.svelte';
 	import ExportStep from './ExportStep.svelte';
+	import EditorStep from './EditorStep.svelte';
 	import CutOutline from './CutOutline.svelte';
 	import { cutView } from './cut-view.svelte';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
@@ -74,6 +75,28 @@
 		finally { locking = false; }
 	}
 
+	/** Duplicate cut (#107): copy the version on screen into a new cut, "<name> · copy", and open it. */
+	let duplicating = $state(false);
+	async function duplicate() {
+		if (!cut || version === null) return;
+		duplicating = true; error = null;
+		try {
+			// An edit still waiting on its save goes in first, so the copy is what is on screen.
+			if (version === cut.version && !cut.locked && player && !(await player.flushSave())) throw new Error('The last edit did not save, so the cut was not duplicated');
+			const before = new Set(cuts.map((item) => item.cut_id));
+			const response = await fetch(`/api/projects/${project.project_id}/cuts`, {
+				method: 'POST', headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ command: 'duplicate_cut', expected_version: project.version, cut_id: cut.cut_id, version })
+			});
+			const result = (await response.json()) as { ok: true; data: Project } | { ok: false; error: { message: string } };
+			if (!result.ok) throw new Error(result.error.message);
+			onUpdated(result.data);
+			const copy = cutsOf(result.data.production).find((item) => !before.has(item.cut_id));
+			if (copy) cutView.open(copy.cut_id, null);
+		} catch (cause) { error = cause instanceof Error ? cause.message : 'Duplicate failed'; }
+		finally { duplicating = false; }
+	}
+
 	function intoDock(node: HTMLElement, host: HTMLElement | null) {
 		const place = (target: HTMLElement | null) => { if (target && node.parentNode !== target) target.appendChild(node); };
 		place(host);
@@ -82,6 +105,9 @@
 </script>
 
 {#snippet lockKey()}
+	{#if cut && version !== null}
+		<button type="button" class="key" onclick={() => void duplicate()} disabled={duplicating || locking} title={`Copy v${version} into a new cut, "${cut.name} · copy", for someone to play with; this one stays as it is`}>{duplicating ? 'Duplicating…' : 'Duplicate'}</button>
+	{/if}
 	{#if cut && version === cut.version}
 		{#if cut.locked}
 			<button type="button" class="key" onclick={() => void setLocked(false)} disabled={locking} title={`Start v${cut.version + 1} as a copy of v${cut.version}; v${cut.version} stays as it is, with its sound`}>{locking ? 'Unlocking…' : `Unlock to v${cut.version + 1}`}</button>
@@ -95,22 +121,24 @@
 {/snippet}
 
 <div class="cut-stage">
-	<div class="phone-bar"><button type="button" class="tg" aria-pressed={phoneCuts} aria-expanded={phoneCuts} onclick={() => (phoneCuts = !phoneCuts)}>Cuts{cut ? ` · ${cut.name}` : ''}</button></div>
+	<div class="phone-bar"><button type="button" class="tg" aria-pressed={phoneCuts} aria-expanded={phoneCuts} onclick={() => (phoneCuts = !phoneCuts)}><span class="nm">Cuts{cut ? ` · ${cut.name}` : ''}</span></button></div>
 	{#if phoneCuts}<div class="phone-cuts"><CutOutline {project} {tab} /></div>{/if}
 	{#if score && step === 'picture'}{@render score()}{/if}
 	{#if !cut}
 		<div class="bar"><h1>Cut</h1></div>
 		<div class="none">
 			<p class="cp">No cuts yet</p>
-			<p class="text">In Shots, click shots to add them to the selection, put them in order, then press Push to cut. The cut opens here, to trim, lock, mix and export.</p>
+			<p class="text">In Shots, click shots to add them to the selection, put them in order, then press Push to cut. The cut opens here, to trim, lock, mix and deliver.</p>
 		</div>
+	{:else if step === 'editor'}
+		<EditorStep {project} {cut} {version} {facts} onOpenCopy={() => (tab = 'cuts')} />
 	{:else if version === null || blocked}
-		<div class="bar"><span class="code teal">{version === null ? '' : `v${version}`}</span><h1>{cut.name}</h1></div>
+		<div class="bar">{#if version !== null}<span class="code teal">v{version}</span>{/if}<h1>{cut.name}</h1></div>
 		<div class="none">
-			<p class="cp">{step === 'sound' ? 'Sound' : 'Export'}</p>
+			<p class="cp">{step === 'sound' ? 'Sound' : 'Deliver'}</p>
 			<p class="text">{blocked}</p>
 			<div class="row">
-				{#if step === 'export' && version !== null}<button type="button" class="key go" onclick={() => (tab = 'sound')}>Open Sound</button>{:else}<button type="button" class="key go" onclick={() => { cutView.open(cut.cut_id, null); tab = 'cuts'; }}>Open Picture</button>{/if}
+				{#if step === 'deliver' && version !== null}<button type="button" class="key go" onclick={() => (tab = 'sound')}>Open Sound</button>{:else}<button type="button" class="key go" onclick={() => { cutView.open(cut.cut_id, null); tab = 'cuts'; }}>Open Picture</button>{/if}
 			</div>
 		</div>
 	{:else if step === 'picture'}
@@ -127,7 +155,7 @@
 	{#if scoring && cut}<div class="score"><ScorePromptPanel projectId={project.project_id} cutId={cut.cut_id} cutName={cut.name} onclose={() => (scoring = false)} /></div>{/if}
 </div>
 
-{#if detailsHost && (!cut || version === null || blocked)}
+{#if detailsHost && (!cut || step === 'editor' || version === null || blocked)}
 	<div class="details" use:intoDock={detailsHost}><p class="cp">Nothing selected</p></div>
 {/if}
 
@@ -144,7 +172,9 @@
 	.said.note { color: var(--color-teal-ink); }
 	.score { position: absolute; right: 12px; bottom: 12px; z-index: 30; width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; border-radius: 10px; background: var(--color-raised); box-shadow: 0 12px 32px rgb(0 0 0 / 0.6); }
 	.phone-bar { display: none; flex: none; padding: 8px 10px 0; }
-	.phone-bar .tg { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+	/* A long cut name ends in an ellipsis; centred in the key, it would be cut off at both ends. */
+	.phone-bar .tg { max-width: 100%; min-width: 0; justify-content: flex-start; }
+	.phone-bar .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.phone-cuts { position: absolute; inset: 36px 0 0; z-index: 20; overflow-y: auto; background: var(--color-panel); }
 	@media (max-width: 767px) { .phone-bar { display: flex; } }
 	.details { padding: 12px 14px; }

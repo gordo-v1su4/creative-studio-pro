@@ -1,9 +1,9 @@
 <script lang="ts">
 	/**
 	 * The outline panel on the Cut stage (slice 7): the project's cuts; under the open one its versions, newest first,
-	 * each saying whether it is being edited or locked, mixed and exported; then the entries of the version on screen,
-	 * which jump the player; then the assemblies, which open on the canvas. Picking a version here is how Sound and
-	 * Export choose what they work on.
+	 * each saying whether it is being edited or locked, mixed and delivered; then the entries of the version on screen,
+	 * which jump the player; then the assemblies, which open on the canvas. Picking a version here is how Editor, Sound and
+	 * Deliver choose what they work on.
 	 */
 	import type { Project } from '$lib/domain/schemas';
 	import { cutLength, cutsOf, cutVersionEntries } from '$lib/domain/cuts';

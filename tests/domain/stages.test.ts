@@ -12,12 +12,13 @@ test('every old workspace tab belongs to one stage', () => {
 	expect(stageOfTab('canvas')).toBe('shots');
 	expect(stageOfTab('cuts')).toBe('cut');
 	expect(stageOfTab('sound')).toBe('cut');
-	expect(stageOfTab('export')).toBe('cut');
+	expect(stageOfTab('editor')).toBe('cut');
+	expect(stageOfTab('deliver')).toBe('cut');
 });
 
-test('Shots has a grid and a canvas; Cut has picture, sound and export', () => {
+test('Shots has a grid and a canvas; Cut has picture, editor, sound and deliver', () => {
 	expect(viewsOfStage('shots').map((view) => view.label)).toEqual(['Grid', 'Canvas']);
-	expect(viewsOfStage('cut').map((view) => view.label)).toEqual(['Picture', 'Sound', 'Export']);
+	expect(viewsOfStage('cut').map((view) => view.label)).toEqual(['Picture', 'Editor', 'Sound', 'Deliver']);
 	expect(viewsOfStage('story')).toHaveLength(1);
 });
 
@@ -36,6 +37,8 @@ test('a saved tab from any earlier layout is restored to a tab that exists', () 
 	expect(restoreTab('cards')).toBe('beats');
 	expect(restoreTab('media')).toBe('beats');
 	expect(restoreTab('preview')).toBe('cuts');
+	// Export was renamed Deliver (ADR 0015): saved layouts and old links still land on it.
+	expect(restoreTab('export')).toBe('deliver');
 	expect(restoreTab('nonsense')).toBeNull();
 	expect(restoreTab(null)).toBeNull();
 });

@@ -51,7 +51,7 @@
 	import { shotCardFacts, shotCode } from '$lib/domain/shot-card';
 	import { takesFor } from '$lib/domain/takes';
 
-	export type ProductionTab = 'story' | 'prep' | 'beats' | 'cuts' | 'sound' | 'export';
+	export type ProductionTab = 'story' | 'prep' | 'beats' | 'cuts' | 'editor' | 'sound' | 'deliver';
 	let { project, onUpdated, onAddFiles, onImportRenders, onOpenBoard, tab = $bindable('story'), detailsHost = null, onOpenDetails, onOpenAgent, onGrown, openGroupId = MAIN_GROUP }: {
 		project: Project; onUpdated: (project: Project) => void;
 		/** Files dropped or picked on the Shots tab: each becomes a new shot (off the spine, not benched), in `groupId` when given. */
@@ -688,7 +688,7 @@
 	// Cuts are stored state, read from the project (not the draft) and changed only by cut commands.
 	/** What the first cut to the score did, said on the Cut stage. */
 	let cutNotice = $state<string | null>(null);
-	const onCutStage = $derived(tab === 'cuts' || tab === 'sound' || tab === 'export');
+	const onCutStage = $derived(tab === 'cuts' || tab === 'editor' || tab === 'sound' || tab === 'deliver');
 </script>
 
 <svelte:window onkeydown={gridKey} />
@@ -847,7 +847,7 @@
 		{#if reviewSequence.playing}<SequencePlayer {project} {onUpdated} />{/if}
 		</div>
 	{:else}
-		<!-- The Cut stage: Picture, Sound and Export (slice 7). -->
+		<!-- The Cut stage: Picture, Editor, Sound and Deliver (slice 7, ADR 0015). -->
 		<CutStage {project} bind:tab {detailsHost} {onUpdated} onAgent={onOpenAgent} onManifest={draft.cards.length ? downloadManifest : undefined} notice={cutNotice} score={scoreLine} />
 	{/if}
 	{#if viewerOpen && tab === 'beats'}
