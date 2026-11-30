@@ -151,7 +151,7 @@ export function applyDuplicateCut(production: ProductionState, cutId: string, ve
 	const record = cut.versions?.find((v) => v.version === version);
 	const { version: _v, entries: _e, locked_at: _l, sound: _s, ...carried } = record ?? ({} as Partial<CutVersion>);
 	// The current picture's own extras (anything the cut holds beyond what every cut has) come along too.
-	const { cut_id: _i, name: _n, version: _cv, locked: _k, locked_at: _kl, versions: _vs, music: _m, copied_from: _f, entries: _ce, created_at: _c, updated_at: _u, markers: _mk, ...current } = cut;
+	const { cut_id: _i, name: _n, version: _cv, locked: _k, locked_at: _kl, versions: _vs, music: _m, copied_from: _f, entries: _ce, created_at: _c, updated_at: _u, markers: _mk, edit_pass: _ep, ...current } = cut;
 	const markers = copyMarkers(cut, version, 1, newMarkerId, now);
 	const copy: Cut = structuredClone({
 		...(version === cut.version ? current : {}),

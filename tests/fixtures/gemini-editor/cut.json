@@ -1,0 +1,911 @@
+{
+	"fps": 24,
+	"frames": 1442,
+	"counter": [
+		{
+			"code": "SHT_0680",
+			"in_s": 0,
+			"out_s": 2.042,
+			"fps": 24,
+			"duration_s": 2.042,
+			"slate": false
+		},
+		{
+			"code": "SHT_0690",
+			"in_s": 0,
+			"out_s": 1.833,
+			"fps": 24,
+			"duration_s": 1.833,
+			"slate": false
+		},
+		{
+			"code": "SHT_0700",
+			"in_s": 0,
+			"out_s": 1.542,
+			"fps": 24,
+			"duration_s": 1.542,
+			"slate": false
+		},
+		{
+			"code": "SHT_0710",
+			"in_s": 0,
+			"out_s": 1.625,
+			"fps": 24,
+			"duration_s": 1.625,
+			"slate": false
+		},
+		{
+			"code": "SHT_0720",
+			"in_s": 0,
+			"out_s": 1.333,
+			"fps": 24,
+			"duration_s": 1.333,
+			"slate": false
+		},
+		{
+			"code": "SHT_0730",
+			"in_s": 0,
+			"out_s": 1.792,
+			"fps": 24,
+			"duration_s": 1.792,
+			"slate": false
+		},
+		{
+			"code": "SHT_0740",
+			"in_s": 0,
+			"out_s": 1.666,
+			"fps": 24,
+			"duration_s": 1.666,
+			"slate": false
+		},
+		{
+			"code": "SHT_0750",
+			"in_s": 0,
+			"out_s": 2.209,
+			"fps": 24,
+			"duration_s": 2.209,
+			"slate": false
+		},
+		{
+			"code": "SHT_0760",
+			"in_s": 0,
+			"out_s": 1.625,
+			"fps": 24,
+			"duration_s": 1.625,
+			"slate": false
+		},
+		{
+			"code": "SHT_0770",
+			"in_s": 0,
+			"out_s": 1.125,
+			"fps": 24,
+			"duration_s": 1.125,
+			"slate": false
+		},
+		{
+			"code": "SHT_0780",
+			"in_s": 0,
+			"out_s": 1.5,
+			"fps": 24,
+			"duration_s": 1.5,
+			"slate": false
+		},
+		{
+			"code": "SHT_0790",
+			"in_s": 0,
+			"out_s": 2,
+			"fps": 24,
+			"duration_s": 2,
+			"slate": false
+		},
+		{
+			"code": "SHT_0800",
+			"in_s": 0,
+			"out_s": 1.708,
+			"fps": 24,
+			"duration_s": 1.708,
+			"slate": false
+		},
+		{
+			"code": "SHT_0810",
+			"in_s": 0,
+			"out_s": 0.958,
+			"fps": 24,
+			"duration_s": 0.958,
+			"slate": false
+		},
+		{
+			"code": "SHT_0820",
+			"in_s": 0,
+			"out_s": 3,
+			"fps": 24,
+			"duration_s": 3,
+			"slate": false
+		},
+		{
+			"code": "SHT_0830",
+			"in_s": 0,
+			"out_s": 1.917,
+			"fps": 24,
+			"duration_s": 1.917,
+			"slate": false
+		},
+		{
+			"code": "SHT_0840",
+			"in_s": 0,
+			"out_s": 1.25,
+			"fps": 24,
+			"duration_s": 1.25,
+			"slate": false
+		},
+		{
+			"code": "SHT_0850",
+			"in_s": 0,
+			"out_s": 0.917,
+			"fps": 24,
+			"duration_s": 0.917,
+			"slate": false
+		},
+		{
+			"code": "SHT_0860",
+			"in_s": 0,
+			"out_s": 1.208,
+			"fps": 24,
+			"duration_s": 1.208,
+			"slate": false
+		},
+		{
+			"code": "SHT_0870",
+			"in_s": 0,
+			"out_s": 3.167,
+			"fps": 24,
+			"duration_s": 3.167,
+			"slate": false
+		},
+		{
+			"code": "SHT_0880",
+			"in_s": 0,
+			"out_s": 1.458,
+			"fps": 24,
+			"duration_s": 1.458,
+			"slate": false
+		},
+		{
+			"code": "SHT_0890",
+			"in_s": 0,
+			"out_s": 1.459,
+			"fps": 24,
+			"duration_s": 1.459,
+			"slate": false
+		},
+		{
+			"code": "SHT_0900",
+			"in_s": 0,
+			"out_s": 1.458,
+			"fps": 24,
+			"duration_s": 1.458,
+			"slate": false
+		},
+		{
+			"code": "SHT_0910",
+			"in_s": 0,
+			"out_s": 2.292,
+			"fps": 24,
+			"duration_s": 2.292,
+			"slate": false
+		},
+		{
+			"code": "SHT_0920",
+			"in_s": 0,
+			"out_s": 1.916,
+			"fps": 24,
+			"duration_s": 1.916,
+			"slate": false
+		},
+		{
+			"code": "SHT_0930",
+			"in_s": 0,
+			"out_s": 6.167,
+			"fps": 24,
+			"duration_s": 6.167,
+			"slate": false
+		},
+		{
+			"code": "SHT_0940",
+			"in_s": 0,
+			"out_s": 1.583,
+			"fps": 24,
+			"duration_s": 1.583,
+			"slate": false
+		},
+		{
+			"code": "SHT_0950",
+			"in_s": 0,
+			"out_s": 1,
+			"fps": 24,
+			"duration_s": 1,
+			"slate": false
+		},
+		{
+			"code": "SHT_0960",
+			"in_s": 0,
+			"out_s": 2.292,
+			"fps": 24,
+			"duration_s": 2.292,
+			"slate": false
+		},
+		{
+			"code": "SHT_0970",
+			"in_s": 0,
+			"out_s": 3.167,
+			"fps": 24,
+			"duration_s": 3.167,
+			"slate": false
+		},
+		{
+			"code": "SHT_0980",
+			"in_s": 0,
+			"out_s": 2.875,
+			"fps": 24,
+			"duration_s": 2.875,
+			"slate": false
+		}
+	],
+	"entries": [
+		{
+			"entry_id": "01a1f022-1f0a-7607-b169-82d257e209e4",
+			"card_id": "01a1f012-80c7-706c-b3f5-db4879a6e0e8",
+			"asset_id": "01a1f012-80c7-7733-bf59-09c8b9c940a5",
+			"in_s": 0,
+			"out_s": 2.042
+		},
+		{
+			"entry_id": "01a1f022-1f0a-71bb-b0ca-de895453677b",
+			"card_id": "01a1f012-80c7-7c92-b85c-312a0a6d2bab",
+			"asset_id": "01a1f012-80c7-7759-b8cb-d6e82c8f0c95",
+			"in_s": 0,
+			"out_s": 1.833
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7259-b023-fb550d730e32",
+			"card_id": "01a1f012-80c7-719d-b675-70060a6320bd",
+			"asset_id": "01a1f012-80c7-744e-b4bf-8eabcd2596ab",
+			"in_s": 0,
+			"out_s": 1.542
+		},
+		{
+			"entry_id": "01a1f022-1f0a-70ed-be43-a7de0514dcb1",
+			"card_id": "01a1f012-80c7-7aca-b6df-fbf4b93655b9",
+			"asset_id": "01a1f012-80c7-7d81-b46c-df50191497d3",
+			"in_s": 0,
+			"out_s": 1.625
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7a93-b30c-d0258e304544",
+			"card_id": "01a1f012-80c7-7eb4-bca3-627854b34a03",
+			"asset_id": "01a1f012-80c7-7afd-bee8-df604c803d76",
+			"in_s": 0,
+			"out_s": 1.333
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7f59-b5eb-0b98a7a94b64",
+			"card_id": "01a1f012-80c7-735c-b526-010d71a58092",
+			"asset_id": "01a1f012-80c8-7f84-bd5e-5fbe7a05a7c3",
+			"in_s": 0,
+			"out_s": 1.792
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7df8-b11b-095c49617d4a",
+			"card_id": "01a1f012-80c8-75b3-b9b6-3c813372632a",
+			"asset_id": "01a1f012-80c8-7060-b792-3b4364bf1b71",
+			"in_s": 0,
+			"out_s": 1.666
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7a41-bf2f-736000703be3",
+			"card_id": "01a1f012-80c8-7597-b9cf-4cd53d5a8111",
+			"asset_id": "01a1f012-80c8-7bae-b0ae-b48ca20b32e8",
+			"in_s": 0,
+			"out_s": 2.209
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7eca-b4fa-3137b10f9e32",
+			"card_id": "01a1f012-80c8-764d-bfc9-d4168d702369",
+			"asset_id": "01a1f012-80c8-7197-b06c-5288b0c0c9b1",
+			"in_s": 0,
+			"out_s": 1.625
+		},
+		{
+			"entry_id": "01a1f022-1f0a-71c7-b0ae-c1cde35e244f",
+			"card_id": "01a1f012-80c8-70fc-b631-aba27ce4ec07",
+			"asset_id": "01a1f012-80c8-778e-be7e-2d9a6b9d7a7c",
+			"in_s": 0,
+			"out_s": 1.125
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7783-8779-dc613596f0e7",
+			"card_id": "01a1f012-80c8-750d-b672-f0fe15e862a3",
+			"asset_id": "01a1f012-80c8-7d9c-b7f4-edb2f3e51ede",
+			"in_s": 0,
+			"out_s": 1.5
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7695-bd51-c2c6afd3de6b",
+			"card_id": "01a1f012-80c8-7806-b5cf-0580955a65ab",
+			"asset_id": "01a1f012-80c8-7506-b6ae-ab9dfec28ec7",
+			"in_s": 0,
+			"out_s": 2
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7d4d-b424-34aaa75be8cc",
+			"card_id": "01a1f012-80c8-7477-8d77-f8dc524079f4",
+			"asset_id": "01a1f012-80c8-7051-b0b5-dec107f3b868",
+			"in_s": 0,
+			"out_s": 1.708
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7738-bee2-380310c4380e",
+			"card_id": "01a1f012-80c8-7e75-b936-349d2dfec1be",
+			"asset_id": "01a1f012-80c8-77cb-b029-4a9e07deba70",
+			"in_s": 0,
+			"out_s": 0.958
+		},
+		{
+			"entry_id": "01a1f022-1f0a-78b5-be3a-9786433ce533",
+			"card_id": "01a1f012-80c8-79e3-b32a-86fbede26ce5",
+			"asset_id": "01a1f012-80c8-74df-bd04-9ad3ac1377d5",
+			"in_s": 0,
+			"out_s": 3
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7726-b4b7-318061adb124",
+			"card_id": "01a1f012-80c8-7ddf-b10a-afbeb745502a",
+			"asset_id": "01a1f012-80c8-71e9-b7a0-846858b3892c",
+			"in_s": 0,
+			"out_s": 1.917
+		},
+		{
+			"entry_id": "01a1f022-1f0a-75dd-be55-4506ed1cee29",
+			"card_id": "01a1f012-80c8-779a-80f7-6a60fa1ca1e7",
+			"asset_id": "01a1f012-80c8-7eb2-b5e3-edd0403fe99d",
+			"in_s": 0,
+			"out_s": 1.25
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7a23-b5a0-739fa8079c5f",
+			"card_id": "01a1f012-80c8-7e18-b875-7f5b400f6524",
+			"asset_id": "01a1f012-80c8-702f-b3f6-dfa432269474",
+			"in_s": 0,
+			"out_s": 0.917
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7c7e-b5e1-2fe1423bc6df",
+			"card_id": "01a1f013-2f62-7846-b4b7-0f2955aaf71a",
+			"asset_id": "01a1f013-2f63-70b2-b13a-88195f3f777f",
+			"in_s": 0,
+			"out_s": 1.208
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7c85-b8d6-c96b930a4ab7",
+			"card_id": "01a1f013-2f63-701f-b34b-cff3f74aca79",
+			"asset_id": "01a1f013-2f63-7ea6-bdfa-54347349caff",
+			"in_s": 0,
+			"out_s": 3.167
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7e29-b903-d2dc232fb642",
+			"card_id": "01a1f013-2f63-75c3-bb44-879a2b037ae2",
+			"asset_id": "01a1f013-2f63-783c-bbf3-3468e07f0855",
+			"in_s": 0,
+			"out_s": 1.458
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7124-bdca-1f5e24090da3",
+			"card_id": "01a1f013-2f63-7629-bfaa-1a009fa1333a",
+			"asset_id": "01a1f013-2f63-76c8-b8ec-f0dbf56ba390",
+			"in_s": 0,
+			"out_s": 1.459
+		},
+		{
+			"entry_id": "01a1f022-1f0a-78d8-8c69-e3d72390a29c",
+			"card_id": "01a1f013-2f63-7fc2-bddb-27cb37cd8eaf",
+			"asset_id": "01a1f013-2f63-7d96-b50c-0e1f979c4112",
+			"in_s": 0,
+			"out_s": 1.458
+		},
+		{
+			"entry_id": "01a1f022-1f0a-708b-8f70-588f0c6f2476",
+			"card_id": "01a1f013-2f63-7b04-b2bb-412014bf071c",
+			"asset_id": "01a1f013-2f63-75f9-b2a7-af80f13a2686",
+			"in_s": 0,
+			"out_s": 2.292
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7506-bfb4-1df3b2764a98",
+			"card_id": "01a1f013-2f63-7b9b-bd5d-b86c0c8e2974",
+			"asset_id": "01a1f013-2f63-7c12-bbb8-dc4dfd7f46f2",
+			"in_s": 0,
+			"out_s": 1.916
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7a57-bc66-9446e5d5df62",
+			"card_id": "01a1f013-2f63-7d52-be53-249ffece5682",
+			"asset_id": "01a1f013-2f63-76b5-b297-45706bd7998b",
+			"in_s": 0,
+			"out_s": 6.167
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7590-b47e-b7fd482c3efd",
+			"card_id": "01a1f013-2f63-7304-b407-8d4a6cd8f453",
+			"asset_id": "01a1f013-2f63-7740-bca8-bad230d39515",
+			"in_s": 0,
+			"out_s": 1.583
+		},
+		{
+			"entry_id": "01a1f022-1f0a-754e-8f99-0f6d701b3519",
+			"card_id": "01a1f013-2f63-7584-b304-6fca3f1036bf",
+			"asset_id": "01a1f013-2f63-70a0-b888-70b4daedc28d",
+			"in_s": 0,
+			"out_s": 1
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7aba-b1ce-af60e13dbfdf",
+			"card_id": "01a1f013-2f63-7d7a-b19c-a93a505057b3",
+			"asset_id": "01a1f013-2f63-7c19-b7c0-a6bb6534f193",
+			"in_s": 0,
+			"out_s": 2.292
+		},
+		{
+			"entry_id": "01a1f022-1f0a-79aa-8594-68f5525d5353",
+			"card_id": "01a1f013-2f63-7352-b656-caa0740a2f97",
+			"asset_id": "01a1f013-2f63-7b4d-b90e-64a2ca327ec6",
+			"in_s": 0,
+			"out_s": 3.167
+		},
+		{
+			"entry_id": "01a1f022-1f0a-7034-b07f-b8112f51d4e3",
+			"card_id": "01a1f013-2f63-76e6-b0ed-80117b332d29",
+			"asset_id": "01a1f013-2f63-733b-bcca-d267469142ad",
+			"in_s": 0,
+			"out_s": 2.875
+		}
+	],
+	"cards": [
+		{
+			"card_id": "01a1f012-80c7-706c-b3f5-db4879a6e0e8",
+			"order": 67,
+			"title": "Split · S1-the-turning — shot 1",
+			"beat": "Shot 1 of S1-the-turning-480p.mp4 (0.00–2.04s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 2042
+		},
+		{
+			"card_id": "01a1f012-80c7-7c92-b85c-312a0a6d2bab",
+			"order": 68,
+			"title": "Split · S1-the-turning — shot 2",
+			"beat": "Shot 2 of S1-the-turning-480p.mp4 (2.04–3.88s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1833
+		},
+		{
+			"card_id": "01a1f012-80c7-719d-b675-70060a6320bd",
+			"order": 69,
+			"title": "Split · S1-the-turning — shot 3",
+			"beat": "Shot 3 of S1-the-turning-480p.mp4 (3.88–5.42s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1542
+		},
+		{
+			"card_id": "01a1f012-80c7-7aca-b6df-fbf4b93655b9",
+			"order": 70,
+			"title": "Split · S1-the-turning — shot 4",
+			"beat": "Shot 4 of S1-the-turning-480p.mp4 (5.42–7.04s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1625
+		},
+		{
+			"card_id": "01a1f012-80c7-7eb4-bca3-627854b34a03",
+			"order": 71,
+			"title": "Split · S1-the-turning — shot 5",
+			"beat": "Shot 5 of S1-the-turning-480p.mp4 (7.04–8.38s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1333
+		},
+		{
+			"card_id": "01a1f012-80c7-735c-b526-010d71a58092",
+			"order": 72,
+			"title": "Split · S1-the-turning — shot 6",
+			"beat": "Shot 6 of S1-the-turning-480p.mp4 (8.38–10.17s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1792
+		},
+		{
+			"card_id": "01a1f012-80c8-75b3-b9b6-3c813372632a",
+			"order": 73,
+			"title": "Split · S1-the-turning — shot 7",
+			"beat": "Shot 7 of S1-the-turning-480p.mp4 (10.17–11.83s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1666
+		},
+		{
+			"card_id": "01a1f012-80c8-7597-b9cf-4cd53d5a8111",
+			"order": 74,
+			"title": "Split · S1-the-turning — shot 8",
+			"beat": "Shot 8 of S1-the-turning-480p.mp4 (11.83–14.04s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 2209
+		},
+		{
+			"card_id": "01a1f012-80c8-764d-bfc9-d4168d702369",
+			"order": 75,
+			"title": "Split · S1-the-turning — shot 9",
+			"beat": "Shot 9 of S1-the-turning-480p.mp4 (14.04–15.67s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1625
+		},
+		{
+			"card_id": "01a1f012-80c8-70fc-b631-aba27ce4ec07",
+			"order": 76,
+			"title": "Split · S1-the-turning — shot 10",
+			"beat": "Shot 10 of S1-the-turning-480p.mp4 (15.67–16.79s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1125
+		},
+		{
+			"card_id": "01a1f012-80c8-750d-b672-f0fe15e862a3",
+			"order": 77,
+			"title": "Split · S1-the-turning — shot 11",
+			"beat": "Shot 11 of S1-the-turning-480p.mp4 (16.79–18.29s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1500
+		},
+		{
+			"card_id": "01a1f012-80c8-7806-b5cf-0580955a65ab",
+			"order": 78,
+			"title": "Split · S1-the-turning — shot 12",
+			"beat": "Shot 12 of S1-the-turning-480p.mp4 (18.29–20.29s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 2000
+		},
+		{
+			"card_id": "01a1f012-80c8-7477-8d77-f8dc524079f4",
+			"order": 79,
+			"title": "Split · S1-the-turning — shot 13",
+			"beat": "Shot 13 of S1-the-turning-480p.mp4 (20.29–22.00s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1708
+		},
+		{
+			"card_id": "01a1f012-80c8-7e75-b936-349d2dfec1be",
+			"order": 80,
+			"title": "Split · S1-the-turning — shot 14",
+			"beat": "Shot 14 of S1-the-turning-480p.mp4 (22.00–22.96s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 958
+		},
+		{
+			"card_id": "01a1f012-80c8-79e3-b32a-86fbede26ce5",
+			"order": 81,
+			"title": "Split · S1-the-turning — shot 15",
+			"beat": "Shot 15 of S1-the-turning-480p.mp4 (22.96–25.96s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 3000
+		},
+		{
+			"card_id": "01a1f012-80c8-7ddf-b10a-afbeb745502a",
+			"order": 82,
+			"title": "Split · S1-the-turning — shot 16",
+			"beat": "Shot 16 of S1-the-turning-480p.mp4 (25.96–27.88s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1917
+		},
+		{
+			"card_id": "01a1f012-80c8-779a-80f7-6a60fa1ca1e7",
+			"order": 83,
+			"title": "Split · S1-the-turning — shot 17",
+			"beat": "Shot 17 of S1-the-turning-480p.mp4 (27.88–29.13s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1250
+		},
+		{
+			"card_id": "01a1f012-80c8-7e18-b875-7f5b400f6524",
+			"order": 84,
+			"title": "Split · S1-the-turning — shot 18",
+			"beat": "Shot 18 of S1-the-turning-480p.mp4 (29.13–30.04s).",
+			"purpose": "Split from S1-the-turning-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 917
+		},
+		{
+			"card_id": "01a1f013-2f62-7846-b4b7-0f2955aaf71a",
+			"order": 85,
+			"title": "Split · S2-the-morning-after — shot 1",
+			"beat": "Shot 1 of S2-the-morning-after-480p.mp4 (0.00–1.21s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1208
+		},
+		{
+			"card_id": "01a1f013-2f63-701f-b34b-cff3f74aca79",
+			"order": 86,
+			"title": "Split · S2-the-morning-after — shot 2",
+			"beat": "Shot 2 of S2-the-morning-after-480p.mp4 (1.21–4.38s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 3167
+		},
+		{
+			"card_id": "01a1f013-2f63-75c3-bb44-879a2b037ae2",
+			"order": 87,
+			"title": "Split · S2-the-morning-after — shot 3",
+			"beat": "Shot 3 of S2-the-morning-after-480p.mp4 (4.38–5.83s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1458
+		},
+		{
+			"card_id": "01a1f013-2f63-7629-bfaa-1a009fa1333a",
+			"order": 88,
+			"title": "Split · S2-the-morning-after — shot 4",
+			"beat": "Shot 4 of S2-the-morning-after-480p.mp4 (5.83–7.29s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1459
+		},
+		{
+			"card_id": "01a1f013-2f63-7fc2-bddb-27cb37cd8eaf",
+			"order": 89,
+			"title": "Split · S2-the-morning-after — shot 5",
+			"beat": "Shot 5 of S2-the-morning-after-480p.mp4 (7.29–8.75s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1458
+		},
+		{
+			"card_id": "01a1f013-2f63-7b04-b2bb-412014bf071c",
+			"order": 90,
+			"title": "Split · S2-the-morning-after — shot 6",
+			"beat": "Shot 6 of S2-the-morning-after-480p.mp4 (8.75–11.04s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 2292
+		},
+		{
+			"card_id": "01a1f013-2f63-7b9b-bd5d-b86c0c8e2974",
+			"order": 91,
+			"title": "Split · S2-the-morning-after — shot 7",
+			"beat": "Shot 7 of S2-the-morning-after-480p.mp4 (11.04–12.96s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1916
+		},
+		{
+			"card_id": "01a1f013-2f63-7d52-be53-249ffece5682",
+			"order": 92,
+			"title": "Split · S2-the-morning-after — shot 8",
+			"beat": "Shot 8 of S2-the-morning-after-480p.mp4 (12.96–19.13s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 6167
+		},
+		{
+			"card_id": "01a1f013-2f63-7304-b407-8d4a6cd8f453",
+			"order": 93,
+			"title": "Split · S2-the-morning-after — shot 9",
+			"beat": "Shot 9 of S2-the-morning-after-480p.mp4 (19.13–20.71s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1583
+		},
+		{
+			"card_id": "01a1f013-2f63-7584-b304-6fca3f1036bf",
+			"order": 94,
+			"title": "Split · S2-the-morning-after — shot 10",
+			"beat": "Shot 10 of S2-the-morning-after-480p.mp4 (20.71–21.71s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 1000
+		},
+		{
+			"card_id": "01a1f013-2f63-7d7a-b19c-a93a505057b3",
+			"order": 95,
+			"title": "Split · S2-the-morning-after — shot 11",
+			"beat": "Shot 11 of S2-the-morning-after-480p.mp4 (21.71–24.00s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 2292
+		},
+		{
+			"card_id": "01a1f013-2f63-7352-b656-caa0740a2f97",
+			"order": 96,
+			"title": "Split · S2-the-morning-after — shot 12",
+			"beat": "Shot 12 of S2-the-morning-after-480p.mp4 (24.00–27.17s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 3167
+		},
+		{
+			"card_id": "01a1f013-2f63-76e6-b0ed-80117b332d29",
+			"order": 97,
+			"title": "Split · S2-the-morning-after — shot 13",
+			"beat": "Shot 13 of S2-the-morning-after-480p.mp4 (27.17–30.04s).",
+			"purpose": "Split from S2-the-morning-after-480p.mp4; swap in a better take of this shot when there is one.",
+			"duration_ms": 2875
+		}
+	],
+	"takes": [
+		{
+			"asset_id": "01a1f012-80c7-7733-bf59-09c8b9c940a5",
+			"card_id": "01a1f012-80c7-706c-b3f5-db4879a6e0e8",
+			"name": "S1-the-turning-480p · shot 1.mp4",
+			"duration_s": 2.042
+		},
+		{
+			"asset_id": "01a1f012-80c7-7759-b8cb-d6e82c8f0c95",
+			"card_id": "01a1f012-80c7-7c92-b85c-312a0a6d2bab",
+			"name": "S1-the-turning-480p · shot 2.mp4",
+			"duration_s": 1.833
+		},
+		{
+			"asset_id": "01a1f012-80c7-744e-b4bf-8eabcd2596ab",
+			"card_id": "01a1f012-80c7-719d-b675-70060a6320bd",
+			"name": "S1-the-turning-480p · shot 3.mp4",
+			"duration_s": 1.542
+		},
+		{
+			"asset_id": "01a1f012-80c7-7d81-b46c-df50191497d3",
+			"card_id": "01a1f012-80c7-7aca-b6df-fbf4b93655b9",
+			"name": "S1-the-turning-480p · shot 4.mp4",
+			"duration_s": 1.625
+		},
+		{
+			"asset_id": "01a1f012-80c7-7afd-bee8-df604c803d76",
+			"card_id": "01a1f012-80c7-7eb4-bca3-627854b34a03",
+			"name": "S1-the-turning-480p · shot 5.mp4",
+			"duration_s": 1.333
+		},
+		{
+			"asset_id": "01a1f012-80c8-7f84-bd5e-5fbe7a05a7c3",
+			"card_id": "01a1f012-80c7-735c-b526-010d71a58092",
+			"name": "S1-the-turning-480p · shot 6.mp4",
+			"duration_s": 1.792
+		},
+		{
+			"asset_id": "01a1f012-80c8-7060-b792-3b4364bf1b71",
+			"card_id": "01a1f012-80c8-75b3-b9b6-3c813372632a",
+			"name": "S1-the-turning-480p · shot 7.mp4",
+			"duration_s": 1.666
+		},
+		{
+			"asset_id": "01a1f012-80c8-7bae-b0ae-b48ca20b32e8",
+			"card_id": "01a1f012-80c8-7597-b9cf-4cd53d5a8111",
+			"name": "S1-the-turning-480p · shot 8.mp4",
+			"duration_s": 2.209
+		},
+		{
+			"asset_id": "01a1f012-80c8-7197-b06c-5288b0c0c9b1",
+			"card_id": "01a1f012-80c8-764d-bfc9-d4168d702369",
+			"name": "S1-the-turning-480p · shot 9.mp4",
+			"duration_s": 1.625
+		},
+		{
+			"asset_id": "01a1f012-80c8-778e-be7e-2d9a6b9d7a7c",
+			"card_id": "01a1f012-80c8-70fc-b631-aba27ce4ec07",
+			"name": "S1-the-turning-480p · shot 10.mp4",
+			"duration_s": 1.125
+		},
+		{
+			"asset_id": "01a1f012-80c8-7d9c-b7f4-edb2f3e51ede",
+			"card_id": "01a1f012-80c8-750d-b672-f0fe15e862a3",
+			"name": "S1-the-turning-480p · shot 11.mp4",
+			"duration_s": 1.5
+		},
+		{
+			"asset_id": "01a1f012-80c8-7506-b6ae-ab9dfec28ec7",
+			"card_id": "01a1f012-80c8-7806-b5cf-0580955a65ab",
+			"name": "S1-the-turning-480p · shot 12.mp4",
+			"duration_s": 2
+		},
+		{
+			"asset_id": "01a1f012-80c8-7051-b0b5-dec107f3b868",
+			"card_id": "01a1f012-80c8-7477-8d77-f8dc524079f4",
+			"name": "S1-the-turning-480p · shot 13.mp4",
+			"duration_s": 1.708
+		},
+		{
+			"asset_id": "01a1f012-80c8-77cb-b029-4a9e07deba70",
+			"card_id": "01a1f012-80c8-7e75-b936-349d2dfec1be",
+			"name": "S1-the-turning-480p · shot 14.mp4",
+			"duration_s": 0.958
+		},
+		{
+			"asset_id": "01a1f012-80c8-74df-bd04-9ad3ac1377d5",
+			"card_id": "01a1f012-80c8-79e3-b32a-86fbede26ce5",
+			"name": "S1-the-turning-480p · shot 15.mp4",
+			"duration_s": 3
+		},
+		{
+			"asset_id": "01a1f012-80c8-71e9-b7a0-846858b3892c",
+			"card_id": "01a1f012-80c8-7ddf-b10a-afbeb745502a",
+			"name": "S1-the-turning-480p · shot 16.mp4",
+			"duration_s": 1.917
+		},
+		{
+			"asset_id": "01a1f012-80c8-7eb2-b5e3-edd0403fe99d",
+			"card_id": "01a1f012-80c8-779a-80f7-6a60fa1ca1e7",
+			"name": "S1-the-turning-480p · shot 17.mp4",
+			"duration_s": 1.25
+		},
+		{
+			"asset_id": "01a1f012-80c8-702f-b3f6-dfa432269474",
+			"card_id": "01a1f012-80c8-7e18-b875-7f5b400f6524",
+			"name": "S1-the-turning-480p · shot 18.mp4",
+			"duration_s": 0.917
+		},
+		{
+			"asset_id": "01a1f013-2f63-70b2-b13a-88195f3f777f",
+			"card_id": "01a1f013-2f62-7846-b4b7-0f2955aaf71a",
+			"name": "S2-the-morning-after-480p · shot 1.mp4",
+			"duration_s": 1.208
+		},
+		{
+			"asset_id": "01a1f013-2f63-7ea6-bdfa-54347349caff",
+			"card_id": "01a1f013-2f63-701f-b34b-cff3f74aca79",
+			"name": "S2-the-morning-after-480p · shot 2.mp4",
+			"duration_s": 3.167
+		},
+		{
+			"asset_id": "01a1f013-2f63-783c-bbf3-3468e07f0855",
+			"card_id": "01a1f013-2f63-75c3-bb44-879a2b037ae2",
+			"name": "S2-the-morning-after-480p · shot 3.mp4",
+			"duration_s": 1.458
+		},
+		{
+			"asset_id": "01a1f013-2f63-76c8-b8ec-f0dbf56ba390",
+			"card_id": "01a1f013-2f63-7629-bfaa-1a009fa1333a",
+			"name": "S2-the-morning-after-480p · shot 4.mp4",
+			"duration_s": 1.459
+		},
+		{
+			"asset_id": "01a1f013-2f63-7d96-b50c-0e1f979c4112",
+			"card_id": "01a1f013-2f63-7fc2-bddb-27cb37cd8eaf",
+			"name": "S2-the-morning-after-480p · shot 5.mp4",
+			"duration_s": 1.458
+		},
+		{
+			"asset_id": "01a1f013-2f63-75f9-b2a7-af80f13a2686",
+			"card_id": "01a1f013-2f63-7b04-b2bb-412014bf071c",
+			"name": "S2-the-morning-after-480p · shot 6.mp4",
+			"duration_s": 2.292
+		},
+		{
+			"asset_id": "01a1f013-2f63-7c12-bbb8-dc4dfd7f46f2",
+			"card_id": "01a1f013-2f63-7b9b-bd5d-b86c0c8e2974",
+			"name": "S2-the-morning-after-480p · shot 7.mp4",
+			"duration_s": 1.916
+		},
+		{
+			"asset_id": "01a1f013-2f63-76b5-b297-45706bd7998b",
+			"card_id": "01a1f013-2f63-7d52-be53-249ffece5682",
+			"name": "S2-the-morning-after-480p · shot 8.mp4",
+			"duration_s": 6.167
+		},
+		{
+			"asset_id": "01a1f013-2f63-7740-bca8-bad230d39515",
+			"card_id": "01a1f013-2f63-7304-b407-8d4a6cd8f453",
+			"name": "S2-the-morning-after-480p · shot 9.mp4",
+			"duration_s": 1.583
+		},
+		{
+			"asset_id": "01a1f013-2f63-70a0-b888-70b4daedc28d",
+			"card_id": "01a1f013-2f63-7584-b304-6fca3f1036bf",
+			"name": "S2-the-morning-after-480p · shot 10.mp4",
+			"duration_s": 1
+		},
+		{
+			"asset_id": "01a1f013-2f63-7c19-b7c0-a6bb6534f193",
+			"card_id": "01a1f013-2f63-7d7a-b19c-a93a505057b3",
+			"name": "S2-the-morning-after-480p · shot 11.mp4",
+			"duration_s": 2.292
+		},
+		{
+			"asset_id": "01a1f013-2f63-7b4d-b90e-64a2ca327ec6",
+			"card_id": "01a1f013-2f63-7352-b656-caa0740a2f97",
+			"name": "S2-the-morning-after-480p · shot 12.mp4",
+			"duration_s": 3.167
+		},
+		{
+			"asset_id": "01a1f013-2f63-733b-bcca-d267469142ad",
+			"card_id": "01a1f013-2f63-76e6-b0ed-80117b332d29",
+			"name": "S2-the-morning-after-480p · shot 13.mp4",
+			"duration_s": 2.875
+		}
+	]
+}

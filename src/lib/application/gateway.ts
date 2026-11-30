@@ -1,3 +1,4 @@
+import { applyEditorPass, editorReplySchema } from '$lib/domain/editor';
 import { createHash } from 'node:crypto';
 import type { ProjectStore } from '$lib/adapters/project-store';
 import { RaycastBridge, RaycastBridgeError, matchAnswerToLabel } from '$lib/adapters/m3-bridge';
@@ -51,7 +52,7 @@ import { applyLevelApproval, keepFixedNames, LevelRefusal, lockViolations, planN
 import { z } from 'zod';
 import { applyPitchPick, applyTrailerHouse } from '$lib/domain/trailer-house';
 import type { Project, ProjectSummary, CanvasLayout, Voice, LedgerEvent } from '$lib/domain/schemas';
-import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, duplicateCutCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setSoundPlanCommandSchema, groupCommandSchema, addMarkerCommandSchema, editMarkerCommandSchema, removeMarkerCommandSchema } from '$lib/domain/schemas';
+import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, duplicateCutCommandSchema, editorPassCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setSoundPlanCommandSchema, groupCommandSchema, addMarkerCommandSchema, editMarkerCommandSchema, removeMarkerCommandSchema } from '$lib/domain/schemas';
 import { applyAddMarker, applyEditMarker, applyRemoveMarker } from '$lib/domain/markers';
 import { applyCreateAssembly, applyCreateGroup, applyMoveBeats, applyRemoveAssembly, applyRemoveGroup, applyRenameGroup, applySplitIntoShots, applyUpdateAssembly, MAIN_GROUP } from '$lib/domain/groups';
 import { applyPushCut, applyEditCut, applyRenameCut, applyDuplicateCut, applyLockCut, applyUnlockCut, applySetCutMusic, applySetScore, applySetSoundPlan, keepStoredCuts } from '$lib/domain/cuts';
@@ -209,6 +210,8 @@ export class ProjectCommandGateway {
 				return this.renameCut(raw);
 			case 'duplicate_cut':
 				return this.duplicateCut(raw);
+			case 'add_editor_copy':
+				return this.addEditorCopy(raw);
 			case 'lock_cut':
 			case 'unlock_cut':
 				return this.lockCut(raw);
@@ -1110,6 +1113,16 @@ export class ProjectCommandGateway {
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
 		const { cut_id, version } = parsed.data;
 		return this.updateCuts(parsed.data, (production, now) => applyDuplicateCut(production, cut_id, version, uuid7ish(), now), 'project.cut_duplicated.v1');
+	}
+
+	/** An edit pass's copy (E5): the Editor's reply applied to a new cut made from one locked version, in one go. */
+	async addEditorCopy(raw: unknown): Promise<CommandOutcome<Project>> {
+		const parsed = editorPassCommandSchema.safeParse(raw);
+		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
+		const reply = editorReplySchema.safeParse(parsed.data.reply);
+		if (!reply.success) return invalid(`The Editor's reply is not in the shape asked for: ${reply.error.issues[0]?.message ?? 'invalid'}`);
+		const { cut_id, version, fps, watched, run } = parsed.data;
+		return this.updateCuts(parsed.data, (production, now) => applyEditorPass(production, { cut_id, version, fps, watched, run, reply: reply.data, new_cut_id: uuid7ish() }, uuid7ish, now), 'project.cut_editor_copy_added.v1');
 	}
 
 	/** Lock freezes a cut's current version; unlock opens the next version (V1S-125). */

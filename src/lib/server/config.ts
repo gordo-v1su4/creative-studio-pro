@@ -1,3 +1,7 @@
+import { createGeminiClient } from '$lib/server/gemini';
+import { readFile } from 'node:fs/promises';
+import { EditorRunLog, type EditorDeps } from '$lib/server/editor';
+import { burnCounterCut } from '$lib/server/counter-cut';
 import { env } from '$env/dynamic/private';
 import { createRenderProviders, type RenderProviders } from './render-providers';
 import type { EssentiaConfig } from '$lib/server/essentia';
@@ -210,6 +214,28 @@ export async function getSfxFolder(): Promise<string | null> {
 /** The OpenAI project key for GPT-Live. Server-side only; null means no Live chat at all. */
 export function getOpenAIKey(): string | null {
 	return env.CSP_OPENAI_API_KEY?.trim() || null;
+}
+
+/** The Gemini key for the Editor (ADR 0015). Server-side only; null means no edit passes. */
+export function getGeminiKey(): string | null {
+	return env.GEMINI_API_KEY?.trim() || null;
+}
+
+/** The edit pass's dependencies (Editor 5): Gemini, the project, the counter burn, the prompts and the run log. */
+export function getEditorDeps(): EditorDeps {
+	const key = getGeminiKey();
+	const root = getProjectRoot();
+	return {
+		gemini: key ? createGeminiClient(key) : null,
+		readProject: (id) => getProjectStore().readProject(id),
+		gateway: getGateway(),
+		projectRoot: root,
+		burn: burnCounterCut,
+		readPrompt: () => readFile(joinPath(process.cwd(), 'prompts', 'editor.md'), 'utf8'),
+		readStoryCraft: () => readFile(joinPath(process.cwd(), 'prompts', 'story-craft.md'), 'utf8'),
+		series: getSeriesStore(),
+		log: new EditorRunLog(joinPath(dirname(getAppSettingsStore().path), 'editor-runs.jsonl'))
+	};
 }
 
 let cachedLedger: LiveChatLedger | null = null;
