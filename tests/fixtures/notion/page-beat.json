@@ -1,0 +1,110 @@
+{
+	"_source": "live, 2026-11-29 (pages.retrieve; create/update not yet seen live)",
+	"_call": "pages.retrieve of a Story Beats page; pages.create and pages.update answer with this same page object",
+	"reply": {
+		"object": "page",
+		"id": "00000000-0000-4000-8000-000000000027",
+		"created_time": "2026-10-17T19:08:00.000Z",
+		"last_edited_time": "2026-11-18T17:17:00.000Z",
+		"created_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"cover": null,
+		"icon": null,
+		"parent": {
+			"type": "data_source_id",
+			"data_source_id": "00000000-0000-4000-8000-000000000003",
+			"database_id": "00000000-0000-4000-8000-000000000019"
+		},
+		"in_trash": false,
+		"is_archived": false,
+		"is_locked": false,
+		"properties": {
+			"Order": {
+				"id": "dE%7Ch",
+				"type": "number",
+				"number": 1
+			},
+			"Summary": {
+				"id": "o%3DrP",
+				"type": "rich_text",
+				"rich_text": [
+					{
+						"type": "text",
+						"text": {
+							"content": "Placeholder text",
+							"link": null
+						},
+						"annotations": {
+							"bold": false,
+							"italic": false,
+							"strikethrough": false,
+							"underline": false,
+							"code": false,
+							"color": "default"
+						},
+						"plain_text": "Placeholder text",
+						"href": null
+					}
+				]
+			},
+			"Section": {
+				"id": "pg%60Z",
+				"type": "select",
+				"select": {
+					"id": "00000000-0000-4000-8000-000000000028",
+					"name": "Opening Image",
+					"color": "gray"
+				}
+			},
+			"Scenes": {
+				"id": "y%3C%5D%5E",
+				"type": "relation",
+				"relation": [
+					{
+						"id": "00000000-0000-4000-8000-000000000029"
+					}
+				],
+				"has_more": false
+			},
+			"Episode": {
+				"id": "yViM",
+				"type": "relation",
+				"relation": [],
+				"has_more": false
+			},
+			"Beat": {
+				"id": "title",
+				"type": "title",
+				"title": [
+					{
+						"type": "text",
+						"text": {
+							"content": "Placeholder text",
+							"link": null
+						},
+						"annotations": {
+							"bold": false,
+							"italic": false,
+							"strikethrough": false,
+							"underline": false,
+							"code": false,
+							"color": "default"
+						},
+						"plain_text": "Placeholder text",
+						"href": null
+					}
+				]
+			}
+		},
+		"url": "https://app.notion.com/p/00000000000040008000000000000027",
+		"public_url": null,
+		"archived": false,
+		"request_id": "00000000-0000-4000-8000-000000000030"
+	}
+}
