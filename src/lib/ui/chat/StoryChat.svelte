@@ -26,12 +26,15 @@
 	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat`, body: () => ({ thread_id: threadId, screen: screenNow.payload() }) }) }));
 	let input = $state('');
 	let loadError = $state<string | null>(null);
+	/** Only the newest load may replace the messages: an older reply arriving late would drop newer turns. */
+	let loads = 0;
 
 	async function loadThread(method: 'GET' | 'POST') {
 		const target = chat;
+		const load = ++loads;
 		const response = await fetch(`/api/projects/${projectId}/agent/chat/thread`, { method }).catch(() => null);
 		const result = (await response?.json().catch(() => null)) as { ok: boolean; data?: { thread: { thread_id: string; turns: typeof target.messages } }; error?: { message: string } } | null;
-		if (target !== chat) return;
+		if (target !== chat || load !== loads) return;
 		if (!result?.ok || !result.data) { loadError = result?.error?.message ?? 'The saved chat could not be loaded'; return; }
 		loadError = null;
 		threadId = result.data.thread.thread_id;
@@ -41,6 +44,8 @@
 		liveChat.shown(projectId, target.messages.map((message) => message.id));
 	}
 	$effect(() => { void chat; threadId = null; void loadThread('GET'); });
+	// Live chat 7: which thread is on screen, so a delegated turn goes where the operator can see it.
+	$effect(() => { liveChat.showing(projectId, threadId); return () => liveChat.showing(projectId, null); });
 	function newChat() { if (!busy) void loadThread('POST'); }
 	// Live chat (#93): spoken turns are saved on the server as they're said; reload the thread to show them
 	// (not mid-reply, so a streaming answer isn't replaced; the next save after it catches up).
@@ -60,6 +65,7 @@
 	type Written = Extract<StoryCardWrite, { ok: true }>;
 	type CardOutput = StoryCard & { written?: Written };
 	type CardPart = { type: string; toolCallId: string; input?: unknown; output: CardOutput };
+	const isLoglinesPart = (part: { type: string }): part is { type: string; output: Loglines } => isLoglinesCard((part as { output?: unknown }).output);
 	const isCardPart = (part: { type: string }): part is CardPart & typeof part => isWrite(part.type) && isStoryCard((part as { output?: unknown }).output);
 	const cards = $derived(chat.messages.flatMap((message) => message.parts).filter(isCardPart) as CardPart[]);
 	const unwritten = $derived(cards.filter((part) => !part.output.written));
@@ -107,8 +113,8 @@
 				{#each message.parts as part, i (i)}
 					{#if part.type === 'text'}
 						<p class="text">{part.text}</p>
-					{:else if isLoglinesCard((part as { output?: unknown }).output)}
-						<LoglinesCard card={(part as { output?: unknown }).output as Loglines} />
+					{:else if isLoglinesPart(part)}
+						<LoglinesCard card={part.output} />
 					{:else if part.type === 'tool-pitch_loglines'}
 						<p class="write"><span>Pitching loglines…</span></p>
 					{:else if isCardPart(part)}

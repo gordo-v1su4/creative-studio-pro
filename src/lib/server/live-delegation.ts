@@ -1,7 +1,7 @@
 import { convertToModelMessages, streamText, type LanguageModel } from 'ai';
 import { z } from 'zod';
 import { idSchema, type Project } from '$lib/domain/schemas';
-import { spokenSummary } from '$lib/domain/live-delegation';
+import { TASK_MAX, spokenSummary, type TurnPart } from '$lib/domain/live-delegation';
 import { agentChatTurn, type AgentChatDeps } from './agent-chat';
 import type { ConversationStore, Turn } from './conversation-store';
 
@@ -34,22 +34,19 @@ export type DelegationDeps = {
 const delegationBody = z.object({
 	delegation_id: z.string().regex(/^[\w-]+$/).max(200),
 	thread_id: z.string().min(1).max(200).optional(),
-	task: z.string().trim().min(1).max(4000),
+	task: z.string().trim().min(1).max(TASK_MAX),
+	/** The spoken turns the task was built from; left out of the history so the words aren't sent twice. */
+	turn_ids: z.array(z.string().max(200)).max(50).default([]),
 	screen: z.unknown().optional()
 });
 
 type Result = { status: number; body: unknown };
 const fail = (status: number, message: string): Result => ({ status, body: { ok: false, error: { message } } });
 
-/** The thread without its newest spoken words: those are the task, sent as the turn's own message. */
-function historyBefore(turns: Turn[]): Turn[] {
-	let end = turns.length;
-	while (end > 0 && turns[end - 1].role === 'user' && turns[end - 1].metadata?.spoken) end -= 1;
-	return turns.slice(0, end);
-}
+
 
 /**
- * POST `/api/projects/[projectId]/live-chat/delegate`: `{ delegation_id, thread_id?, task, screen? }`. Answers the
+ * POST `/api/projects/[projectId]/live-chat/delegate`: `{ delegation_id, thread_id?, task, turn_ids?, screen? }`. Answers the
  * saved Agent turn (`turn`, with its card parts), the thread it went into, and `summary` / `cards` for the voice.
  */
 export async function handleDelegation(deps: DelegationDeps, projectId: string, raw: unknown): Promise<Result> {
@@ -63,7 +60,9 @@ export async function handleDelegation(deps: DelegationDeps, projectId: string, 
 
 	const thread = (body.data.thread_id ? await deps.store.read(projectId, body.data.thread_id) : null) ?? (await deps.store.current(projectId));
 	const task: Turn = { id: `live-task-${body.data.delegation_id}`, role: 'user', parts: [{ type: 'text', text: body.data.task }] };
-	const messages = [...historyBefore(thread.turns), task];
+	// The spoken words the task was built from are the task itself, sent as the turn's last message.
+	const asked = new Set(body.data.turn_ids);
+	const messages = [...thread.turns.filter((turn) => !asked.has(turn.id)), task];
 	const setup = await agentChatTurn(project, body.data.screen, deps.chat, { delegated: true });
 
 	let response: Turn | null = null;
@@ -94,6 +93,6 @@ export async function handleDelegation(deps: DelegationDeps, projectId: string, 
 
 	const saved: Turn = { ...turn, metadata: { ...turn.metadata, delegated: body.data.delegation_id } };
 	await deps.store.saveTurns(projectId, thread.thread_id, [saved]);
-	const summary = spokenSummary(saved.parts as Array<{ type: string; text?: string; output?: unknown }>);
+	const summary = spokenSummary(saved.parts as TurnPart[]);
 	return { status: 200, body: { ok: true, data: { thread_id: thread.thread_id, turn: saved, summary: summary.text, cards: summary.cards } } };
 }

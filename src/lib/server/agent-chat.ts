@@ -1,11 +1,14 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { stepCountIs, tool, type ToolSet } from 'ai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { stepCountIs, tool, type LanguageModel, type ToolSet } from 'ai';
 import { z } from 'zod';
 import type { Project } from '$lib/domain/schemas';
 import { SAVE_THE_CAT, TV_EPISODE } from '$lib/domain/structures';
 import { readScreenState, screenContext } from '$lib/domain/screen-context';
 import { loglinesCard } from '$lib/domain/logline-card';
 import type { NotionApi } from './notion';
+import type { ModelConnection } from './model-provider';
 import type { SeriesRecord } from './series';
 import { createStoryWriter, notionUrl } from './story-writer';
 import { episodeOutlineInput, sceneInput, storyBeatInput } from './story-cards';
@@ -31,10 +34,20 @@ export type AgentChatDeps = {
 	notion: NotionApi | null;
 };
 
+/** The deps both routes give a turn: the skill file, the series store, and Notion when a key is set. */
+export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'], notion: NotionApi | null): Promise<AgentChatDeps> {
+	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion };
+}
+
+/** The project's model connection as an AI SDK model (any OpenAI-compatible provider). */
+export function chatModel(connection: ModelConnection): LanguageModel {
+	return createOpenAICompatible({ name: connection.choice.provider, apiKey: connection.apiKey, baseURL: connection.baseURL })(connection.choice.model);
+}
+
 export const loglinesInput = z.object({
 	pitches: z.array(z.object({
 		logline: z.string().trim().min(1).max(400),
-		description: z.string().trim().max(800).default('')
+		description: z.string().trim().max(800).optional()
 	})).min(1).max(5)
 });
 

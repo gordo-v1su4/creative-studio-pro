@@ -86,10 +86,11 @@ async function setup(options: { series?: boolean } = {}) {
 describe('the task, from the transcript', () => {
 	test('is what the operator asked before the hand-over', async () => {
 		const { transcript } = await setup();
-		const task = delegationTask(transcript.all(), 0);
+		const { task, turn_ids } = delegationTask(transcript.all(), 0);
 		expect(task).toContain('three loglines');
+		expect(turn_ids.length).toBeGreaterThan(0);
 		// A second hand-over only takes what was said after the first.
-		expect(delegationTask(transcript.all(), delegation.offset_ms + 60_000)).toBe(transcript.all().filter((turn) => turn.role === 'user').at(-1)!.text);
+		expect(delegationTask(transcript.all(), delegation.offset_ms + 60_000).task).toBe(transcript.all().filter((turn) => turn.role === 'user').at(-1)!.text);
 	});
 });
 
@@ -98,7 +99,7 @@ describe('the delegation route', () => {
 		const { project, store, thread, transcript, deps } = await setup();
 		const model = new MockLanguageModelV4({ doStream: [toolCall('pitch_loglines', PITCHES), says('Three loglines, on the card.')] });
 		const result = await handleDelegation(deps(model), project.project_id, {
-			delegation_id: delegation.delegation.id, thread_id: thread.thread_id, task: delegationTask(transcript.all(), 0), screen: { stage: 'story' }
+			delegation_id: delegation.delegation.id, thread_id: thread.thread_id, ...delegationTask(transcript.all(), 0), screen: { stage: 'story' }
 		});
 		expect(result.status).toBe(200);
 		const data = (result.body as { data: { turn: Turn; summary: string; cards: number } }).data;
@@ -118,6 +119,8 @@ describe('the delegation route', () => {
 		expect(last.role).toBe('user');
 		expect(JSON.stringify(last.content)).toContain('three loglines');
 		expect(call.prompt.filter((message) => message.role === 'assistant').length).toBeGreaterThan(0);
+		// The asked words go once, as the task, not again from the saved spoken turns.
+		expect(call.prompt.filter((message) => message.role === 'user' && JSON.stringify(message.content).includes('loglines')).length).toBe(1);
 
 		// Saved in the one conversation after the spoken turns; the spoken words aren't saved twice.
 		const saved = (await store.read(project.project_id, thread.thread_id))!;
@@ -141,7 +144,7 @@ describe('the delegation route', () => {
 	test('the voice gets a commentary.append in the captured shape, under 500 tokens, and "up" only once landed', async () => {
 		const { project, deps, transcript } = await setup();
 		const model = new MockLanguageModelV4({ doStream: [toolCall('pitch_loglines', PITCHES), says('x'.repeat(5000))] });
-		const result = await handleDelegation(deps(model), project.project_id, { delegation_id: delegation.delegation.id, task: delegationTask(transcript.all(), 0) });
+		const result = await handleDelegation(deps(model), project.project_id, { delegation_id: delegation.delegation.id, ...delegationTask(transcript.all(), 0) });
 		const data = (result.body as { data: { summary: string; cards: number } }).data;
 		const landed = commentaryFor({ ok: true, summary: data.summary, cards: data.cards, landed: true });
 		const event = { type: 'session.commentary.append', event_id: 'csp_1', delegation_id: delegation.delegation.id, content: landed };

@@ -9,7 +9,7 @@ import { isLoglinesCard } from './logline-card';
  */
 
 /** The task is at most this long; a long ramble keeps its end, which is where the ask usually is. */
-const TASK_MAX = 4000;
+export const TASK_MAX = 4000;
 /** Commentary is capped at 500 tokens; ~4 characters a token, with room to spare. */
 export const COMMENTARY_MAX = 1800;
 /** The Agent's part of it; the rest is what the voice is told to do with it. */
@@ -19,17 +19,19 @@ const SUMMARY_MAX = 1400;
  * What the operator asked since the last hand-over: their turns that ended after `sinceMs` (the previous
  * delegation's offset, 0 for the first), joined. If none (the words came before the last one), their newest turn.
  */
-export function delegationTask(turns: SpokenTurn[], sinceMs: number): string {
+export function delegationTask(turns: SpokenTurn[], sinceMs: number): { task: string; turn_ids: string[] } {
 	const mine = turns.filter((turn) => turn.role === 'user' && turn.text.trim());
 	const recent = mine.filter((turn) => turn.end_ms > sinceMs);
-	const text = (recent.length ? recent : mine.slice(-1)).map((turn) => turn.text.trim()).join(' ');
-	return text.length > TASK_MAX ? text.slice(-TASK_MAX) : text;
+	const asked = recent.length ? recent : mine.slice(-1);
+	const text = asked.map((turn) => turn.text.trim()).join(' ');
+	return { task: text.length > TASK_MAX ? text.slice(-TASK_MAX) : text, turn_ids: asked.map((turn) => turn.id) };
 }
 
-type Part = { type: string; text?: string; output?: unknown };
+/** A chat turn's part, as much of it as the summary reads. */
+export type TurnPart = { type: string; text?: string; output?: unknown };
 
 /** The Agent turn in a few lines for the voice: its words, then each card by what it is. */
-export function spokenSummary(parts: Part[]): { text: string; cards: number } {
+export function spokenSummary(parts: TurnPart[]): { text: string; cards: number } {
 	const lines: string[] = [];
 	let cards = 0;
 	for (const part of parts) {

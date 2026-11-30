@@ -28,8 +28,10 @@ const SAVE_AFTER_MS = 1500;
 const QUIET_CHECK_MS = 5000;
 /** How long after the answer we wait for `session.started` before giving up. */
 const START_WAIT_MS = 20_000;
-/** How long a delegated result may take to show in the open Story chat before the voice is told it isn't on screen. */
+/** How long a delegated result may take to show before the voice is told it isn't on screen: short when no Story chat
+ * is open, longer when one is (a typed reply streaming there holds the reload until it ends). */
 const LAND_WAIT_MS = 5000;
+const LAND_WAIT_OPEN_MS = 60_000;
 /** The browser stops waiting for a delegated job a little after the server would give up on it. */
 const DELEGATION_WAIT_MS = 200_000;
 
@@ -68,6 +70,8 @@ class LiveChat {
 	/** Turn ids the Story chat has on screen, and those waiting to land. */
 	private onScreen = new Set<string>();
 	private landing = new Map<string, () => void>();
+	/** The thread the open Story chat shows (null when none is open). */
+	private shownThread: string | null = null;
 
 	get warning() { return this.todayUsd >= this.warnUsd && this.warnUsd > 0; }
 
@@ -200,7 +204,7 @@ class LiveChat {
 				this.state = 'on';
 				this.lastSpeechAt = Date.now();
 				// A job the Agent is still on isn't quiet: the call stays up however long it takes.
-		this.quietTimer = setInterval(() => { if (!this.working && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
+				this.quietTimer = setInterval(() => { if (!this.working && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
 				return;
 			case 'session.delegation.created':
 				if (event.delegation?.id) void this.delegate(event.delegation.id, (event as { offset_ms?: unknown }).offset_ms);
@@ -230,11 +234,18 @@ class LiveChat {
 		for (const [id, resolve] of this.landing) if (this.onScreen.has(id)) { this.landing.delete(id); resolve(); }
 	}
 
-	/** True once the open Story chat shows the turn; false if it doesn't within a few seconds (the panel is closed). */
+	/** The Story chat says which thread it shows, or null when it closes (then nothing waiting can land). */
+	showing(projectId: string, threadId: string | null) {
+		if (projectId !== this.projectId && threadId) this.onScreen.clear();
+		this.shownThread = threadId;
+		if (!threadId) { this.onScreen.clear(); for (const resolve of this.landing.values()) resolve(); this.landing.clear(); }
+	}
+
+	/** True once the open Story chat shows the turn; false if it doesn't in time (the panel is closed). */
 	private landed(turnId: string): Promise<boolean> {
 		if (this.onScreen.has(turnId)) return Promise.resolve(true);
 		return new Promise((resolve) => {
-			const timer = setTimeout(() => { this.landing.delete(turnId); resolve(false); }, LAND_WAIT_MS);
+			const timer = setTimeout(() => { this.landing.delete(turnId); resolve(false); }, this.shownThread ? LAND_WAIT_OPEN_MS : LAND_WAIT_MS);
 			this.landing.set(turnId, () => { clearTimeout(timer); resolve(this.onScreen.has(turnId)); });
 		});
 	}
@@ -246,15 +257,17 @@ class LiveChat {
 		const since = this.delegatedAt;
 		if (typeof offsetMs === 'number') this.delegatedAt = offsetMs;
 		const answer = (content: string) => { if (attempt === this.attempt) this.send({ type: 'session.commentary.append', event_id: `csp_${Date.now()}`, delegation_id: delegationId, content }); };
-		const task = delegationTask(this.transcript?.all() ?? [], since);
-		if (!task || !projectId) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
+		if (!projectId) return;
 		this.working += 1;
 		try {
-			// The spoken words go into the conversation first, so the Agent's turn comes after them.
+			// The spoken words go into the conversation first, so the Agent's turn comes after them; by then the last
+			// words of the ask (deltas still arriving with the hand-over) are in the transcript too.
 			await this.saveTurns();
+			const { task, turn_ids } = delegationTask(this.transcript?.all() ?? [], since);
+			if (!task) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
 			const response = await fetch(`/api/projects/${projectId}/live-chat/delegate`, {
 				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(DELEGATION_WAIT_MS),
-				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.threadId ?? undefined, task, screen: screenNow.payload() })
+				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen: screenNow.payload() })
 			});
 			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number }; error?: { message: string } } | null;
 			if (attempt !== this.attempt) return;
