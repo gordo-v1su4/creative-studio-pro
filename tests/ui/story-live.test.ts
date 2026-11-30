@@ -18,11 +18,11 @@ describe('Story page live fill (design A, Docked)', () => {
 		expect(read('src/lib/ui/ProductionWorkspace.svelte')).toContain('<LiveStory projectId={project.project_id} />');
 	});
 
-	test('Fold turns the chat into the dock, opening it again unfolds, and the mark pulses while the Agent works', () => {
+	test('Fold turns the chat into the dock, opening it again unfolds, and the mark lights (still) while the Agent works', () => {
 		expect(read('src/lib/ui/chat/AgentChat.svelte')).toContain('storyLive.folded = true; open = false;');
 		const page = read('src/routes/+page.svelte');
 		expect(page).toContain('{#if storyLive.folded && !ui.chatOpen && activeProject}<AgentDock');
-		expect(page).toMatch(/\.agent-mark\.working \{[^}]*animation: agent-pulse/);
+		expect(page).toContain('.agent-mark.working { opacity: 1; }');
 		expect(page).toContain('liveChat.working > 0');
 	});
 });

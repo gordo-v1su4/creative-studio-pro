@@ -2116,11 +2116,8 @@
 	.agentbar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.agent-mark { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: .4; transition: opacity 200ms ease; }
 	.agent-mark.news { opacity: .7; }
-	/* Live chat 5: lit while the Agent works (a pitch, a brief, a teaser, the Story chat); dim at rest. */
-	/* Live chat 11 (V1S-576): it pulses while the Agent works or talks, and stops when she's done. */
-	.agent-mark.working { opacity: 1; animation: agent-pulse 1.2s ease-in-out infinite; }
-	@keyframes agent-pulse { 50% { opacity: .35; } }
-	@media (prefers-reduced-motion: reduce) { .agent-mark.working { animation: none; } }
+	/* Live chat 5: lit while the Agent works (a pitch, a brief, a teaser, the Story chat); dim at rest. No pulse. */
+	.agent-mark.working { opacity: 1; }
 	/* On a phone the bar shrinks to its mark (the name is in its title and label). */
 	@media (max-width: 640px) { .agentbar { flex: 0 0 26px; justify-content: center; padding: 0; } .agentbar .who, .agentbar .hint { display: none; } }
 	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
