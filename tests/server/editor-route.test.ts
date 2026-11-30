@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { ProjectStore } from '../../src/lib/adapters/project-store';
+import { ProjectCommandGateway } from '../../src/lib/application/gateway';
+import { cutsOf } from '../../src/lib/domain/cuts';
+import { markersOf } from '../../src/lib/domain/markers';
+import { editorCost, readEditorReply } from '../../src/lib/domain/editor';
+import type { CounterEntry } from '../../src/lib/domain/frame-counter';
+import type { Cut, CutEntry, Project } from '../../src/lib/domain/schemas';
+import { geminiUsage, type GeminiClient, type GeminiReply } from '../../src/lib/server/gemini';
+import { EditorRunLog, handleEditorPass, handleEditorQuote, type EditorDeps } from '../../src/lib/server/editor';
+
+/**
+ * Editor 5 (#108) through its route, with a fake Gemini built from the one real pass recorded in Editor 1
+ * (tests/fixtures/gemini-editor: the locked version it watched, and Gemini's reply). The mp4 burn is faked too:
+ * it answers what the real one measured for that version. Nothing here calls Gemini or ffmpeg.
+ */
+
+const FIXTURES = join(import.meta.dir, '..', 'fixtures', 'gemini-editor');
+const recorded = JSON.parse(readFileSync(join(FIXTURES, 'cut.json'), 'utf8')) as {
+	fps: number; frames: number; counter: CounterEntry[]; entries: CutEntry[];
+	cards: Array<{ card_id: string; title: string }>; takes: Array<{ asset_id: string; card_id: string; name: string; duration_s?: number }>;
+};
+const replyBody = JSON.parse(readFileSync(join(FIXTURES, 'reply.json'), 'utf8')) as GeminiReply['body'] & { candidates: Array<{ content: { parts: Array<{ text?: string; thought?: boolean }> }; finishReason: string }> };
+const replyText = replyBody.candidates[0].content.parts.filter((part) => !part.thought).map((part) => part.text ?? '').join('');
+const recordedReply = (() => { const read = readEditorReply(replyText); if (!read.ok) throw new Error(read.message); return read.reply; })();
+
+let root: string;
+let store: ProjectStore;
+let gateway: ProjectCommandGateway;
+let project: Project;
+let cut: Cut;
+let log: EditorRunLog;
+let asked = 0;
+
+const must = <T>(r: { ok: true; data: T } | { ok: false; error: { message: string } }): T => { if (!r.ok) throw new Error(r.error.message); return r.data; };
+const fakeGemini = (reply: Partial<GeminiReply> = {}): GeminiClient => ({
+	async generate() { asked += 1; return { text: replyText, usage: geminiUsage(replyBody as never), finish: replyBody.candidates[0].finishReason, body: replyBody, ...reply }; }
+});
+const deps = (extra: Partial<EditorDeps> = {}): EditorDeps => ({
+	gemini: fakeGemini(), readProject: (id) => store.readProject(id), gateway, projectRoot: root,
+	burn: async (_root, _project, input) => ({ ok: true, file: input.output, entries: recorded.counter, fps: recorded.fps, frames: recorded.frames }),
+	readPrompt: () => readFile('prompts/editor.md', 'utf8'), readStoryCraft: () => readFile('prompts/story-craft.md', 'utf8'),
+	log, ...extra
+});
+
+beforeEach(async () => {
+	asked = 0;
+	root = await mkdtemp(join(tmpdir(), 'csp-editor-'));
+	store = new ProjectStore({ root });
+	gateway = new ProjectCommandGateway(store);
+	log = new EditorRunLog(join(root, 'editor-runs.jsonl'));
+	project = must(await gateway.createProject({ command: 'create_project', title: 'Editor', brief: '', creative_focus: 'full room', created_by: 'test' }));
+	const take = (t: (typeof recorded.takes)[number]) => ({ asset_id: t.asset_id, kind: 'video' as const, name: t.name, url: `/api/projects/${project.project_id}/files/${t.asset_id}.mp4`, mime_type: 'video/mp4', created_at: new Date().toISOString(), ...(t.duration_s ? { duration_s: t.duration_s } : {}) });
+	for (const card of recorded.cards) {
+		const [first, ...more] = recorded.takes.filter((t) => t.card_id === card.card_id);
+		project = must(await gateway.handle({ command: 'add_beat', project_id: project.project_id, expected_version: project.version, card_id: card.card_id, title: card.title, take: take(first) })) as Project;
+		for (const t of more) project = must(await gateway.handle({ command: 'add_take', project_id: project.project_id, expected_version: project.version, card_id: card.card_id, take: take(t) })) as Project;
+	}
+	project = must(await gateway.handle({ command: 'push_cut', project_id: project.project_id, expected_version: project.version, name: 'A1', entries: recorded.entries.map(({ entry_id: _id, ...entry }) => entry) })) as Project;
+	cut = cutsOf(project.production)[0];
+	project = must(await gateway.handle({ command: 'lock_cut', project_id: project.project_id, expected_version: project.version, cut_id: cut.cut_id })) as Project;
+	project = must(await gateway.handle({ command: 'add_marker', project_id: project.project_id, expected_version: project.version, cut_id: cut.cut_id, marker_id: 'op-1', version: 1, frame: 48, fps: recorded.fps, kind: 'note', author: 'operator', note: 'Tighten this open' })) as Project;
+	cut = cutsOf(project.production)[0];
+});
+afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+const run = (extra: Partial<EditorDeps> = {}) => handleEditorPass(deps(extra), project.project_id, { cut_id: cut.cut_id, version: 1 });
+
+describe('the edit pass route, on the recorded reply', () => {
+	test('makes the Editor’s copy: moves applied, notes and moves pinned, the operator’s cut unchanged, cost logged', async () => {
+		const result = await run();
+		expect(result.status).toBe(200);
+		const after = (await store.readProject(project.project_id))!;
+		const cuts = cutsOf(after.production);
+		expect(cuts).toHaveLength(2);
+		expect(cuts.find((c) => c.cut_id === cut.cut_id)).toEqual(cut);
+
+		const copy = cuts.find((c) => c.cut_id !== cut.cut_id)!;
+		expect(copy).toMatchObject({ name: 'A1 v001 · Editor', version: 1, locked: false, copied_from: { cut_id: cut.cut_id, version: 1, by: 'editor' } });
+		const pass = copy.edit_pass!;
+		expect(pass.applied + pass.skipped).toBe(recordedReply.moves.length);
+		expect(pass.applied).toBeGreaterThan(0);
+		expect(pass.notes).toBe(recordedReply.notes.length);
+		const usd = editorCost(geminiUsage(replyBody as never));
+		expect(pass.usd).toBeCloseTo(usd, 9);
+		// The copy differs from the version where the moves changed it.
+		expect(copy.entries).not.toEqual(cut.entries);
+
+		const markers = markersOf(copy, 1);
+		expect(markers.filter((m) => m.author === 'operator').map((m) => m.note)).toEqual(['Tighten this open']);
+		expect(markers.filter((m) => m.kind === 'change')).toHaveLength(pass.applied);
+		expect(markers.filter((m) => m.author === 'editor')).toHaveLength(pass.applied + pass.notes + pass.skipped);
+		expect(markers.every((m) => m.state === 'open' && m.version === 1 && m.fps === recorded.fps)).toBe(true);
+
+		const [line] = await log.lines();
+		expect(line).toMatchObject({ ok: true, cut_id: cut.cut_id, version: 1, copy_cut_id: copy.cut_id });
+		expect(line.usd).toBeCloseTo(usd, 9);
+	});
+
+	test('the price comes before anything runs', async () => {
+		const quote = await handleEditorQuote(deps(), project.project_id, new URLSearchParams({ cut_id: cut.cut_id, version: '1' }));
+		expect(quote.status).toBe(200);
+		expect((quote.body as { data: { price: string; usd: number; available: boolean } }).data).toMatchObject({ available: true, price: expect.stringMatching(/^about \$\d+\.\d\d$/) });
+		expect(asked).toBe(0);
+	});
+
+	test('a cut-short reply makes nothing, says why, and still logs what it cost', async () => {
+		const result = await run({ gemini: fakeGemini({ text: replyText.slice(0, Math.floor(replyText.length / 2)) }) });
+		expect(result.status).toBe(502);
+		expect(JSON.stringify(result.body)).toContain('cut short');
+		expect(cutsOf((await store.readProject(project.project_id))!.production)).toHaveLength(1);
+		const [line] = await log.lines();
+		expect(line).toMatchObject({ ok: false, copy_cut_id: null });
+		expect(line.usd).toBeGreaterThan(0);
+	});
+
+	test('a reply that stopped early (out of tokens) makes nothing', async () => {
+		const result = await run({ gemini: fakeGemini({ finish: 'MAX_TOKENS' }) });
+		expect(result).toMatchObject({ status: 502, body: { error: { code: 'PARTIAL' } } });
+		expect(cutsOf((await store.readProject(project.project_id))!.production)).toHaveLength(1);
+	});
+
+	test('Gemini failing, no key, or an unlocked version: nothing is made', async () => {
+		const failing: GeminiClient = { generate: async () => { throw new Error('quota'); } };
+		expect(await run({ gemini: failing })).toMatchObject({ status: 502, body: { error: { code: 'GEMINI' } } });
+		expect(await run({ gemini: null })).toMatchObject({ status: 503, body: { error: { code: 'NO_KEY' } } });
+		const unlocked = await handleEditorPass(deps(), project.project_id, { cut_id: cut.cut_id, version: 2 });
+		expect(unlocked).toMatchObject({ status: 409, body: { error: { code: 'NOT_LOCKED' } } });
+		expect(cutsOf((await store.readProject(project.project_id))!.production)).toHaveLength(1);
+	});
+});

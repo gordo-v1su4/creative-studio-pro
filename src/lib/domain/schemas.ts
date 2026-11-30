@@ -490,6 +490,21 @@ export const cutMusicSchema = z.object({
 });
 export type CutMusic = z.infer<typeof cutMusicSchema>;
 
+/** The edit pass that made an Editor's copy (ADR 0015): the model, its cost and tokens, and what it did. */
+export const editPassSchema = z.object({
+	model: z.string().min(1).max(100),
+	usd: z.number().nonnegative(),
+	input_tokens: z.number().int().nonnegative(),
+	output_tokens: z.number().int().nonnegative(),
+	seconds: z.number().nonnegative(),
+	at: rfc3339Schema,
+	summary: z.string().max(2000),
+	applied: z.number().int().nonnegative(),
+	skipped: z.number().int().nonnegative(),
+	notes: z.number().int().nonnegative()
+});
+export type EditPass = z.infer<typeof editPassSchema>;
+
 export const cutSchema = z.object({
 	cut_id: idSchema,
 	name: nonBlank(120),
@@ -507,6 +522,8 @@ export const cutSchema = z.object({
 	entries: z.array(cutEntrySchema).min(1).max(200),
 	/** Markers on any of the cut's versions (each says which); never part of the picture, so a locked version takes them too. */
 	markers: z.array(markerSchema).max(2000).optional(),
+	/** An Editor's copy (E5): the edit pass that made it, its cost and what it did. */
+	edit_pass: editPassSchema.optional(),
 	created_at: rfc3339Schema,
 	updated_at: rfc3339Schema
 });
@@ -936,6 +953,7 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.cut_edited.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_renamed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_duplicated.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	z.object({ type: z.literal('project.cut_editor_copy_added.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_music_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_score_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_sound_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
@@ -1265,6 +1283,22 @@ export const duplicateCutCommandSchema = z.object({
 	expected_version: z.number().int().nonnegative(),
 	cut_id: idSchema,
 	version: z.number().int().positive()
+});
+
+/**
+ * An edit pass's result (E5, ADR 0015): the Editor's reply to one locked version, applied by the gateway in one go as a
+ * new cut (domain/editor applyEditorPass), so a failure leaves nothing half-made. The reply is checked again there.
+ */
+export const editorPassCommandSchema = z.object({
+	command: z.literal('add_editor_copy'),
+	project_id: idSchema,
+	expected_version: z.number().int().nonnegative(),
+	cut_id: idSchema,
+	version: z.number().int().positive(),
+	fps: z.number().positive().max(240),
+	watched: z.array(z.object({ code: z.string().max(200), take: z.string().max(500), fps: z.number().positive().max(240), duration_s: z.number().positive().nullable(), slate: z.boolean() })).min(1).max(200),
+	reply: z.unknown(),
+	run: z.object({ model: z.string().min(1).max(100), usd: z.number().nonnegative(), input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative(), seconds: z.number().nonnegative() })
 });
 
 /** Lock freezes the cut's picture as its current version; unlock opens the next version from it. */
