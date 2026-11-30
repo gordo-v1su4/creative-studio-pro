@@ -2,6 +2,7 @@
 	import { Chat } from '@ai-sdk/svelte';
 	import { DefaultChatTransport } from 'ai';
 	import { isDriftQuestion } from '$lib/domain/drift';
+	import { screenNow } from '$lib/ui/screen-now.svelte';
 
 	/**
 	 * The Agent's Story mode (V1S-282): a streamed chat on the Vercel AI SDK that runs the story-interview
@@ -12,7 +13,7 @@
 	/** `onDrift`: "what's out of step?" runs the drift check (Drift 03) instead of going to the model. */
 	/** `onDriftWords`: "add all six" answers the drift message's items (Drift 10); true when the words were that. */
 	let { projectId, onDrift, onDriftWords }: { projectId: string; onDrift?: () => void; onDriftWords?: (text: string) => boolean } = $props();
-	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat` }) }));
+	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat`, body: () => ({ screen: screenNow.payload() }) }) }));
 	let input = $state('');
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
 

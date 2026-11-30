@@ -24,6 +24,7 @@
 	import FrontDoor, { type DoorFiles } from '$lib/ui/story/FrontDoor.svelte';
 	import type { DoorStart } from '$lib/domain/front-door';
 	import AgentChat from '$lib/ui/chat/AgentChat.svelte';
+	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import ProjectMenu from '$lib/ui/shell/ProjectMenu.svelte';
 	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
 	import { projectCrumb, type SeriesName } from '$lib/domain/crumb';
@@ -790,6 +791,18 @@
 	// Dragging empty canvas draws the selection box; Space-drag, a middle/right drag or a two-finger scroll pans,
 	// and a pinch (or ⌘/Ctrl + scroll) zooms.
 	const selectedBeats = $derived(readingOrder(nodes.filter((node) => node.selected && isBeat(node.id)).map((node) => ({ id: node.id, x: node.position.x, y: node.position.y }))).map((item) => item.id));
+	// What's on screen for the Agent (Live chat 3): the stage, and on Canvas the one selected shot or scene,
+	// else the scene group open on the board.
+	$effect(() => { screenNow.stage = activeProject && !doorShown ? currentStage : null; });
+	$effect(() => {
+		if (currentTab !== 'canvas' || !activeProject) return;
+		const cards = activeProject.production.cards;
+		const shot = selectedBeats.length === 1 ? selectedBeats[0] : selectedNodeId && cards.some((card) => card.card_id === selectedNodeId) ? selectedNodeId : null;
+		const scenes = nodes.filter((node) => node.selected && node.id.startsWith(SCENE_NODE));
+		const open = groupsOf(activeProject.production).some((group) => group.group_id === activeGroup) && activeGroup !== MAIN_GROUP ? activeGroup : null;
+		screenNow.shotId = shot;
+		screenNow.sceneId = scenes.length === 1 ? scenes[0].id.slice(SCENE_NODE.length) : shot ? null : open;
+	});
 	const beatTitle = (cardId: string) => activeProject?.production.cards.find((card) => card.card_id === cardId)?.title ?? 'the shot';
 	const groupName = (groupId: string) => (activeProject ? groupsOf(activeProject.production).find((g) => g.group_id === groupId)?.name : null) ?? 'that group';
 	/** What a group is called on screen (a plan scene by its code and title). */

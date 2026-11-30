@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { boxesOf, bringIntoView, slideFrom } from './grow-in-place';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { loadClipMetadata, proxyUrl } from '$lib/media/gpu/clipBanks';
@@ -371,6 +372,8 @@
 	let selectedShotId = $state('');
 	let pickBusy = $state(false);
 	const selectedShot = $derived(draft.cards.find((card) => card.card_id === selectedShotId) ?? null);
+	// What's on screen (Live chat 3): the grid's selected shot, while the grid is the view.
+	$effect(() => { if (tab === 'beats') { screenNow.shotId = selectedShot?.card_id ?? null; screenNow.sceneId = null; } });
 	const selectedPick = $derived(selectedShot ? pickFor(draft, selectedShot) : null);
 	const selectedFacts = $derived(selectedShot ? shotCardFacts(selectedShot, draft.assets, selectedPick?.asset_id ?? null, shotCode(project, selectedShot)) : null);
 

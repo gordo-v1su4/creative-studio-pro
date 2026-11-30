@@ -47,7 +47,7 @@
 	 * Keys: space pause · ←/→ one frame (shift: 10) · ↑/↓ previous/next clip ·
 	 * I / O set in / out · Esc close.
 	 */
-	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, detailsHost = null, entry = $bindable(0), onscore }: {
+	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, detailsHost = null, entry = $bindable(0), time = $bindable(0), onscore }: {
 		project: Project; onUpdated: (project: Project) => void; source?: PlayerSource; onclose?: () => void;
 		/**
 		 * Drawn in the work area as a step of the Cut stage rather than over the page (slice 7): it opens paused,
@@ -65,6 +65,8 @@
 		detailsHost?: HTMLElement | null;
 		/** The entry at the playhead; set it to jump there (the Cut outline does). */
 		entry?: number;
+		/** Program seconds at the playhead, read-only for the caller (what's on screen for the Agent). */
+		time?: number;
 		/** Inline only: open the score prompt for this cut. */
 		onscore?: () => void;
 	} = $props();
@@ -130,6 +132,7 @@
 	const fraction = $derived(current ? (playhead - current.in) / Math.max(1e-6, current.out - current.in) : 0);
 	const programTime = $derived(current ? starts[index] + programElapsed(current.speed, current.out - current.in, fraction) : 0);
 	const rate = $derived(current ? rateAt(current.speed, fraction) : 1);
+	$effect(() => { time = programTime; });
 	/** Frames per second of the playing take (from its decoded frames), for frame stepping. */
 	const fps = $derived(current?.fps || 24);
 	/** The cut's frame rate (24 unless the takes say otherwise): the ruler counts it and trims land on it. */

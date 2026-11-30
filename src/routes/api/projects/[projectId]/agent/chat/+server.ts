@@ -10,6 +10,7 @@ import { getNotionToken, getProjectStore, getSeriesStore, resolveProjectModel } 
 import { SAVE_THE_CAT, TV_EPISODE } from '$lib/domain/structures';
 import { createNotionApi } from '$lib/server/notion';
 import { createStoryWriter, notionUrl } from '$lib/server/story-writer';
+import { readScreenState, screenContext } from '$lib/domain/screen-context';
 
 /**
  * The Agent's free chat (V1S-282) on the Vercel AI SDK: streamed replies through the project's model provider
@@ -27,7 +28,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (!project) return json({ ok: false, error: { message: 'Project not found' } }, { status: 404 });
 	const resolved = await resolveProjectModel(project);
 	if (!resolved.ok) return json({ ok: false, error: { message: `No Agent model: ${resolved.message}` } }, { status: 503 });
-	const body = (await request.json().catch(() => null)) as { messages?: UIMessage[] } | null;
+	const body = (await request.json().catch(() => null)) as { messages?: UIMessage[]; screen?: unknown } | null;
 	if (!Array.isArray(body?.messages)) return json({ ok: false, error: { message: 'Send the chat messages' } }, { status: 400 });
 
 	const skill = await readFile(SKILL, 'utf8').catch(() => '');
@@ -90,8 +91,9 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				? `You can write to Notion with write_story_beat, write_episode_outline and write_scene (only this project's episode gets scenes). Call read_series first. Write only after the user agrees to the structure; then write everything, and end with a short summary listing each page you created or updated with its link. Series page: ${notionUrl(record!.notion_root_id)}.`
 				: 'You cannot write to Notion from here (no Notion connection); finish with the filled structure as Markdown (season story beats by section, episode outlines, then this episode\'s scenes with Action and Dialogue) for the writer to put into the Notion template.',
 			record ? 'This project is an episode of a connected series: call read_series before suggesting changes to it.' : 'This project is not connected to a series; work from what the user tells you.',
-			skill
-		].join('\n\n'),
+			skill,
+			screenContext(project, readScreenState(body.screen))
+		].filter(Boolean).join('\n\n'),
 		messages: await convertToModelMessages(body.messages),
 		stopWhen: stepCountIs(writer ? 60 : 4),
 		tools: Object.keys(tools).length ? tools : undefined
