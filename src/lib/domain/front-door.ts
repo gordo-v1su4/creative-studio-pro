@@ -147,3 +147,32 @@ export function doorHeld(held: { media: number; song: string | null; texts: numb
 export function buildStoryOpener(pitch: { logline: string; description: string }): string {
 	return `Build the story from the pick.\n\n${pitch.logline}\n\n${pitch.description}`.trim();
 }
+
+/** Live chat 10 (V1S-575): on the No path, Live chat starts the project and the brainstorm is spoken. */
+export const DOOR_LIVE = { label: 'Talk it through', hint: 'Start the project and turn on Live chat: brainstorm out loud, say "pitch me three", then pick one by voice. Writing to Notion stays a click.' } as const;
+
+const ORDINAL: Record<string, number> = { first: 0, one: 0, '1': 0, a: 0, second: 1, two: 1, '2': 1, b: 1, third: 2, three: 2, '3': 2, c: 2, fourth: 3, four: 3, '4': 3, fifth: 4, five: 4, '5': 4 };
+const LEAD = "(?:(?:i(?:'d| would)? (?:like|love|want|pick|choose|take|go with|go for)|let's (?:go with|go for|do|take|use|make|build)|go with|go for|pick|choose|take|use|make|build|do)\\s+)?";
+const WHICH = '(?:the\\s+)?(?:(first|second|third|fourth|fifth|last)(?:\\s+(?:one|logline|pitch|idea))?|(?:number|option|logline|pitch|idea)\\s+(one|two|three|four|five|[1-5]|a|b|c))';
+const PICK_LOGLINE = new RegExp(`^${LEAD}${WHICH}(?:\\s+(?:one|please|then|it is|it's))?$`);
+
+/**
+ * "The second one", "go with number two", "I like the last one": which logline of the newest card the operator
+ * picked out loud, as an index ('last' as -1); null when the words aren't a pick. Only the last sentence counts.
+ */
+export function loglineChoice(text: string): number | null {
+	const last = text.split(/(?<=[.!?])\s+/).map((part) => part.trim()).filter(Boolean).at(-1) ?? '';
+	const said = last.toLowerCase().replace(/[‘’]/g, "'").replace(/[.!?,]+/g, ' ')
+		.replace(/\b(?:um+|uh+|okay|ok|yeah|yes|so|alright|hmm+|mm+|right|great|cool|nice|actually|maybe|just)\b/g, ' ')
+		.replace(/\s+/g, ' ').trim();
+	const match = PICK_LOGLINE.exec(said);
+	if (!match) return null;
+	if (match[1] === 'last') return -1;
+	return ORDINAL[match[1] ?? match[2]] ?? null;
+}
+
+/** What the voice is told after a spoken pick: picked, building on screen, and Notion still a click. */
+export function loglinePickCommentary(pick: { index: number; logline: string } | { count: number }): string {
+	if ('count' in pick) return `The card has ${pick.count === 1 ? 'one logline' : `${pick.count} loglines`}, so that one isn't there. Tell the operator in a few words and ask which.`;
+	return `The operator picked logline ${pick.index + 1}: "${pick.logline.slice(0, 300).replace(/[.!?\s]+$/, '')}". The app sent it to the Story chat, where the Agent is building the story from it on screen now; anything for Notion lands as a card the operator clicks. Say so in a few words.`;
+}

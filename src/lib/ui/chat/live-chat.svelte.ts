@@ -2,6 +2,9 @@ import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type Liv
 import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
 import { parseSteering } from '$lib/domain/live-steering';
 import { isWatchAsk, watchRefusal } from '$lib/domain/live-watch';
+import { buildStoryOpener, loglineChoice, loglinePickCommentary } from '$lib/domain/front-door';
+import { isLoglinesCard, type LoglinesCard } from '$lib/domain/logline-card';
+import { ui } from '$lib/ui/app-state.svelte';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 import { liveSteering } from '$lib/ui/live-steering.svelte';
 
@@ -278,6 +281,10 @@ class LiveChat {
 			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
 			const moves = parseSteering(task);
 			if (moves) return answer(await liveSteering.run(moves));
+			// "The second one" (ticket 10): a pick from the newest loglines card builds the story, as the typed pick does.
+			const choice = loglineChoice(task);
+			const picked = choice === null ? null : await this.pickLogline(projectId, choice);
+			if (picked) return answer(picked);
 			// "Let me watch it" (ticket 9): the stretch of the cut around the playhead goes to the Agent as stills.
 			const watch = isWatchAsk(task);
 			const response = await fetch(`/api/projects/${projectId}/live-chat/${watch ? 'watch' : 'delegate'}`, {
@@ -297,6 +304,22 @@ class LiveChat {
 			this.working = Math.max(0, this.working - 1);
 			this.lastSpeechAt = Date.now();
 		}
+	}
+
+	/**
+	 * A spoken pick: the newest loglines card in the shown thread, and the pitch at `index` (-1: the last) sent to the
+	 * Story chat as "Build the story from the pick". Null when no loglines card is there (the words go to the Agent).
+	 */
+	private async pickLogline(projectId: string, index: number): Promise<string | null> {
+		const result = await fetch(`/api/projects/${projectId}/agent/chat/thread`).then((r) => r.json()).catch(() => null) as { ok: boolean; data?: { thread: { turns: { parts: { output?: unknown }[] }[] } } } | null;
+		const card = result?.data?.thread.turns.flatMap((turn) => turn.parts).map((part) => part.output).filter(isLoglinesCard).at(-1) as LoglinesCard | undefined;
+		if (!card) return null;
+		const at = index < 0 ? card.pitches.length - 1 : index;
+		const pitch = card.pitches[at];
+		if (!pitch) return loglinePickCommentary({ count: card.pitches.length });
+		ui.chatOpen = true;
+		ui.storyAsk = { projectId, text: buildStoryOpener({ logline: pitch.logline, description: pitch.description ?? '' }) };
+		return loglinePickCommentary({ index: at, logline: pitch.logline });
 	}
 
 	private async reportUsage(usage: LiveUsage | null, closed: boolean) {

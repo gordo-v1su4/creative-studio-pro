@@ -11,6 +11,7 @@
 	import ProjectModelPanel from './ProjectModelPanel.svelte';
 	import StoryChat from './StoryChat.svelte';
 	import LiveChatButton from './LiveChatButton.svelte';
+	import { liveChat } from './live-chat.svelte';
 	import AgentActions from '$lib/ui/story/AgentActions.svelte';
 	import DriftMessage from './DriftMessage.svelte';
 	import { agentWork } from '$lib/ui/story/agent-work.svelte';
@@ -41,6 +42,8 @@
 	$effect(() => {
 		if (ui.storyAsk && ui.storyAsk.projectId === project?.project_id) { mode = 'story'; open = true; }
 	});
+	// Live chat 10: a Live chat on this project (started at the front door, say) talks into the Story chat.
+	$effect(() => { if (liveChat.state !== 'off' && liveChat.projectId === project?.project_id) mode = 'story'; });
 	let composer = $state('');
 	let pendingQuestion = $state<string | null>(null);
 	let assistantMessage = $state('');

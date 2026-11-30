@@ -3,9 +3,13 @@
 	 * The front door (decision 3, stories 1 to 6; V1S-570): it asks "Do you have your story?" first. Yes opens the
 	 * import: a Notion series, a show folder, pictures and clips, a song, all of which can be dropped on the door
 	 * (a drop answers yes). No starts the Agent on three loglines, with an optional direction to pitch in.
-	 * What a start means is decided by `doorStart`; this screen only gathers and shows.
+	 * What a start means is decided by `doorStart`; this screen only gathers and shows. Live chat 10 (V1S-575): on
+	 * No, when Live chat is offered, "Talk it through" starts the same project with Live chat on instead of the typed
+	 * pitch (a Live chat belongs to a project).
 	 */
-	import { DOOR_ANSWERS, DOOR_QUESTION, PITCH_OPENER, doorCanStart, doorExamples, doorHeld, doorStart, sortDrop, type DoorAnswer, type DoorStart } from '$lib/domain/front-door';
+	import { onMount } from 'svelte';
+	import { liveChat } from '$lib/ui/chat/live-chat.svelte';
+	import { DOOR_ANSWERS, DOOR_LIVE, DOOR_QUESTION, PITCH_OPENER, doorCanStart, doorExamples, doorHeld, doorStart, sortDrop, type DoorAnswer, type DoorStart } from '$lib/domain/front-door';
 	import { droppedFiles, pickedFiles } from '$lib/ui/dropped-files';
 
 	export type DoorFiles = { media: File[]; song: File | null };
@@ -19,7 +23,7 @@
 		busy?: boolean; error?: string | null;
 		/** A project is open behind the door, so there is something to go back to. */
 		canClose?: boolean;
-		onStart: (start: DoorStart, files: DoorFiles) => void;
+		onStart: (start: DoorStart, files: DoorFiles, how?: { live: boolean }) => void;
 		onClose?: () => void;
 	} = $props();
 
@@ -76,6 +80,13 @@
 	}
 	function choose(phrase: string) { text = phrase; }
 
+	onMount(() => void liveChat.load());
+	/** No, out loud: the project starts as Pitch three would, and Live chat comes on instead of the typed pitch. */
+	function talk() {
+		if (busy || answer !== 'no' || liveChat.state !== 'off') return;
+		onStart(doorStart(input), { media: [], song: null }, { live: true });
+	}
+
 	async function go() {
 		if (busy || !answer || !ready) return;
 		// Text files are the story: read them in order, up to what a story source may hold.
@@ -115,7 +126,10 @@
 				{:else}
 					<div class="flow cp"><b>3 loglines</b><span>→ pick one</span><span>→ teaser</span><span>→ characters</span></div>
 				{/if}
-				<button type="button" class="key go sp" onclick={() => void go()} disabled={busy || !ready} title={start.way === 'pitch' ? 'The Agent pitches three loglines to react to' : start.way === 'story' ? 'The story is read, then the Agent drafts the brief' : ready ? 'The Agent drafts the brief from this' : 'Add a series, a folder, files, or a sentence first'}>{busy ? 'Starting…' : start.way === 'pitch' ? 'Pitch three' : 'Start'}</button>
+				{#if answer === 'no' && liveChat.available}
+					<button type="button" class="tg live sp" onclick={talk} disabled={busy || liveChat.state !== 'off'} title={DOOR_LIVE.hint}><span class="dot" aria-hidden="true"></span>{DOOR_LIVE.label}</button>
+				{/if}
+				<button type="button" class={['key', 'go', !(answer === 'no' && liveChat.available) && 'sp']} onclick={() => void go()} disabled={busy || !ready} title={start.way === 'pitch' ? 'The Agent pitches three loglines to react to' : start.way === 'story' ? 'The story is read, then the Agent drafts the brief' : ready ? 'The Agent drafts the brief from this' : 'Add a series, a folder, files, or a sentence first'}>{busy ? 'Starting…' : start.way === 'pitch' ? 'Pitch three' : 'Start'}</button>
 			</div>
 		</div>
 	{/if}
@@ -159,6 +173,9 @@
 	.r { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 	.r .tg b { margin-left: 6px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-2); font-weight: 400; text-transform: none; letter-spacing: 0.02em; }
 	.sp { margin-left: auto; }
+	.live { display: inline-flex; flex: none; align-items: center; gap: 6px; white-space: nowrap; }
+	.live + .go { margin-left: 2px; }
+	.dot { width: 6px; height: 6px; flex: none; border-radius: 2px; background: var(--color-agent-purple); }
 	.notion { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 	.notion select, .notion input { height: 24px; min-width: 0; flex: 1 1 180px; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-control); padding: 0 8px; color: var(--color-ink); font: 12px var(--font-sans); outline: none; }
 	.warn { color: var(--color-amber); }

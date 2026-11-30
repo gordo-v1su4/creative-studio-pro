@@ -26,6 +26,7 @@
 	import AgentChat from '$lib/ui/chat/AgentChat.svelte';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { liveSteering } from '$lib/ui/live-steering.svelte';
+	import { liveChat } from '$lib/ui/chat/live-chat.svelte';
 	import ProjectMenu from '$lib/ui/shell/ProjectMenu.svelte';
 	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
 	import { projectCrumb, type SeriesName } from '$lib/domain/crumb';
@@ -1288,7 +1289,7 @@
 	}
 
 	/** Start a project from what the front door gathered, then let the Agent lead: its dock opens and it gets to work. */
-	async function startFromDoor(start: DoorStart, files: DoorFiles) {
+	async function startFromDoor(start: DoorStart, files: DoorFiles, live = false) {
 		if (creating) return;
 		creating = true; doorError = null;
 		try {
@@ -1302,7 +1303,9 @@
 			ui.storyLevel = 'brief';
 			openWorkspace('story');
 			ui.chatOpen = true;
-			ui.agentAsk = { projectId: id, action: start.then };
+			// Live chat 10: talked through at the door, the voice comes on instead of the typed first action.
+			if (live) liveChat.toggle(id);
+			else ui.agentAsk = { projectId: id, action: start.then };
 			// What was dropped: the song becomes the score, pictures and clips become shots (unplaced until they are put in a scene).
 			if (files.song && activeProject?.project_id === id) {
 				const query = new URLSearchParams({ name: files.song.name, expected_version: String(activeProject.version) });
@@ -1775,7 +1778,7 @@
 
 			{#if doorShown}
 				<div class="h-full overflow-y-auto">
-					<FrontDoor series={doorSeries} notionReady={!!page.data.notionReady} templateUrl={page.data.notionTemplateUrl ?? null} busy={creating} error={doorError} canClose={!!activeProject} onStart={(start, files) => void startFromDoor(start, files)} onClose={() => (doorOpen = false)} />
+					<FrontDoor series={doorSeries} notionReady={!!page.data.notionReady} templateUrl={page.data.notionTemplateUrl ?? null} busy={creating} error={doorError} canClose={!!activeProject} onStart={(start, files, how) => void startFromDoor(start, files, how?.live ?? false)} onClose={() => (doorOpen = false)} />
 				</div>
 			{:else if activeProject && canvasOpen}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
