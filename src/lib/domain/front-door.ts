@@ -6,11 +6,27 @@ import { mediaKind } from './media';
  * the brief names it.
  */
 
-/** The example phrases, in the two groups the screen shows (story 3). The second group asks the Agent for a pitch. */
-export const DOOR_EXAMPLES = [
-	{ title: 'You have something', pitch: false, phrases: ["Here's my Notion series. Make the trailer.", 'This folder is the whole show.', 'Turn these eight stills into a teaser.', 'Cut it to this song.'] },
-	{ title: 'You have nothing yet', pitch: true, phrases: ['Pitch me three loglines.', 'Something like a heist, but quiet.', 'Surprise me.'] }
+/** The door's first screen (V1S-570): one question, two answers. */
+export const DOOR_QUESTION = 'Do you have your story?';
+/** Yes opens the import (a Notion draft, a show folder, files); No starts the Agent on loglines. */
+export type DoorAnswer = 'yes' | 'no';
+export const DOOR_ANSWERS = [
+	{ answer: 'yes', label: 'Yes, I have it', hint: 'Import the Notion draft, or drop files' },
+	{ answer: 'no', label: 'No, not yet', hint: 'The Agent pitches three loglines' }
 ] as const;
+/** The no path's first ask: the Agent opens with it, whatever direction comes with it. */
+export const PITCH_OPENER = 'Pitch me three loglines.';
+
+/** The example phrases, one group per answer. The no group's phrases are directions to pitch in. */
+export const DOOR_EXAMPLES = [
+	{ answer: 'yes', title: 'You have something', pitch: false, phrases: ["Here's my Notion series. Make the trailer.", 'This folder is the whole show.', 'Turn these eight stills into a teaser.', 'Cut it to this song.'] },
+	{ answer: 'no', title: 'A direction, if you like', pitch: true, phrases: ['Something like a heist, but quiet.', 'A lighthouse keeper who never sleeps.', 'Surprise me.'] }
+] as const;
+
+/** The examples shown under an answer. */
+export function doorExamples(answer: DoorAnswer) {
+	return DOOR_EXAMPLES.filter((group) => group.answer === answer);
+}
 
 const SONG = /\.(mp3|wav|m4a|aac|flac|ogg|aiff?)$/i;
 const TEXT = /\.(md|markdown|txt|json|fountain)$/i;
@@ -64,6 +80,8 @@ const PITCH_ASK = new RegExp(`^\\s*(?:pitch\\s+me(?:\\s+(?:three|3))?${KIND}|pit
 
 export interface DoorInput {
 	text: string;
+	/** The answer to "Do you have your story?". Without one, the start is read from what was typed and held. */
+	answer?: DoorAnswer;
 	/** A "nothing yet" example was chosen: the text is a direction to pitch in, not the idea itself. */
 	pitch?: boolean;
 	/** A Notion series link, or a series already connected. */
@@ -87,17 +105,29 @@ export type DoorStart = {
 /** Which way a start goes, from what was typed and what is held. Everything it returns goes to the start endpoint. */
 export function doorStart(input: DoorInput): DoorStart {
 	const text = input.text.trim();
+	// No story yet: the Agent pitches first; whatever was typed is the direction.
+	if (input.answer === 'no') {
+		const direction = text.replace(PITCH_ASK, '').trim();
+		return { way: 'pitch', path: 'need_idea', title: workingTitle(direction), text: direction, then: 'pitch' };
+	}
 	const link = input.notion?.trim() || NOTION_LINK.exec(text)?.[0];
 	if (input.seriesId) return { way: 'story', path: 'have_story', title: input.seriesTitle?.trim() || workingTitle(text), text: '', series_id: input.seriesId, then: 'draft_brief' };
 	if (link) return { way: 'story', path: 'have_story', title: notionTitle(link), text: '', notion_root: link, then: 'draft_brief' };
 	if (input.story?.trim()) return { way: 'story', path: 'have_story', title: workingTitle(text || input.story), text: input.story.trim(), then: 'draft_brief' };
 	const held = (input.media ?? 0) > 0 || !!input.song;
-	const asks = PITCH_ASK.test(text);
-	if (input.pitch || asks || (!text && !held)) {
+	// Yes means there is something to import, so only the no path pitches.
+	const asks = input.answer !== 'yes' && PITCH_ASK.test(text);
+	if (input.answer !== 'yes' && (input.pitch || asks || (!text && !held))) {
 		const direction = asks ? text.replace(PITCH_ASK, '').trim() : text;
 		return { way: 'pitch', path: 'need_idea', title: workingTitle(direction), text: direction, then: 'pitch' };
 	}
 	return { way: 'idea', path: 'have_idea', title: workingTitle(text), text: text || madeFrom(input.media ?? 0, !!input.song), then: 'draft_brief' };
+}
+
+/** Whether Start can go: the no path always can; the yes path needs something to import or a sentence. */
+export function doorCanStart(input: DoorInput): boolean {
+	if (input.answer !== 'yes') return true;
+	return !!(input.text.trim() || input.notion?.trim() || input.seriesId || input.story?.trim() || (input.media ?? 0) > 0 || input.song);
 }
 
 /** The brief's seed when nothing was typed: what was dropped, the song included. */

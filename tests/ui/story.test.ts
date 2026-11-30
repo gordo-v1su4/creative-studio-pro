@@ -45,7 +45,7 @@ test('the front door is one screen in the work area, not a dialog, and the only 
 	expect(page).not.toContain('NewProjectFlow');
 	// One input; the example phrases come from the two groups the rules define.
 	expect(door.match(/<textarea/g)).toHaveLength(1);
-	expect(door).toContain('{#each DOOR_EXAMPLES as group (group.title)}');
+	expect(door).toContain('{#each doorExamples(answer ?? \'yes\') as group (group.title)}');
 });
 
 test('what a start means is decided by the rules, not by the screen', () => {
@@ -58,6 +58,16 @@ test('the examples open under the input with a short motion that reduced-motion 
 	expect(door).toMatch(/prefers-reduced-motion: reduce\) \{ \.ways, \.ask, \.ex \{ transition: none; \} \}/);
 	// Closed, the examples are out of reach of the keyboard and of screen readers.
 	expect(door).toContain('inert={!opened}');
+});
+
+test('the door asks first, and each answer opens its own input', () => {
+	expect(door).toContain('<h1>{DOOR_QUESTION}</h1>');
+	expect(door).toContain('{#each DOOR_ANSWERS as choice (choice.answer)}');
+	expect(door.indexOf('{#each DOOR_ANSWERS')).toBeLessThan(door.indexOf('<textarea'));
+	expect(door).toContain('{#if answer}');
+	// The import controls belong to yes; the pitch opener to no.
+	expect(door).toContain("{#if answer === 'yes'}");
+	expect(door).toContain('PITCH_OPENER');
 });
 
 test('a drop on the front door is never drawn with a dashed frame', () => {
