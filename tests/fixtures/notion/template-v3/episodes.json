@@ -1,0 +1,327 @@
+{
+	"_source": "live, 2026-11-29",
+	"_call": "dataSources.retrieve (the blank Series Template's Episodes data source, read-only)",
+	"reply": {
+		"object": "data_source",
+		"id": "00000000-0000-4000-8000-000000000102",
+		"cover": null,
+		"icon": null,
+		"created_time": "2026-10-02T17:19:00.000Z",
+		"created_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_time": "2026-10-17T21:13:00.000Z",
+		"title": [
+			{
+				"type": "text",
+				"text": {
+					"content": "Episodes",
+					"link": null
+				},
+				"annotations": {
+					"bold": false,
+					"italic": false,
+					"strikethrough": false,
+					"underline": false,
+					"code": false,
+					"color": "default"
+				},
+				"plain_text": "Episodes",
+				"href": null
+			}
+		],
+		"description": [],
+		"is_inline": false,
+		"database_type": null,
+		"properties": {
+			"Shots": {
+				"id": "%3CCGC",
+				"name": "Shots",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000205",
+					"data_source_id": "00000000-0000-4000-8000-000000000105",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Episode",
+						"synced_property_id": "fQvi"
+					}
+				}
+			},
+			"Episode outline": {
+				"id": "%3DdPz",
+				"name": "Episode outline",
+				"description": "Main story points in order, each with its section; flashbacks marked",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Summary": {
+				"id": "%40c%5Db",
+				"name": "Summary",
+				"description": "Episode logline / synopsis",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Show code": {
+				"id": "ANGv",
+				"name": "Show code",
+				"description": "Written by the app; do not edit",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Shot Count": {
+				"id": "AYjN",
+				"name": "Shot Count",
+				"description": null,
+				"type": "rollup",
+				"rollup": {
+					"rollup_property_name": "Shot",
+					"relation_property_name": "Shots",
+					"rollup_property_id": "title",
+					"relation_property_id": "<CGC",
+					"function": "count"
+				}
+			},
+			"Status": {
+				"id": "CkMr",
+				"name": "Status",
+				"description": null,
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000421",
+							"name": "Outline",
+							"color": "gray",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000422",
+							"name": "Shot List",
+							"color": "blue",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000423",
+							"name": "Generating",
+							"color": "yellow",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000424",
+							"name": "Review",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000425",
+							"name": "Locked",
+							"color": "green",
+							"description": null
+						}
+					]
+				}
+			},
+			"Total Duration (s)": {
+				"id": "FRaX",
+				"name": "Total Duration (s)",
+				"description": null,
+				"type": "rollup",
+				"rollup": {
+					"rollup_property_name": "Duration (s)",
+					"relation_property_name": "Shots",
+					"rollup_property_id": ":Z;|",
+					"relation_property_id": "<CGC",
+					"function": "sum"
+				}
+			},
+			"Season Beats": {
+				"id": "GlH%7B",
+				"name": "Season Beats",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000204",
+					"data_source_id": "00000000-0000-4000-8000-000000000104",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Episode",
+						"synced_property_id": "yViM"
+					}
+				}
+			},
+			"Scenes": {
+				"id": "LyKu",
+				"name": "Scenes",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000203",
+					"data_source_id": "00000000-0000-4000-8000-000000000103",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Episode",
+						"synced_property_id": "CoXK"
+					}
+				}
+			},
+			"Locked": {
+				"id": "Q%3D_w",
+				"name": "Locked",
+				"description": "Ticked by the app when codes lock",
+				"type": "checkbox",
+				"checkbox": {}
+			},
+			"Season": {
+				"id": "Yd%5BS",
+				"name": "Season",
+				"description": null,
+				"type": "number",
+				"number": {
+					"format": "number"
+				}
+			},
+			"Mid-Episode Twist": {
+				"id": "%5DYuQ",
+				"name": "Mid-Episode Twist",
+				"description": null,
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Scene Count": {
+				"id": "%5ELXp",
+				"name": "Scene Count",
+				"description": null,
+				"type": "rollup",
+				"rollup": {
+					"rollup_property_name": "Scene",
+					"relation_property_name": "Scenes",
+					"rollup_property_id": "title",
+					"relation_property_id": "LyKu",
+					"function": "count"
+				}
+			},
+			"Priority": {
+				"id": "a%7COz",
+				"name": "Priority",
+				"description": null,
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000426",
+							"name": "ASAP",
+							"color": "red",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000427",
+							"name": "Next",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000428",
+							"name": "Later",
+							"color": "gray",
+							"description": null
+						}
+					]
+				}
+			},
+			"Notes": {
+				"id": "ez%7B%3F",
+				"name": "Notes",
+				"description": null,
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Episode #": {
+				"id": "gO%3DU",
+				"name": "Episode #",
+				"description": "Episode number within the season",
+				"type": "number",
+				"number": {
+					"format": "number"
+				}
+			},
+			"Act": {
+				"id": "gucJ",
+				"name": "Act",
+				"description": null,
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000429",
+							"name": "Teaser",
+							"color": "red",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000430",
+							"name": "Act I",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000431",
+							"name": "Act II",
+							"color": "purple",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000432",
+							"name": "Act III",
+							"color": "blue",
+							"description": null
+						}
+					]
+				}
+			},
+			"Episode code": {
+				"id": "jauK",
+				"name": "Episode code",
+				"description": "Written by the app, e.g. EP101; do not edit",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Cliffhanger": {
+				"id": "th%40J",
+				"name": "Cliffhanger",
+				"description": null,
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Title": {
+				"id": "title",
+				"name": "Title",
+				"description": null,
+				"type": "title",
+				"title": {}
+			}
+		},
+		"parent": {
+			"type": "database_id",
+			"database_id": "00000000-0000-4000-8000-000000000202"
+		},
+		"database_parent": {
+			"type": "page_id",
+			"page_id": "00000000-0000-4000-8000-000000000301"
+		},
+		"url": "https://app.notion.com/p/00000000000040008000000000000202",
+		"public_url": null,
+		"in_trash": false,
+		"archived": false,
+		"request_id": "00000000-0000-4000-8000-000000000009"
+	}
+}

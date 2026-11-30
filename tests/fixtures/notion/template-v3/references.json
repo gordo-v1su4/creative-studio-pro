@@ -1,0 +1,154 @@
+{
+	"_source": "live, 2026-11-29",
+	"_call": "dataSources.retrieve (the blank Series Template's References data source, read-only)",
+	"reply": {
+		"object": "data_source",
+		"id": "00000000-0000-4000-8000-000000000101",
+		"cover": null,
+		"icon": null,
+		"created_time": "2026-10-17T21:12:00.000Z",
+		"created_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_time": "2026-10-17T21:12:00.000Z",
+		"title": [
+			{
+				"type": "text",
+				"text": {
+					"content": "References",
+					"link": null
+				},
+				"annotations": {
+					"bold": false,
+					"italic": false,
+					"strikethrough": false,
+					"underline": false,
+					"code": false,
+					"color": "default"
+				},
+				"plain_text": "References",
+				"href": null
+			}
+		],
+		"description": [
+			{
+				"type": "text",
+				"text": {
+					"content": "Named images that lock how a character, location or prop looks. Name is the exact string printed on the image and written the same way in every prompt. A location also carries the look and grade.",
+					"link": null
+				},
+				"annotations": {
+					"bold": false,
+					"italic": false,
+					"strikethrough": false,
+					"underline": false,
+					"code": false,
+					"color": "default"
+				},
+				"plain_text": "Named images that lock how a character, location or prop looks. Name is the exact string printed on the image and written the same way in every prompt. A location also carries the look and grade.",
+				"href": null
+			}
+		],
+		"is_inline": false,
+		"database_type": null,
+		"properties": {
+			"Scenes": {
+				"id": "%3F%3EXy",
+				"name": "Scenes",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000203",
+					"data_source_id": "00000000-0000-4000-8000-000000000103",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "References",
+						"synced_property_id": "UQa%3A"
+					}
+				}
+			},
+			"Handles": {
+				"id": "PJIe",
+				"name": "Handles",
+				"description": "Short @ names, comma separated, e.g. @Kai, @Hoodie",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Name on sheet": {
+				"id": "Qdxg",
+				"name": "Name on sheet",
+				"description": "Ticked when the Name is visibly printed on the image",
+				"type": "checkbox",
+				"checkbox": {}
+			},
+			"File name": {
+				"id": "WM%5CW",
+				"name": "File name",
+				"description": "The file in Review Room _References; must contain the Name",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Role line": {
+				"id": "eqNx",
+				"name": "Role line",
+				"description": "One line: who or what this is",
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Kind": {
+				"id": "fOq%5D",
+				"name": "Kind",
+				"description": null,
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000418",
+							"name": "Character",
+							"color": "blue",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000419",
+							"name": "Location",
+							"color": "green",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000420",
+							"name": "Prop",
+							"color": "orange",
+							"description": null
+						}
+					]
+				}
+			},
+			"Name": {
+				"id": "title",
+				"name": "Name",
+				"description": "Exact string printed on the image",
+				"type": "title",
+				"title": {}
+			}
+		},
+		"parent": {
+			"type": "database_id",
+			"database_id": "00000000-0000-4000-8000-000000000201"
+		},
+		"database_parent": {
+			"type": "page_id",
+			"page_id": "00000000-0000-4000-8000-000000000301"
+		},
+		"url": "https://app.notion.com/p/00000000000040008000000000000201",
+		"public_url": null,
+		"in_trash": false,
+		"archived": false,
+		"request_id": "00000000-0000-4000-8000-000000000009"
+	}
+}

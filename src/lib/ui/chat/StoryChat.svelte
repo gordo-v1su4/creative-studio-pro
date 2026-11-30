@@ -4,10 +4,14 @@
 	import { DefaultChatTransport } from 'ai';
 	import { isDriftQuestion } from '$lib/domain/drift';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
-	import { isStoryCard, writeInOrder, type StoryCard, type StoryCardWrite } from '$lib/domain/story-card';
+	import { SERIES_MADE_FOLLOW_UP, seriesUsedFollowUp, isStoryCard, writeInOrder, type StoryCard, type StoryCardWrite } from '$lib/domain/story-card';
 	import { isLoglinesCard, type LoglinesCard as Loglines } from '$lib/domain/logline-card';
+	import type { Project } from '$lib/domain/schemas';
+	import { ui } from '$lib/ui/app-state.svelte';
 	import NotionWriteCard from './NotionWriteCard.svelte';
 	import LoglinesCard from './LoglinesCard.svelte';
+	import ThinkingLine from './ThinkingLine.svelte';
+	import { agentActivity } from '$lib/domain/agent-activity';
 	import { liveChat } from './live-chat.svelte';
 
 	/**
@@ -42,8 +46,17 @@
 		// Live chat 7 (#94): once the turns are on screen, the voice may say a delegated result is up.
 		await tick();
 		liveChat.shown(projectId, target.messages.map((message) => message.id));
+		loaded = true;
 	}
-	$effect(() => { void chat; threadId = null; void loadThread('GET'); });
+	let loaded = $state(false);
+	// Live chat 5 (V1S-570): "Build the story" after a pick sends its first message here, once the saved chat is in.
+	$effect(() => {
+		const ask = ui.storyAsk;
+		if (!loaded || ask?.projectId !== projectId || busy) return;
+		ui.storyAsk = null;
+		void chat.sendMessage({ text: ask.text });
+	});
+	$effect(() => { void chat; threadId = null; loaded = false; void loadThread('GET'); });
 	// Live chat 7: which thread is on screen, so a delegated turn goes where the operator can see it.
 	$effect(() => { liveChat.showing(projectId, threadId); return () => liveChat.showing(projectId, null); });
 	function newChat() { if (!busy) void loadThread('POST'); }
@@ -51,6 +64,8 @@
 	// (not mid-reply, so a streaming answer isn't replaced; the next save after it catches up).
 	$effect(() => { if (liveChat.savedTurns && liveChat.projectId === projectId && !busy) void loadThread('GET'); });
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
+	// Live chat 5: from a send until reply text streams, the Agent says it is working (and which tool it is in).
+	const activity = $derived(agentActivity(chat.messages, chat.status));
 
 	function send() {
 		const text = input.trim();
@@ -75,27 +90,38 @@
 	const anyWriting = $derived(Object.values(writing).some(Boolean));
 
 	/** One card's write, through the write route. The page link is kept on the card's own output. */
-	async function writeCard(part: CardPart): Promise<StoryCardWrite> {
+	async function writeCard(part: CardPart, choice?: 'use' | 'new'): Promise<StoryCardWrite> {
+		const existing = part.output.existing;
+		// A show already in Notion waits for its own choice; "Write all" never picks for it.
+		if (existing && !choice) return { ok: false, error: 'Pick Use it or Make a new one on the series card' };
+		const use = existing && choice === 'use' ? { root_id: existing.root_id, title: existing.title } : undefined;
 		const id = part.toolCallId;
 		writing[id] = true;
 		delete failures[id];
 		let result: StoryCardWrite;
 		try {
 			const response = await fetch(`/api/projects/${projectId}/agent/chat/write`, {
-				method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: part.output.tool, input: part.input })
+				method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: part.output.tool, input: part.input, ...(use ? { use } : {}) })
 			});
 			result = (await response.json().catch(() => null)) ?? { ok: false, error: `The write failed (${response.status})` };
 		} catch (error) {
 			result = { ok: false, error: error instanceof Error ? error.message : 'The write failed' };
 		}
 		writing[id] = false;
-		if (result.ok) part.output = { ...part.output, written: result };
-		else failures[id] = result.error;
+		if (result.ok) {
+			const { project, ...written } = result as typeof result & { project?: Project };
+			part.output = { ...part.output, written };
+			// The series is made and this project is its Episode 1: the page takes the linked project, and the chat goes on.
+			if (part.output.tool === 'write_series') {
+				if (project) ui.adoptIfOpen(project);
+				void chat.sendMessage({ text: use ? seriesUsedFollowUp(use.title) : SERIES_MADE_FOLLOW_UP });
+			}
+		} else failures[id] = result.error;
 		return result;
 	}
 	async function writeAll() {
 		writingAll = true;
-		await writeInOrder(unwritten.filter((part) => !writing[part.toolCallId]), writeCard);
+		await writeInOrder(unwritten.filter((part) => !writing[part.toolCallId] && !part.output.existing), (part) => writeCard(part));
 		writingAll = false;
 	}
 </script>
@@ -118,7 +144,7 @@
 					{:else if part.type === 'tool-pitch_loglines'}
 						<p class="write"><span>Pitching loglines…</span></p>
 					{:else if isCardPart(part)}
-						<NotionWriteCard card={part.output} written={part.output.written} error={failures[part.toolCallId]} writing={!!writing[part.toolCallId]} disabled={busy || writingAll} onWrite={() => void writeCard(part)} />
+						<NotionWriteCard card={part.output} written={part.output.written} error={failures[part.toolCallId]} writing={!!writing[part.toolCallId]} disabled={busy || writingAll} onWrite={(choice) => void writeCard(part, choice)} />
 					{:else if isWrite(part.type)}
 						{@const toolPart = part as { type: string; output?: unknown }}
 						{@const out = toolPart.output as { ok?: boolean; error?: string } | undefined}
@@ -139,6 +165,7 @@
 				{/each}
 			</div>
 		{/each}
+		{#if activity}<ThinkingLine label={activity} />{/if}
 		{#if chat.error}<p class="error" role="alert">{chat.error.message}</p>{/if}
 		{#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
 	</div>

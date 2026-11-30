@@ -12,6 +12,8 @@ import type { ModelConnection } from './model-provider';
 import type { SeriesRecord } from './series';
 import { createStoryWriter, notionUrl } from './story-writer';
 import { episodeOutlineInput, sceneInput, storyBeatInput } from './story-cards';
+import { findExistingSeries, seriesInput } from './series-create';
+import { seriesCard } from '$lib/domain/story-card';
 
 /**
  * One Agent chat turn's brief and tools (V1S-282, V1S-324, V1S-569), shared by the typed Story chat
@@ -21,7 +23,7 @@ import { episodeOutlineInput, sceneInput, storyBeatInput } from './story-cards';
  * Every tool here only reads or hands back a card. Nothing spends credits or writes outside the app: Notion writes
  * are cards the operator clicks (the write route), loglines are a card, and there are no render tools.
  */
-export const AGENT_CHAT_TOOLS = ['read_series', 'pitch_loglines', 'write_story_beat', 'write_episode_outline', 'write_scene'] as const;
+export const AGENT_CHAT_TOOLS = ['read_series', 'pitch_loglines', 'write_story_beat', 'write_episode_outline', 'write_scene', 'write_series'] as const;
 
 /** The story-interview skill, the Agent chat's brief. */
 export const AGENT_CHAT_SKILL = join(process.cwd(), '.agents', 'skills', 'story-interview', 'SKILL.md');
@@ -32,11 +34,13 @@ export type AgentChatDeps = {
 	readSeries: (seriesId: string) => Promise<SeriesRecord | null>;
 	/** The Notion API when a key is set, else null (then no card tools: the Agent hands back Markdown). */
 	notion: NotionApi | null;
+	/** Live chat 5 (V1S-570): the app's series list and the page new series go under (NOTION_SERIES_PARENT), for "Make the series". */
+	series?: { list: () => Promise<SeriesRecord[]>; parent: string | null };
 };
 
 /** The deps both routes give a turn: the skill file, the series store, and Notion when a key is set. */
-export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'], notion: NotionApi | null): Promise<AgentChatDeps> {
-	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion };
+export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'], notion: NotionApi | null, series?: AgentChatDeps['series']): Promise<AgentChatDeps> {
+	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion, series };
 }
 
 /** The project's model connection as an AI SDK model (any OpenAI-compatible provider). */
@@ -56,6 +60,12 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 	const seriesId = project.series?.series_id ?? null;
 	const record = seriesId ? await deps.readSeries(seriesId) : null;
 	const writer = record && deps.notion ? createStoryWriter({ api: deps.notion, record, episodePageId: project.series?.episode_page_id ?? null }) : null;
+
+	// Live chat 5 (V1S-570): a project in no series can have one made (or a show already in Notion used), with Notion and a parent page set.
+	const series = deps.series;
+	const canMakeSeries = !record && !!deps.notion && !!series?.parent && project.production.cards.length === 0;
+	const house = project.trailer_house;
+	const picked = house?.picked ? house.rounds[house.picked.round]?.pitches[house.picked.index] ?? null : null;
 
 	const tools: ToolSet = {
 		pitch_loglines: tool({
@@ -78,6 +88,17 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 					this_episode_scenes: (project.series?.scenes ?? []).map((scene) => ({ page_id: scene.page_id, number: scene.number, title: scene.title, section: scene.act, summary: scene.summary, action: scene.story_beats, dialogue: scene.dialogue ?? '', location: scene.location, characters: scene.characters, story_beat_page_ids: scene.story_beat_ids ?? [], reference_page_ids: scene.reference_ids ?? [] })),
 					references: (fresh.references?.items ?? []).map((ref) => ({ page_id: ref.page_id, name: ref.name, kind: ref.kind, role: ref.role, handles: ref.handles }))
 				};
+			}
+		});
+	}
+	if (canMakeSeries) {
+		tools.write_series = tool({
+			description: 'Propose making this show\'s series in Notion from the template: the show title, the season story (Markdown: # Logline, # World, # Characters, # The rules, # The truth, # Episodes with each episode\'s acts, twist and cliffhanger) and Episode 1\'s title and summary. Shows as a card; clicking it makes the series (or uses one already in Notion under that name) and makes this project its episode.',
+			inputSchema: seriesInput,
+			// Read-only: a series already there for this show turns the card into "Use it / Make a new one".
+			execute: async (input) => {
+				const { existing, note } = await findExistingSeries({ store: { list: series!.list }, notion: deps.notion, parent: series!.parent }, input.title);
+				return seriesCard(input, existing, note);
 			}
 		});
 	}
@@ -106,8 +127,12 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 		'When asked for loglines (or pitches, or ideas for the show), call pitch_loglines with them, so they show as a card; keep your own text to a line.',
 		writer
 			? `You can propose Notion writes with write_story_beat, write_episode_outline and write_scene (only this project's episode gets scenes). Each call shows the operator a card; nothing is written until they click Write to Notion on it, so never say a page was written. Call read_series first. Propose writes only after the user agrees to the structure; then propose everything, and end with a short line saying the cards are ready to write. Series page: ${notionUrl(record!.notion_root_id)}.`
-			: 'You cannot write to Notion from here (no Notion connection); finish with the filled structure as Markdown (season story beats by section, episode outlines, then this episode\'s scenes with Action and Dialogue) for the writer to put into the Notion template.',
+			: canMakeSeries ? '' : 'You cannot write to Notion from here (no Notion connection); finish with the filled structure as Markdown (season story beats by section, episode outlines, then this episode\'s scenes with Action and Dialogue) for the writer to put into the Notion template.',
 		record ? 'This project is an episode of a connected series: call read_series before suggesting changes to it.' : 'This project is not connected to a series; work from what the user tells you.',
+		canMakeSeries
+			? 'No series exists for this show yet. When the user agrees to the structure, call write_series once with the title, the season story and Episode 1; it shows a card, and nothing is made until they click it. After it is made you can read the series and propose the story beat, outline and scene cards.'
+			: '',
+		picked ? `The direction is already picked (skip offering three directions): ${picked.logline}\n${picked.description}` : '',
 		options.delegated
 			? 'This request was said aloud in a Live chat: the voice handed it to you and will speak a short version of your answer. Do the work in this one turn without asking questions back; pick sensible defaults. Your reply and cards land on screen. You never spend credits or write outside the app; anything like that is a card the operator clicks.'
 			: '',
@@ -115,5 +140,5 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 		screenContext(project, readScreenState(screen))
 	].filter(Boolean).join('\n\n');
 
-	return { system, tools, stopWhen: stepCountIs(writer ? 60 : 4) };
+	return { system, tools, stopWhen: stepCountIs(writer ? 60 : canMakeSeries ? 8 : 4) };
 }

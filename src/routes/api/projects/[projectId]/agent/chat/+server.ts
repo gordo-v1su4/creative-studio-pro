@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import { convertToModelMessages, streamText, type UIMessage } from 'ai';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
-import { getNotionToken, getProjectRoot, getProjectStore, getSeriesStore, resolveProjectModel } from '$lib/server/config';
+import { getNotionToken, getProjectRoot, getProjectStore, getSeriesParent, getSeriesStore, resolveProjectModel } from '$lib/server/config';
 import { ConversationStore, beginChatTurn, type Turn } from '$lib/server/conversation-store';
 import { createNotionApi } from '$lib/server/notion';
 import { agentChatTurn, chatModel, readAgentChatDeps } from '$lib/server/agent-chat';
@@ -27,7 +27,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const turn = await beginChatTurn(new ConversationStore(getProjectRoot()), projectId.data, body.messages as Turn[], body.thread_id);
 
 	const token = await getNotionToken();
-	const setup = await agentChatTurn(project, body.screen, await readAgentChatDeps((id) => getSeriesStore().read(id), token ? createNotionApi(token) : null));
+	const setup = await agentChatTurn(project, body.screen, await readAgentChatDeps((id) => getSeriesStore().read(id), token ? createNotionApi(token) : null, { list: () => getSeriesStore().list(), parent: getSeriesParent() }));
 
 	const result = streamText({
 		model: chatModel(resolved.connection),

@@ -33,6 +33,10 @@
 
 	/** Brief: the scripted S1 interview. Story: the free story-interview chat on the AI SDK (V1S-282). */
 	let mode = $state<'brief' | 'story'>('brief');
+	// Live chat 5 (V1S-570): "Build the story" opens the Story chat on this project; the chat sends the first message.
+	$effect(() => {
+		if (ui.storyAsk && ui.storyAsk.projectId === project?.project_id) { mode = 'story'; open = true; }
+	});
 	let composer = $state('');
 	let pendingQuestion = $state<string | null>(null);
 	let assistantMessage = $state('');

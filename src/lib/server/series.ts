@@ -179,9 +179,15 @@ export async function importEpisode(api: NotionApi, store: SeriesStore, gateway:
 	const { episode } = layout;
 	const created = await gateway.createProject({ command: 'create_project', title: `${record.title} · ${episode.title}`.slice(0, 200), brief: episode.summary.slice(0, 5000), creative_focus: 'full room', created_by: 'notion-import' });
 	if (!created.ok) throw new Error(created.error.message);
+	return importEpisodeInto(store, gateway, record, layout, created.data);
+}
+
+/** Import one episode onto an existing project with an empty board (Live chat 5: "Use it" on the front door's No path). */
+export async function importEpisodeInto(store: SeriesStore, gateway: ProjectCommandGateway, record: SeriesRecord, layout: EpisodeLayout, target: { project_id: string; version: number }): Promise<ImportResult> {
+	const { episode } = layout;
 	const now = new Date().toISOString();
 	const board = episodeToBoard(layout, uuid7ish, now);
-	const imported = await gateway.importEpisode(created.data.project_id, created.data.version, {
+	const imported = await gateway.importEpisode(target.project_id, target.version, {
 		series: {
 			series_id: record.series_id, episode_page_id: episode.page_id, episode_number: episode.number, season: episode.season ?? null, episode_title: episode.title.slice(0, 300),
 			summary: episode.summary.slice(0, 8000), twist: episode.twist.slice(0, 4000), cliffhanger: episode.cliffhanger.slice(0, 4000), imported_at: now,

@@ -45,7 +45,7 @@ test('the front door is one screen in the work area, not a dialog, and the only 
 	expect(page).not.toContain('NewProjectFlow');
 	// One input; the example phrases come from the two groups the rules define.
 	expect(door.match(/<textarea/g)).toHaveLength(1);
-	expect(door).toContain('{#each DOOR_EXAMPLES as group (group.title)}');
+	expect(door).toContain('{#each doorExamples(answer ?? \'yes\') as group (group.title)}');
 });
 
 test('what a start means is decided by the rules, not by the screen', () => {
@@ -58,6 +58,16 @@ test('the examples open under the input with a short motion that reduced-motion 
 	expect(door).toMatch(/prefers-reduced-motion: reduce\) \{ \.ways, \.ask, \.ex \{ transition: none; \} \}/);
 	// Closed, the examples are out of reach of the keyboard and of screen readers.
 	expect(door).toContain('inert={!opened}');
+});
+
+test('the door asks first, and each answer opens its own input', () => {
+	expect(door).toContain('<h1>{DOOR_QUESTION}</h1>');
+	expect(door).toContain('{#each DOOR_ANSWERS as choice (choice.answer)}');
+	expect(door.indexOf('{#each DOOR_ANSWERS')).toBeLessThan(door.indexOf('<textarea'));
+	expect(door).toContain('{#if answer}');
+	// The import controls belong to yes; the pitch opener to no.
+	expect(door).toContain("{#if answer === 'yes'}");
+	expect(door).toContain('PITCH_OPENER');
 });
 
 test('a drop on the front door is never drawn with a dashed frame', () => {
@@ -113,4 +123,37 @@ test('Agent work that finishes after the operator moved to another project leave
 	expect(work).toContain('if (next) ui.adoptIfOpen(next);');
 	expect(work).not.toContain('ui.adoptActiveProject(next)');
 	expect(state).toMatch(/adoptIfOpen\(project: Project\): boolean \{\s*if \(this\.activeProject\?\.project_id !== project\.project_id\) return false;\s*this\.adoptActiveProject\(project\);\s*return true;/);
+});
+
+test('the "No" path goes on after the pick: Build the story opens the Story chat, and making the series continues it (V1S-570)', () => {
+	// The pick offers the story step only while the project is in no series.
+	expect(pitch).toContain('{#if pickedPitch && !project.series}');
+	expect(pitch).toContain('ui.storyAsk = { projectId: project.project_id, text: buildStoryOpener(pickedPitch) }');
+	// The Agent panel switches to Story and opens; the Story chat sends the opener once, after the saved chat loads.
+	expect(chat).toMatch(/ui\.storyAsk\.projectId === project\?\.project_id\) \{ mode = 'story'; open = true; \}/);
+	const story = read('src/lib/ui/chat/StoryChat.svelte');
+	expect(story).toMatch(/if \(!loaded \|\| ask\?\.projectId !== projectId \|\| busy\) return;\s+ui\.storyAsk = null;/);
+	// Once the series card is written the page takes the linked project and the chat asks for the cards.
+	expect(story).toMatch(/part\.output\.tool === 'write_series'[\s\S]{0,160}ui\.adoptIfOpen\(project\)[\s\S]{0,80}SERIES_MADE_FOLLOW_UP/);
+});
+
+test('a series card for a show already in Notion asks Use it or Make a new one, and Write all never picks (V1S-570)', () => {
+	const card = read('src/lib/ui/chat/NotionWriteCard.svelte');
+	expect(card).toContain('{#if card.existing}');
+	expect(card).toContain("onclick={() => choose('use')}");
+	expect(card).toContain("onclick={() => choose('new')}");
+	const story = read('src/lib/ui/chat/StoryChat.svelte');
+	expect(story).toContain('!part.output.existing), (part) => writeCard(part))');
+	expect(story).toMatch(/if \(existing && !choice\) return \{ ok: false/);
+});
+
+test('the Agent shows it is working: in the Story chat and on the pitch (V1S-570)', () => {
+	const story = read('src/lib/ui/chat/StoryChat.svelte');
+	expect(story).toContain('const activity = $derived(agentActivity(chat.messages, chat.status));');
+	expect(story).toContain('{#if activity}<ThinkingLine label={activity} />{/if}');
+	expect(pitch).toContain("{#if agentWork.busy === 'pitch'}<ThinkingLine");
+	const line = read('src/lib/ui/chat/ThinkingLine.svelte');
+	expect(line).not.toMatch(/border(-(top|bottom|left|right|width|style|color))?\s*:|outline|dashed/);
+	expect(line).toContain('var(--color-agent-purple)');
+	expect(line).toContain('prefers-reduced-motion');
 });
