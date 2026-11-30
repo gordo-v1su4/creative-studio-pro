@@ -10,7 +10,7 @@
 	import { agentWork } from '$lib/ui/story/agent-work.svelte';
 	import { ui } from '$lib/ui/app-state.svelte';
 	import { buildStoryOpener } from '$lib/domain/front-door';
-	import ThinkingLine from '$lib/ui/chat/ThinkingLine.svelte';
+	import AgentStatus from '$lib/ui/story/AgentStatus.svelte';
 
 	let { project, onUpdated }: { project: Project; onUpdated: (project: Project) => void } = $props();
 
@@ -95,13 +95,13 @@
 </script>
 
 <section class="pitch" aria-label="Logline pitch">
-	{#if agentWork.busy === 'pitch'}<ThinkingLine label={rounds.length ? 'Pitching three more…' : 'Pitching three loglines…'} />{/if}
 	{#if !rounds.length}
 		<div class="invite">
 			<span class="cp kicker">No idea yet?</span>
 			<span class="d">The Agent pitches three loglines to react to. Pick one and it drafts the brief from it.</span>
 			<button type="button" class="key agent" disabled={working} onclick={() => void agentWork.pitch(project)}>{agentWork.busy === 'pitch' ? 'Pitching…' : 'Pitch three loglines'}</button>
 		</div>
+		<AgentStatus projectId={project.project_id} keys={['pitch']} />
 	{:else}
 		<div class="top">
 			<span class="cp kicker">Pitch · round {at + 1}</span>
@@ -125,6 +125,8 @@
 			<label class="sr" for="pitch-off">What is off about these</label>
 			<input id="pitch-off" bind:value={off} placeholder="None of these? Say what's off" maxlength="600" disabled={working} />
 		</form>
+		<!-- Three more, a pick, and the brief the pick drafts: what the Agent is doing, then what came of it and what's next. -->
+		<AgentStatus projectId={project.project_id} keys={['pitch', 'pick', 'brief']} />
 
 		{#if pickedPitch && !project.series}
 			<div class="qt story">
@@ -149,6 +151,7 @@
 					<button type="button" class="key agent" disabled={working || !fits.ok} onclick={() => picked && void agentWork.teaserFor(project, picked.round, picked.index, target)} title="The Agent writes one teaser prompt for the pick and checks it. Nothing is rendered.">{live ? 'Writing…' : 'Write teaser'}</button>
 				{/if}
 			</div>
+			<AgentStatus projectId={project.project_id} keys={['teaser']} />
 			{#if blueprint && !live}
 				<details class="prompt">
 					<summary class="cp">The teaser prompt · {blueprint.logline}</summary>

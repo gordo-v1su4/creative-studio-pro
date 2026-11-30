@@ -14,7 +14,8 @@ import { ui } from '$lib/ui/app-state.svelte';
  */
 
 export type BriefFields = Pick<BriefVersion, 'title' | 'logline' | 'format' | 'tone_visual_rules' | 'must_haves' | 'must_nots' | 'success_criteria'>;
-export type AgentLine = { id: number; projectId: string; text: string; state: 'doing' | 'done' | 'failed' };
+/** `key`: the action it belongs to ("pitch", "pick", "brief", "propose:scenes"…), so the page can show it where that action was asked. */
+export type AgentLine = { id: number; projectId: string; text: string; state: 'doing' | 'done' | 'failed'; key: string };
 export type TeaserIssue = { rule: string; severity: 'error' | 'warning'; match: string; message: string };
 type Answer<T> = ({ ok: true; data: T } & Record<string, unknown>) | { ok: false; error?: { message?: string } };
 
@@ -44,9 +45,15 @@ class AgentWork {
 
 	linesFor(projectId: string): AgentLine[] { return this.lines.filter((line) => line.projectId === projectId).slice(-12); }
 
-	private say(projectId: string, text: string): number {
+	/** The newest line for a project, when it belongs to one of these actions (a key or a "propose:" style prefix). */
+	lineFor(projectId: string, keys: string[]): AgentLine | null {
+		const last = this.lines.findLast((line) => line.projectId === projectId) ?? null;
+		return last && keys.some((key) => last.key === key || last.key.startsWith(`${key}:`)) ? last : null;
+	}
+
+	private say(projectId: string, text: string, key = ''): number {
 		const id = this.next++;
-		this.lines = [...this.lines.slice(-40), { id, projectId, text, state: 'doing' }];
+		this.lines = [...this.lines.slice(-40), { id, projectId, text, state: 'doing', key }];
 		return id;
 	}
 	private settle(id: number, text: string, state: 'done' | 'failed') {
@@ -57,7 +64,7 @@ class AgentWork {
 	private async run(project: Project, key: string, doing: string, work: () => Promise<{ project: Project | null; said: string }>): Promise<Project | null> {
 		if (this.busy) return null;
 		this.busy = key;
-		const line = this.say(project.project_id, doing);
+		const line = this.say(project.project_id, doing, key);
 		try {
 			const { project: next, said } = await work();
 			this.settle(line, said, 'done');

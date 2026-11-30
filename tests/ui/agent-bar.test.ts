@@ -10,13 +10,17 @@ const bar = page.slice(page.indexOf('<div class="topbar'), page.indexOf('<!-- Wo
 
 test('the top bar holds a glass Agent bar that reads "Agent · Ask, or hold V to talk"', () => {
 	expect(bar).toContain('class={[\'agentbar\'');
-	expect(bar).toContain('<span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>');
+	// At rest it reads "Agent · Ask, or hold V to talk"; while the Agent works the hint says what it is doing (Live chat 5).
+	expect(bar).toContain("<span class={['cp who', agentWorking && 'shimmer']}>Agent</span><span class={['hint', agentDoing && 'doing']} aria-live=\"polite\">{agentDoing ?? 'Ask, or hold V to talk'}</span>");
 	expect(page).toMatch(/\.agentbar \{[^}]*background: var\(--agent-glass\);[^}]*backdrop-filter: blur\(/);
 	// Plain text at rest, like the stages; a box only on hover (Look fix 1).
 	expect(css).toContain('--agent-glass: transparent;');
 	expect(page).toMatch(/\.agentbar:hover \{ background: oklch\(/);
 	// The purple mark brightens when the Agent has something to say, and never glows (Look fix 3).
-	expect(page).toContain('.agent-mark.news { opacity: 1; }');
+	// Live chat 5: dim at rest, brighter with news, fully on while the Agent works; it never pulses.
+	expect(page).toContain('.agent-mark.news { opacity: .7; }');
+	expect(page).toContain('.agent-mark.working { opacity: 1; }');
+	expect(page).not.toMatch(/\.agent-mark[^{]*\{[^}]*animation/);
 	expect(page).not.toMatch(/\.agent-mark[^{]*\{[^}]*box-shadow/);
 });
 
