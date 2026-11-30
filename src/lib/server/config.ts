@@ -13,6 +13,7 @@ import { createStoryBuilder } from '$lib/server/story-builder';
 import type { StoryBuilder } from '$lib/server/story-builder';
 import { AppSettingsStore, appSettingsPath, notionSettingsView, notionTokenFrom, type NotionSettingsView } from '$lib/server/app-settings';
 import { SeriesStore } from '$lib/server/series';
+import { LiveChatLedger } from '$lib/server/live-chat';
 import { createOpenAICompatibleClient, resolveAgentModel } from '$lib/server/model-provider';
 import type { ModelResolution, ProviderEnvironment, RaycastBridgeAccess } from '$lib/server/model-provider';
 import type { ModelSettingsDeps } from '$lib/server/model-settings';
@@ -202,6 +203,20 @@ export function getSfxGenerator(): SoundEffectGenerator | null {
 export async function getSfxFolder(): Promise<string | null> {
 	const settings = await getAppSettingsStore().read();
 	return settings.sfx_folder?.trim() || env.CSP_SFX_DIR?.trim() || null;
+}
+
+// --- Live chat (ADR 0014) ---
+
+/** The OpenAI project key for GPT-Live. Server-side only; null means no Live chat at all. */
+export function getOpenAIKey(): string | null {
+	return env.CSP_OPENAI_API_KEY?.trim() || null;
+}
+
+let cachedLedger: LiveChatLedger | null = null;
+/** The Live chat cost ledger, beside the app settings (never inside a project). */
+export function getLiveChatLedger(): LiveChatLedger {
+	cachedLedger ??= new LiveChatLedger(joinPath(dirname(getAppSettingsStore().path), 'live-chat-ledger.json'));
+	return cachedLedger;
 }
 
 /** Animate's dependencies. */

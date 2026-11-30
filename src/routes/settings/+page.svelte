@@ -6,6 +6,7 @@
 	import GenerationSettings from '$lib/ui/settings/GenerationSettings.svelte';
 	import SfxSettings from '$lib/ui/settings/SfxSettings.svelte';
 	import NotionSettings from '$lib/ui/settings/NotionSettings.svelte';
+	import LiveChatSettings from '$lib/ui/settings/LiveChatSettings.svelte';
 
 	const stateColor: Record<CapabilityState, string> = {
 		available: 'var(--color-gate-approved)',
@@ -76,6 +77,7 @@
 		<GenerationSettings />
 		<SfxSettings />
 		<NotionSettings />
+		<LiveChatSettings />
 
 		<div class="meta-label mt-8">Endpoint configuration</div>
 		<p class="mt-1 text-text-muted">
