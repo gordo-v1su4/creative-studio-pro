@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import type { Cut, CutEntry, Marker, MarkerKind, ProductionState } from './schemas';
+import type { Cut, CutEntry, Marker, MarkerKind, ProductionState, StoryCard } from './schemas';
+import { keyframeOf, PROMPT_PENDING, SHOT_SIZES, SPEC_MAX_S, SPEC_MIN_S, specLine, type ShotSpec } from './shot-spec';
+import { slateAssetId } from './slate';
+import { defaultLinks } from './spine';
 import type { TakeResult } from './takes';
 import { cutsOf } from './cuts';
 import { frameAt, markersOf } from './markers';
@@ -47,11 +50,27 @@ export const usdText = (usd: number) => (usd < 0.01 ? 'under $0.01' : `$${usd.to
 
 // --- The reply -------------------------------------------------------------------------------------------------
 
-export const EDITOR_MOVE_OPS = ['trim', 'drop', 'move', 'split', 'speed'] as const;
+export const EDITOR_MOVE_OPS = ['trim', 'drop', 'move', 'split', 'speed', 'insert'] as const;
 export const EDITOR_NOTE_KINDS = ['note', 'technical', 'continuity'] as const;
 
 const frame = z.number().int().min(1).max(1_000_000);
 const why = z.string().trim().max(400).default('');
+
+/** A missing shot the Editor wants (E6): its title and a shot spec, written from what it says the shot should show. */
+export const missingShotSchema = z.object({
+	title: z.string().trim().min(1).max(200),
+	size: z.enum(SHOT_SIZES).catch('MS'),
+	angle: z.string().trim().max(200).default('eye level'),
+	subjects: z.array(z.string().trim().min(1).max(120)).max(8).default([]),
+	action: z.string().trim().min(1).max(1500),
+	dialogue: z.string().trim().max(2000).default(''),
+	location: z.string().trim().max(300).default(''),
+	light: z.string().trim().max(300).default(''),
+	camera_move: z.string().trim().max(300).default(''),
+	/** Its planned length in the cut, seconds. */
+	duration_s: z.number().min(0.5).max(SPEC_MAX_S)
+});
+export type MissingShot = z.infer<typeof missingShotSchema>;
 
 /** One move, as Gemini writes it: an entry of the list it watched (1-based) and what to do to it. */
 export const editorMoveSchema = z.object({
@@ -62,6 +81,7 @@ export const editorMoveSchema = z.object({
 	before: z.number().int().min(1).max(200).nullish(),
 	at_frame: frame.nullish(),
 	points: z.array(z.object({ x: z.number().min(0).max(1), rate: z.number().min(0).max(10) })).max(8).nullish(),
+	shot: missingShotSchema.nullish(),
 	why
 });
 export type EditorMove = z.infer<typeof editorMoveSchema>;
@@ -96,9 +116,26 @@ export const EDITOR_REPLY_JSON_SCHEMA = {
 					entry: { type: 'integer', description: 'The entry number in the list as watched.' },
 					in_frame: { type: 'integer', description: 'trim: first take frame to keep.' },
 					out_frame: { type: 'integer', description: 'trim: last take frame to keep.' },
-					before: { type: ['integer', 'null'], description: 'move: the entry to put it just before; null for the end.' },
+					before: { type: ['integer', 'null'], description: 'move: the entry to put it just before; null for the end. insert: the entry the missing shot goes just before; null for the end (then entry is the one it follows).' },
 					at_frame: { type: 'integer', description: 'split: the first take frame of the second half.' },
 					points: { type: 'array', description: 'speed: x 0..1 across the kept span, rate 1..4.', items: { type: 'object', properties: { x: { type: 'number' }, rate: { type: 'number' } }, required: ['x', 'rate'] } },
+					shot: {
+						type: 'object',
+						description: 'insert: the missing shot, as a shot spec.',
+						properties: {
+							title: { type: 'string' },
+							size: { type: 'string', enum: [...SHOT_SIZES] },
+							angle: { type: 'string' },
+							subjects: { type: 'array', items: { type: 'string' } },
+							action: { type: 'string', description: 'One or two sentences: what happens, in order.' },
+							dialogue: { type: 'string' },
+							location: { type: 'string' },
+							light: { type: 'string' },
+							camera_move: { type: 'string' },
+							duration_s: { type: 'number', description: 'Its length in the cut, seconds.' }
+						},
+						required: ['title', 'size', 'action', 'duration_s']
+					},
 					why: { type: 'string' }
 				},
 				required: ['op', 'entry', 'why']
@@ -206,7 +243,29 @@ type Spot = { orig: number; source_s: number };
 
 const NOTE_MAX = 400;
 const clip = (text: string) => (text.length > NOTE_MAX ? `${text.slice(0, NOTE_MAX - 1)}…` : text);
-const OP_LABEL: Record<EditorMove['op'], string> = { trim: 'Trim', drop: 'Drop', move: 'Move', split: 'Split', speed: 'Speed' };
+const OP_LABEL: Record<EditorMove['op'], string> = { trim: 'Trim', drop: 'Drop', move: 'Move', split: 'Split', speed: 'Speed', insert: 'Missing shot' };
+
+/** The board shot for a missing shot (E6): off the spine, in the scene it sits in, with its spec waiting for approval. */
+export function missingShotCard(production: ProductionState, shot: MissingShot, input: { card_id: string; group_id: string | undefined; why: string; now: string }): StoryCard {
+	const spec: ShotSpec = {
+		size: shot.size, angle: shot.angle || 'eye level', subjects: shot.subjects, action: shot.action, dialogue: shot.dialogue,
+		location: shot.location, light: shot.light || 'night', camera_move: shot.camera_move,
+		duration_s: Math.min(SPEC_MAX_S, Math.max(SPEC_MIN_S, Math.round(shot.duration_s * 2) / 2))
+	};
+	return {
+		card_id: input.card_id,
+		order: production.cards.reduce((max, card) => Math.max(max, card.order + 1), 0),
+		title: shot.title,
+		beat: specLine(spec).slice(0, 4000),
+		purpose: (input.why || 'The Editor found this shot missing from the cut.').slice(0, 1000),
+		duration_ms: Math.round(Math.min(120, Math.max(0.5, shot.duration_s)) * 1000),
+		image_prompt: keyframeOf(spec).slice(0, 5000),
+		video_prompt: PROMPT_PENDING,
+		status: 'draft',
+		...(input.group_id ? { group_id: input.group_id } : {}),
+		fit: { target_min: 1, at: input.now, lint: { rounds: 0, fixed: 0, remaining: 0 }, spec, ...(shot.dialogue ? { dialogue: shot.dialogue } : {}) }
+	};
+}
 
 /** Where a program time of a cut falls: which entry, and how far into its take. */
 function spotAt(entries: readonly CutEntry[], program_s: number): Spot {
@@ -263,6 +322,7 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 	const dropped = new Set<number>();
 	const splits = new Map<number, number>();
 	const reorders: Array<{ orig: number; before: number | null }> = [];
+	const inserts: Array<{ at: number; before: number | null; card: StoryCard; entry: CutEntry }> = [];
 	const changes: Array<{ move: EditorMove; orig: number; at_s: number | null }> = [];
 	const skipped: Array<{ move: EditorMove; reason: string }> = [];
 	const toSeconds = (orig: number, take_frame: number) => (take_frame - 1) / input.watched[orig].fps;
@@ -276,7 +336,18 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 		if (orig < 0 || orig >= work.length) { skip(`there is no entry ${move.entry}`); continue; }
 		const entry = work[orig];
 		const take = input.watched[orig];
-		if (move.op === 'trim') {
+		if (move.op === 'insert') {
+			if (!move.shot) { skip('a missing shot needs its shot'); continue; }
+			const before = move.before ?? null;
+			if (before !== null && (before < 1 || before > work.length)) { skip(`there is no entry ${before} to put it before`); continue; }
+			const neighbour = before === null ? orig : before - 1;
+			const card_id = newId();
+			const group_id = production.cards.find((card) => card.card_id === watched[neighbour].card_id)?.group_id;
+			const card = missingShotCard({ ...production, cards: [...production.cards, ...inserts.map((i) => i.card)] }, move.shot, { card_id, group_id, why: move.why, now });
+			const at = -1 - inserts.length;
+			inserts.push({ at, before: before === null ? null : before - 1, card, entry: { entry_id: newId(), card_id, asset_id: slateAssetId(card_id), in_s: 0, out_s: card.duration_ms / 1000 } });
+			changes.push({ move, orig: at, at_s: 0 });
+		} else if (move.op === 'trim') {
 			if (take.slate) { skip('a missing shot has no take to trim'); continue; }
 			const end = take.duration_s ?? Number.POSITIVE_INFINITY;
 			const in_s = move.in_frame ? toSeconds(orig, move.in_frame) : entry.in_s;
@@ -329,6 +400,12 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 		}
 		pieces = [...rest.slice(0, index), ...moving, ...rest.slice(index)];
 	}
+	// Missing shots go just before the entry named (wherever it moved to, even if it is dropped next), else at the end.
+	for (const insert of inserts) {
+		const target = insert.before === null ? -1 : pieces.findIndex((piece) => piece.orig === insert.before);
+		const index = target >= 0 ? target : pieces.length;
+		pieces = [...pieces.slice(0, index), { orig: insert.at, entry: insert.entry }, ...pieces.slice(index)];
+	}
 	pieces = pieces.filter((piece) => !dropped.has(piece.orig));
 	if (!pieces.length) return { ok: false, message: 'The Editor’s moves would leave the cut empty; nothing was made' };
 
@@ -343,7 +420,8 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 	for (const marker of operatorMarkers) add(pin(spotAt(watched, marker.frame / marker.fps)), marker.kind, marker.author, marker.note, marker.state);
 	for (const { move, orig, at_s } of changes) {
 		const spot = { orig, source_s: at_s ?? work[orig].in_s };
-		add(pin(spot), 'change', 'editor', `${OP_LABEL[move.op]} ${input.watched[orig].code}${move.why ? `: ${move.why}` : ''}`);
+		const name = orig < 0 ? `“${move.shot?.title ?? 'untitled'}”` : input.watched[orig].code;
+		add(pin(spot), 'change', 'editor', `${OP_LABEL[move.op]} ${name}${move.why ? `: ${move.why}` : ''}`);
 	}
 	for (const note of input.reply.notes) {
 		const orig = note.entry - 1;
@@ -372,7 +450,16 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 		created_at: now,
 		updated_at: now
 	};
-	return { ok: true, production: { ...production, cuts: [...cutsOf(production), copy] } };
+	const cards = inserts.map((insert) => insert.card);
+	return {
+		ok: true,
+		production: {
+			...production,
+			// Pin the spine first, so the new shots stay off it (as a dropped file's do).
+			...(cards.length ? { links: production.links ?? defaultLinks(production.cards), cards: [...production.cards, ...cards] } : {}),
+			cuts: [...cutsOf(production), copy]
+		}
+	};
 }
 
 

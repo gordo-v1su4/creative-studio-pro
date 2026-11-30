@@ -24,13 +24,14 @@ Only these moves, each on an entry of the list as you watched it (the numbers ne
 - **move**: put the entry just before another entry (`before`), or at the end (`before: null`).
 - **split**: cut the entry in two at a take frame (`at_frame` is the first frame of the second half), so something can go between or one half can move. At most one split per entry.
 - **speed**: a speed-up over the whole kept span, as points across it (`x` from 0 at the first kept frame to 1 at the last, `rate` from 1 to 4). One point is a constant speed; two or more ramp between them. Never slow anything down.
+- **insert**: a missing shot, a shot the cut needs that was never made. It goes just before entry `before` (or at the end, after `entry`, with `before: null`; give `entry` as the entry it follows either way). Describe it in `shot` as a shot spec: `title`, `size` (ECU, CU, MCU, MS or WS), `angle`, `subjects`, `action` (one or two sentences, what happens in order), `dialogue` if it speaks, `location`, `light`, `camera_move`, and `duration_s`, its length in the cut. It plays as a text card in your copy and goes on the board to be made. Only insert what the story can't do without.
 
 Change only what makes the cut better. A pass with three good moves beats one with twenty small ones. Don't move something just to have moved it.
 
 ## What you leave as notes
 
 A note is pinned at an entry and a take frame. Each has a kind:
-- **note**: anything you'd tell the director: a better payoff (a late reveal, someone out of frame, a stronger angle), a beat that doesn't land, a place a missing shot belongs and what it would show.
+- **note**: anything you'd tell the director: a better payoff (a late reveal, someone out of frame, a stronger angle), a beat that doesn't land.
 - **technical**: a take that's wrong in itself: a warped hand or face, a frozen or stuttering stretch, a bad first frame, a lip-sync slip, a glitch. Say what and where; the fix goes into its next take.
 - **continuity**: a break between shots: wardrobe, props, eyeline, screen direction, light or time of day.
 - **change**: leave these to the app. It pins one at every move you make, with your reason.

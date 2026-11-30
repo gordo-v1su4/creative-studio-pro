@@ -133,3 +133,49 @@ describe('the edit pass route, on the recorded reply', () => {
 		expect(cutsOf((await store.readProject(project.project_id))!.production)).toHaveLength(1);
 	});
 });
+
+/** The recorded reply with extra moves, hand-made in the same shape (E6, E7). */
+const variant = (extra: { moves?: unknown[]; flags?: unknown[] }) => JSON.stringify({ ...recordedReply, moves: [...recordedReply.moves, ...(extra.moves ?? [])], ...(extra.flags ? { flags: extra.flags } : {}) });
+
+describe('missing shots (E6)', () => {
+	const missing = {
+		op: 'insert', entry: 3, before: 4, why: 'We never see Kai find the drop.',
+		shot: { title: 'Kai finds the drop', size: 'CU', angle: 'high angle', subjects: ['Kai'], action: 'Kai lifts the grate and finds the bag.', location: 'chapel undercroft', duration_s: 2.5 }
+	};
+
+	test('an insert makes a slate entry in the copy and a board shot with its spec, nothing rendered', async () => {
+		const result = await run({ gemini: fakeGemini({ text: variant({ moves: [missing] }) }) });
+		expect(result.status).toBe(200);
+		const after = (await store.readProject(project.project_id))!;
+		const card = after.production.cards.find((c) => c.title === 'Kai finds the drop')!;
+		expect(card).toBeDefined();
+		expect(card.fit?.spec).toMatchObject({ size: 'CU', angle: 'high angle', subjects: ['Kai'], action: 'Kai lifts the grate and finds the bag.', duration_s: 4 });
+		expect(card.fit?.approved_at).toBeUndefined();
+		expect(card.duration_ms).toBe(2500);
+		expect(card.benched).toBeUndefined();
+		// In the scene of the entry it sits before, and off the spine.
+		const neighbour = after.production.cards.find((c) => c.card_id === cut.versions![0].entries[3].card_id)!;
+		expect(card.group_id).toBe(neighbour.group_id);
+		expect(after.production.links?.some((l) => l.from === card.card_id || l.to === card.card_id) ?? false).toBe(false);
+		// No take, no render: the shot is missing until one is made.
+		expect(after.production.assets.some((a) => a.card_id === card.card_id)).toBe(false);
+		expect(after.production.generations?.some((g) => g.card_id === card.card_id) ?? false).toBe(false);
+
+		const copy = cutsOf(after.production).find((c) => c.copied_from?.by === 'editor')!;
+		const at = copy.entries.findIndex((e) => e.card_id === card.card_id);
+		expect(copy.entries[at]).toMatchObject({ asset_id: `slate-${card.card_id}`, in_s: 0, out_s: 2.5 });
+		expect(copy.entries[at + 1].entry_id).toBe(cut.versions![0].entries[3].entry_id);
+		expect(markersOf(copy, 1).some((m) => m.kind === 'change' && m.note.startsWith('Missing shot “Kai finds the drop”'))).toBe(true);
+		// The operator's cut has no slate.
+		expect(cutsOf(after.production).find((c) => c.cut_id === cut.cut_id)!.entries.some((e) => e.card_id === card.card_id)).toBe(false);
+	});
+
+	test('an insert with no shot, or before an entry that is not there, is left out and said why', async () => {
+		const result = await run({ gemini: fakeGemini({ text: variant({ moves: [{ ...missing, shot: null }, { ...missing, before: 99 }] }) }) });
+		expect(result.status).toBe(200);
+		const after = (await store.readProject(project.project_id))!;
+		expect(after.production.cards.some((c) => c.title === 'Kai finds the drop')).toBe(false);
+		const copy = cutsOf(after.production).find((c) => c.copied_from?.by === 'editor')!;
+		expect(markersOf(copy, 1).filter((m) => m.note.startsWith('Not applied') && m.note.includes('Missing shot'))).toHaveLength(2);
+	});
+});
