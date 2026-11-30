@@ -87,6 +87,7 @@ describe('the free chat route', () => {
 		const config = join(import.meta.dir, '../../src/lib/server/config.ts');
 		mock.module(config, () => ({
 			getProjectStore: () => store,
+			getProjectRoot: () => root,
 			getSeriesStore: () => ({ read: async () => null }),
 			getNotionToken: async () => null,
 			resolveProjectModel: async () => ({ ok: true, connection: { choice: { provider: 'kimi', model: 'k3', base_url: null }, baseURL: FAKE, apiKey: 'fake' } })
