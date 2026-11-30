@@ -188,3 +188,10 @@ test('liveInstructions fills the fields below the line', () => {
 	expect(text).toContain('Show: BLR. Project: TR130 (Cold Open). Stage: Cut.\n# On screen now');
 	expect(text).not.toContain('The instructions for GPT-Live');
 });
+
+test('the voice is given only the steering moves, each handed to the app (Live chat 8)', () => {
+	const text = liveInstructions(PROMPT, { show: 'BLR', project: 'TR130', stage: 'Cut', screen_context: '' });
+	expect(text).not.toContain('{{steering}}');
+	const moves = text.split('These are the only moves:\n\n')[1].split('\n\n')[0].split('\n');
+	expect(moves.map((line) => line.split(':')[0])).toEqual(['- play', '- pause', '- seek', '- go to stage', '- open shot', '- open scene', '- select take', '- mark pick', '- undo']);
+});

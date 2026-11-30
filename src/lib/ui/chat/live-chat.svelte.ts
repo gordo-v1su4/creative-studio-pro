@@ -1,6 +1,12 @@
 import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
+import { parseSteering } from '$lib/domain/live-steering';
+import { isWatchAsk, watchRefusal } from '$lib/domain/live-watch';
+import { buildStoryOpener, loglineChoice, loglinePickCommentary } from '$lib/domain/front-door';
+import { isLoglinesCard, type LoglinesCard } from '$lib/domain/logline-card';
+import { ui } from '$lib/ui/app-state.svelte';
 import { screenNow } from '$lib/ui/screen-now.svelte';
+import { liveSteering } from '$lib/ui/live-steering.svelte';
 
 /**
  * Live chat in the browser (ADR 0014, ticket 6 #93 / V1S-571). One call at a time:
@@ -20,6 +26,10 @@ import { screenNow } from '$lib/ui/screen-now.svelte';
  * meanwhile (GPT-Live acknowledges by itself, and a running job keeps the call from counting as quiet). The answer
  * goes back with `session.commentary.append` only once the Story chat has the turn on screen, so the voice says
  * "up" only when it is.
+ *
+ * Steering (ticket 8 #95 / V1S-573): GPT-Live has no tools of its own, so a move is handed over the same way. When
+ * the operator's words are a move (`parseSteering`), the app does it at once (ui/live-steering) and the commentary
+ * says what happened; the Agent is not called.
  */
 export type LiveState = 'off' | 'connecting' | 'on' | 'closing';
 
@@ -34,6 +44,8 @@ const LAND_WAIT_MS = 5000;
 const LAND_WAIT_OPEN_MS = 60_000;
 /** The browser stops waiting for a delegated job a little after the server would give up on it. */
 const DELEGATION_WAIT_MS = 200_000;
+/** A watch job (ticket 9) reads stills, which a slow model takes longer over; the server gives up at 240 s. */
+const WATCH_WAIT_MS = 270_000;
 
 class LiveChat {
 	available = $state(false);
@@ -107,6 +119,7 @@ class LiveChat {
 		this.chatUsd = 0;
 		this.projectId = projectId;
 		this.delegatedAt = 0;
+		liveSteering.reset();
 		let mic: MediaStream | null = null;
 		let pc: RTCPeerConnection | null = null;
 		const dropOwn = () => { mic?.getTracks().forEach((track) => track.stop()); pc?.close(); };
@@ -265,12 +278,22 @@ class LiveChat {
 			await this.saveTurns();
 			const { task, turn_ids } = delegationTask(this.transcript?.all() ?? [], since);
 			if (!task) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
-			const response = await fetch(`/api/projects/${projectId}/live-chat/delegate`, {
-				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(DELEGATION_WAIT_MS),
+			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
+			const moves = parseSteering(task);
+			if (moves) return answer(await liveSteering.run(moves));
+			// "The second one" (ticket 10): a pick from the newest loglines card builds the story, as the typed pick does.
+			const choice = loglineChoice(task);
+			const picked = choice === null ? null : await this.pickLogline(projectId, choice);
+			if (picked) return answer(picked);
+			// "Let me watch it" (ticket 9): the stretch of the cut around the playhead goes to the Agent as stills.
+			const watch = isWatchAsk(task);
+			const response = await fetch(`/api/projects/${projectId}/live-chat/${watch ? 'watch' : 'delegate'}`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(watch ? WATCH_WAIT_MS : DELEGATION_WAIT_MS),
 				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen: screenNow.payload() })
 			});
-			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number }; error?: { message: string } } | null;
+			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number }; error?: { message: string; code?: string } } | null;
 			if (attempt !== this.attempt) return;
+			if (watch && (result?.error?.code === 'NO_IMAGES' || result?.error?.code === 'NO_CUT')) return answer(watchRefusal(result.error.message));
 			if (!result?.ok || !result.data) return answer(commentaryFor({ ok: false, error: result?.error?.message ?? `the request failed (${response.status})` }));
 			const landing = this.landed(result.data.turn.id);
 			this.savedTurns += 1; // the open Story chat reloads its thread, then reports what it shows
@@ -281,6 +304,22 @@ class LiveChat {
 			this.working = Math.max(0, this.working - 1);
 			this.lastSpeechAt = Date.now();
 		}
+	}
+
+	/**
+	 * A spoken pick: the newest loglines card in the shown thread, and the pitch at `index` (-1: the last) sent to the
+	 * Story chat as "Build the story from the pick". Null when no loglines card is there (the words go to the Agent).
+	 */
+	private async pickLogline(projectId: string, index: number): Promise<string | null> {
+		const result = await fetch(`/api/projects/${projectId}/agent/chat/thread`).then((r) => r.json()).catch(() => null) as { ok: boolean; data?: { thread: { turns: { parts: { output?: unknown }[] }[] } } } | null;
+		const card = result?.data?.thread.turns.flatMap((turn) => turn.parts).map((part) => part.output).filter(isLoglinesCard).at(-1) as LoglinesCard | undefined;
+		if (!card) return null;
+		const at = index < 0 ? card.pitches.length - 1 : index;
+		const pitch = card.pitches[at];
+		if (!pitch) return loglinePickCommentary({ count: card.pitches.length });
+		ui.chatOpen = true;
+		ui.storyAsk = { projectId, text: buildStoryOpener({ logline: pitch.logline, description: pitch.description ?? '' }) };
+		return loglinePickCommentary({ index: at, logline: pitch.logline });
 	}
 
 	private async reportUsage(usage: LiveUsage | null, closed: boolean) {

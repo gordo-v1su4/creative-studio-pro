@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { screenNow } from '$lib/ui/screen-now.svelte';
+	import { liveSteering } from '$lib/ui/live-steering.svelte';
 	/**
 	 * The viewer (CONTEXT.md: Viewer): the full-size player that opens over the work from any shot or take.
 	 * One take plays straight from its 480p proxy in a plain video element, so nothing has to be decoded
@@ -114,6 +115,17 @@
 		video.currentTime = Math.min(length, Math.max(0, to));
 		time = video.currentTime;
 	}
+
+	// Live chat 8: the voice shows a take here, and plays, pauses and seeks a video take.
+	$effect(() => liveSteering.provide('take', (cardId, takeId) => { shotId = cardId; chosen = takeId ? { shot: cardId, take: takeId } : null; }));
+	const isVideo = $derived(shown?.kind === 'video');
+	$effect(() => {
+		if (!isVideo) return;
+		return liveSteering.player({
+			surface: 'viewer', playing: () => playing, time: () => time, length: () => length,
+			play: () => { playing = true; }, pause: () => { playing = false; rate = 1; }, seek
+		});
+	});
 
 	function key(event: KeyboardEvent) {
 		const target = event.target as HTMLElement | null;
