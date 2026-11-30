@@ -1,4 +1,5 @@
 import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
+import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 
 /**
@@ -13,6 +14,12 @@ import { screenNow } from '$lib/ui/screen-now.svelte';
  *
  * While on: both sides' speech is saved into the project's conversation as spoken turns, and GPT-Live's usage goes
  * to the server's cost ledger, which answers "this chat" and "today".
+ *
+ * Delegation (ticket 7 #94 / V1S-572): `session.delegation.created` hands a job to the Agent. The task is what the
+ * operator said since the last hand-over; the server runs it as an ordinary Agent turn. The voice keeps talking
+ * meanwhile (GPT-Live acknowledges by itself, and a running job keeps the call from counting as quiet). The answer
+ * goes back with `session.commentary.append` only once the Story chat has the turn on screen, so the voice says
+ * "up" only when it is.
  */
 export type LiveState = 'off' | 'connecting' | 'on' | 'closing';
 
@@ -21,6 +28,10 @@ const SAVE_AFTER_MS = 1500;
 const QUIET_CHECK_MS = 5000;
 /** How long after the answer we wait for `session.started` before giving up. */
 const START_WAIT_MS = 20_000;
+/** How long a delegated result may take to show in the open Story chat before the voice is told it isn't on screen. */
+const LAND_WAIT_MS = 5000;
+/** The browser stops waiting for a delegated job a little after the server would give up on it. */
+const DELEGATION_WAIT_MS = 200_000;
 
 class LiveChat {
 	available = $state(false);
@@ -33,6 +44,8 @@ class LiveChat {
 	ended = $state<string | null>(null);
 	/** Goes up each time spoken turns are saved, so the open chat reloads its thread. */
 	savedTurns = $state(0);
+	/** Delegated jobs the Agent is working on right now. */
+	working = $state(0);
 	projectId = $state<string | null>(null);
 
 	private pc: RTCPeerConnection | null = null;
@@ -50,6 +63,11 @@ class LiveChat {
 	private loaded = false;
 	/** Which start is current; see `start`. */
 	private attempt = 0;
+	/** Where the last hand-over was in the call (ms); the next task is what was said after it. */
+	private delegatedAt = 0;
+	/** Turn ids the Story chat has on screen, and those waiting to land. */
+	private onScreen = new Set<string>();
+	private landing = new Map<string, () => void>();
 
 	get warning() { return this.todayUsd >= this.warnUsd && this.warnUsd > 0; }
 
@@ -84,6 +102,7 @@ class LiveChat {
 		this.ended = null;
 		this.chatUsd = 0;
 		this.projectId = projectId;
+		this.delegatedAt = 0;
 		let mic: MediaStream | null = null;
 		let pc: RTCPeerConnection | null = null;
 		const dropOwn = () => { mic?.getTracks().forEach((track) => track.stop()); pc?.close(); };
@@ -162,6 +181,8 @@ class LiveChat {
 		this.pc?.close();
 		if (this.audio) this.audio.srcObject = null;
 		this.mic = this.pc = this.channel = this.audio = null;
+		for (const resolve of this.landing.values()) resolve();
+		this.landing.clear();
 		this.sessionId = this.threadId = null;
 		this.transcript = null;
 		this.state = 'off';
@@ -178,14 +199,11 @@ class LiveChat {
 			case 'session.started':
 				this.state = 'on';
 				this.lastSpeechAt = Date.now();
-				this.quietTimer = setInterval(() => { if (isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
+				// A job the Agent is still on isn't quiet: the call stays up however long it takes.
+		this.quietTimer = setInterval(() => { if (!this.working && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
 				return;
 			case 'session.delegation.created':
-				// Ticket 7 hands this to the Agent. Until then the voice says, honestly, that it can't yet.
-				if (event.delegation?.id) this.send({
-					type: 'session.commentary.append', event_id: `csp_${Date.now()}`, delegation_id: event.delegation.id,
-					content: "The Agent can't take work from Live chat yet; that is coming next. Nothing landed on screen. Tell the operator in a few words, and that they can type it to the Agent for now."
-				});
+				if (event.delegation?.id) void this.delegate(event.delegation.id, (event as { offset_ms?: unknown }).offset_ms);
 				return;
 			case 'session.usage.updated':
 				void this.reportUsage(usageOf(event), false);
@@ -202,6 +220,53 @@ class LiveChat {
 		if (this.transcript?.add(event)) {
 			this.lastSpeechAt = Date.now();
 			if (!this.saveTimer) this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.saveTurns(); }, SAVE_AFTER_MS);
+		}
+	}
+
+	/** The Story chat reports what it shows; a delegated turn among them has landed. */
+	shown(projectId: string, ids: string[]) {
+		if (projectId !== this.projectId) return;
+		this.onScreen = new Set(ids);
+		for (const [id, resolve] of this.landing) if (this.onScreen.has(id)) { this.landing.delete(id); resolve(); }
+	}
+
+	/** True once the open Story chat shows the turn; false if it doesn't within a few seconds (the panel is closed). */
+	private landed(turnId: string): Promise<boolean> {
+		if (this.onScreen.has(turnId)) return Promise.resolve(true);
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => { this.landing.delete(turnId); resolve(false); }, LAND_WAIT_MS);
+			this.landing.set(turnId, () => { clearTimeout(timer); resolve(this.onScreen.has(turnId)); });
+		});
+	}
+
+	/** One hand-over: the task from the transcript, the Agent's turn on the server, then the voice's commentary. */
+	private async delegate(delegationId: string, offsetMs: unknown) {
+		const attempt = this.attempt;
+		const projectId = this.projectId;
+		const since = this.delegatedAt;
+		if (typeof offsetMs === 'number') this.delegatedAt = offsetMs;
+		const answer = (content: string) => { if (attempt === this.attempt) this.send({ type: 'session.commentary.append', event_id: `csp_${Date.now()}`, delegation_id: delegationId, content }); };
+		const task = delegationTask(this.transcript?.all() ?? [], since);
+		if (!task || !projectId) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
+		this.working += 1;
+		try {
+			// The spoken words go into the conversation first, so the Agent's turn comes after them.
+			await this.saveTurns();
+			const response = await fetch(`/api/projects/${projectId}/live-chat/delegate`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(DELEGATION_WAIT_MS),
+				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.threadId ?? undefined, task, screen: screenNow.payload() })
+			});
+			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number }; error?: { message: string } } | null;
+			if (attempt !== this.attempt) return;
+			if (!result?.ok || !result.data) return answer(commentaryFor({ ok: false, error: result?.error?.message ?? `the request failed (${response.status})` }));
+			const landing = this.landed(result.data.turn.id);
+			this.savedTurns += 1; // the open Story chat reloads its thread, then reports what it shows
+			answer(commentaryFor({ ok: true, summary: result.data.summary, cards: result.data.cards, landed: await landing }));
+		} catch (cause) {
+			answer(commentaryFor({ ok: false, error: (cause as { name?: string })?.name === 'TimeoutError' ? 'it took too long' : cause instanceof Error ? cause.message : String(cause) }));
+		} finally {
+			this.working = Math.max(0, this.working - 1);
+			this.lastSpeechAt = Date.now();
 		}
 	}
 

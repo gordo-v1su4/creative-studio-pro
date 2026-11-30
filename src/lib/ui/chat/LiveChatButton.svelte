@@ -6,7 +6,8 @@
 	/**
 	 * Live chat in the Agent bar (ADR 0014, #93): one button that turns the spoken chat on and off, and while it runs,
 	 * "this chat $… · today $…", with a warning past the daily amount (a setting). Absent when the server has no
-	 * OpenAI key. `onStart` lets the Agent panel show the conversation the spoken turns go into.
+	 * OpenAI key. While the Agent works on a job the voice handed over (ticket 7), "Agent working" leads it.
+	 * `onStart` lets the Agent panel show the conversation the spoken turns go into.
 	 */
 	let { projectId, onStart }: { projectId: string; onStart?: () => void } = $props();
 	onMount(() => void liveChat.load());
@@ -31,7 +32,7 @@
 		{#if live && busy}
 			<span class="meta">{liveChat.state === 'connecting' ? 'Connecting…' : 'Ending…'}</span>
 		{:else if live}
-			<span class="meta" title={`This chat ${formatUsd(liveChat.chatUsd)}. ${LIVE_PRICE_TEXT}.`}><span class="words">this chat&nbsp;</span>{formatUsd(liveChat.chatUsd)} · {@render today()}</span>
+			<span class="meta" title={`${liveChat.working ? 'The Agent is working on what you asked. ' : ''}This chat ${formatUsd(liveChat.chatUsd)}. ${LIVE_PRICE_TEXT}.`}>{#if liveChat.working}<span class="work">Agent working · </span>{/if}<span class="words">this chat&nbsp;</span>{formatUsd(liveChat.chatUsd)} · {@render today()}</span>
 		{:else if liveChat.error}
 			<span class="meta warn" role="alert" title={liveChat.error}>{liveChat.error}</span>
 		{:else if liveChat.ended && liveChat.projectId === projectId}
@@ -49,6 +50,7 @@
 	.dot.wait { background: var(--color-ink-2); animation: live-pulse 0.8s ease-in-out infinite; }
 	.meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font: 10px var(--font-mono); letter-spacing: 0.04em; }
 	.warn { color: #ffb36b; }
+	.work { color: #b9a8f5; }
 	/* On a phone the words "this chat" go (both amounts and the warning stay); the title still says it. */
 	@media (max-width: 480px) { .words { display: none; } }
 	@keyframes live-pulse { 50% { opacity: 0.35; } }

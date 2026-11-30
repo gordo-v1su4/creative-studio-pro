@@ -1,10 +1,13 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { Chat } from '@ai-sdk/svelte';
 	import { DefaultChatTransport } from 'ai';
 	import { isDriftQuestion } from '$lib/domain/drift';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { isStoryCard, writeInOrder, type StoryCard, type StoryCardWrite } from '$lib/domain/story-card';
+	import { isLoglinesCard, type LoglinesCard as Loglines } from '$lib/domain/logline-card';
 	import NotionWriteCard from './NotionWriteCard.svelte';
+	import LoglinesCard from './LoglinesCard.svelte';
 	import { liveChat } from './live-chat.svelte';
 
 	/**
@@ -33,6 +36,9 @@
 		loadError = null;
 		threadId = result.data.thread.thread_id;
 		target.messages = result.data.thread.turns;
+		// Live chat 7 (#94): once the turns are on screen, the voice may say a delegated result is up.
+		await tick();
+		liveChat.shown(projectId, target.messages.map((message) => message.id));
 	}
 	$effect(() => { void chat; threadId = null; void loadThread('GET'); });
 	function newChat() { if (!busy) void loadThread('POST'); }
@@ -101,6 +107,10 @@
 				{#each message.parts as part, i (i)}
 					{#if part.type === 'text'}
 						<p class="text">{part.text}</p>
+					{:else if isLoglinesCard((part as { output?: unknown }).output)}
+						<LoglinesCard card={(part as { output?: unknown }).output as Loglines} />
+					{:else if part.type === 'tool-pitch_loglines'}
+						<p class="write"><span>Pitching loglines…</span></p>
 					{:else if isCardPart(part)}
 						<NotionWriteCard card={part.output} written={part.output.written} error={failures[part.toolCallId]} writing={!!writing[part.toolCallId]} disabled={busy || writingAll} onWrite={() => void writeCard(part)} />
 					{:else if isWrite(part.type)}
