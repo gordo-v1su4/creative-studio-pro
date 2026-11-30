@@ -254,6 +254,8 @@
 	@media (max-width: 767px) {
 		.kind, .fr { display: none; }
 		.tc { width: 34px; }
+		/* Phone keys are 36px touch targets: the rows grow to hold them, so rows never overlap. */
+		.row { height: 38px; }
 		.acts { width: auto; }
 		.ttl { max-width: 40%; }
 	}
