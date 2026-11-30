@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { formatUsd } from '$lib/domain/live-chat';
+	import { LIVE_PRICE_TEXT, formatUsd } from '$lib/domain/live-chat';
 	import { liveChat } from './live-chat.svelte';
 
 	/**
@@ -17,8 +17,9 @@
 		if (liveChat.state === 'off') onStart?.();
 		liveChat.toggle(projectId);
 	}
-	const over = $derived(liveChat.warning);
 </script>
+
+{#snippet today()}<span class={[liveChat.warning && 'warn']}>today {formatUsd(liveChat.todayUsd)}{liveChat.warning ? ` over ${formatUsd(liveChat.warnUsd)}` : ''}</span>{/snippet}
 
 {#if liveChat.available}
 	<div class="live" aria-live="polite">
@@ -30,11 +31,11 @@
 		{#if live && busy}
 			<span class="meta">{liveChat.state === 'connecting' ? 'Connecting…' : 'Ending…'}</span>
 		{:else if live}
-			<span class="meta" title={`This chat ${formatUsd(liveChat.chatUsd)}. GPT-Live: $0.05 a minute talking, $0.02 a minute in Standby`}><span class="chat-part">chat {formatUsd(liveChat.chatUsd)} · </span><span class={[over && 'warn']}>today {formatUsd(liveChat.todayUsd)}{over ? ` over ${formatUsd(liveChat.warnUsd)}` : ''}</span></span>
+			<span class="meta" title={`This chat ${formatUsd(liveChat.chatUsd)}. ${LIVE_PRICE_TEXT}.`}><span class="words">this chat&nbsp;</span>{formatUsd(liveChat.chatUsd)} · {@render today()}</span>
 		{:else if liveChat.error}
 			<span class="meta warn" role="alert" title={liveChat.error}>{liveChat.error}</span>
 		{:else if liveChat.ended && liveChat.projectId === projectId}
-			<span class="meta" title={liveChat.ended}><span class={[over && 'warn']}>today {formatUsd(liveChat.todayUsd)}{over ? ` over ${formatUsd(liveChat.warnUsd)}` : ''}</span></span>
+			<span class="meta" title={liveChat.ended}>{@render today()}</span>
 		{/if}
 	</div>
 {/if}
@@ -48,8 +49,8 @@
 	.dot.wait { background: var(--color-ink-2); animation: live-pulse 0.8s ease-in-out infinite; }
 	.meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font: 10px var(--font-mono); letter-spacing: 0.04em; }
 	.warn { color: #ffb36b; }
-	/* On a phone the day's total (and its warning) is what matters; this chat's share is in the title. */
-	@media (max-width: 480px) { .chat-part { display: none; } }
+	/* On a phone the words "this chat" go (both amounts and the warning stay); the title still says it. */
+	@media (max-width: 480px) { .words { display: none; } }
 	@keyframes live-pulse { 50% { opacity: 0.35; } }
 	@media (prefers-reduced-motion: reduce) { .dot.on, .dot.wait { animation: none; } }
 </style>

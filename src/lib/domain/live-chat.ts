@@ -16,6 +16,10 @@ export const LIVE_IDLE_TIMEOUT_S = 20;
 export const LIVE_DEFAULT_DAILY_WARN_USD = 2;
 
 export type LiveUsage = { active_seconds: number; paused_seconds: number };
+/** What `GET /api/live-chat` answers: whether Live chat is offered, today's total, and the warning amount. */
+export type LiveStatus = { available: boolean; today_usd: number; daily_warn_usd: number };
+/** The published price, as the app says it. */
+export const LIVE_PRICE_TEXT = `GPT-Live costs $${LIVE_RATE_ACTIVE_PER_MIN.toFixed(2)} a minute talking and $${LIVE_RATE_STANDBY_PER_MIN.toFixed(2)} a minute in Standby`;
 
 const seconds = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { formatUsd } from '$lib/domain/live-chat';
+	import { LIVE_PRICE_TEXT, formatUsd } from '$lib/domain/live-chat';
 	import { liveChat } from '$lib/ui/chat/live-chat.svelte';
 
 	/** Settings → Live chat (ADR 0014, #93): the daily amount past which the Agent bar warns. Shown only with the key. */
@@ -25,7 +25,7 @@
 {#if liveChat.available}
 	<section class="border border-[#29434a] bg-[#11171d] p-5" aria-label="Live chat settings">
 		<div class="meta-label text-[#59d9cf]">LIVE CHAT</div>
-		<p class="mt-2 text-[12px] leading-5 text-[#789da7]">GPT-Live costs $0.05 a minute talking and $0.02 a minute in Standby. Past this amount in a day, the Agent bar shows a warning. Today so far: {formatUsd(liveChat.todayUsd)}.</p>
+		<p class="mt-2 text-[12px] leading-5 text-[#789da7]">{LIVE_PRICE_TEXT}. Past this amount in a day, the Agent bar shows a warning. Today so far: {formatUsd(liveChat.todayUsd)}.</p>
 		<div class="mt-3 flex items-center gap-2">
 			<span class="font-mono text-[12px] text-[#789da7]">$</span>
 			<input class="amount" bind:value={amount} inputmode="decimal" aria-label="Daily warning amount in dollars" />

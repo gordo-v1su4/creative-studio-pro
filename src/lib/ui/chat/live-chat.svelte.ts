@@ -1,4 +1,4 @@
-import { LiveTranscript, isQuiet, usageOf, type LiveUsage } from '$lib/domain/live-chat';
+import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 
 /**
@@ -15,18 +15,19 @@ import { screenNow } from '$lib/ui/screen-now.svelte';
  * to the server's cost ledger, which answers "this chat" and "today".
  */
 export type LiveState = 'off' | 'connecting' | 'on' | 'closing';
-type Status = { available: boolean; today_usd: number; daily_warn_usd: number };
 
 const CLOSE_WAIT_MS = 15_000;
 const SAVE_AFTER_MS = 1500;
 const QUIET_CHECK_MS = 5000;
+/** How long after the answer we wait for `session.started` before giving up. */
+const START_WAIT_MS = 20_000;
 
 class LiveChat {
 	available = $state(false);
 	state = $state<LiveState>('off');
 	chatUsd = $state(0);
 	todayUsd = $state(0);
-	warnUsd = $state(2);
+	warnUsd = $state(LIVE_DEFAULT_DAILY_WARN_USD);
 	error = $state<string | null>(null);
 	/** Why the last call ended, shown until the next one starts. */
 	ended = $state<string | null>(null);
@@ -44,8 +45,11 @@ class LiveChat {
 	private lastSpeechAt = 0;
 	private quietTimer: ReturnType<typeof setInterval> | null = null;
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
-	private closed: (() => void) | null = null;
+	/** Set while `stop` waits for `session.closed`; calling it ends the wait. */
+	private resolveClosed: (() => void) | null = null;
 	private loaded = false;
+	/** Which start is current; see `start`. */
+	private attempt = 0;
 
 	get warning() { return this.todayUsd >= this.warnUsd && this.warnUsd > 0; }
 
@@ -53,7 +57,7 @@ class LiveChat {
 	async load(force = false) {
 		if (this.loaded && !force) return;
 		this.loaded = true;
-		const result = await fetch('/api/live-chat').then((r) => r.json()).catch(() => null) as { ok: boolean; data?: Status } | null;
+		const result = await fetch('/api/live-chat').then((r) => r.json()).catch(() => null) as { ok: boolean; data?: LiveStatus } | null;
 		if (!result?.ok || !result.data) return;
 		this.available = result.data.available;
 		this.todayUsd = result.data.today_usd;
@@ -65,44 +69,66 @@ class LiveChat {
 		else if (this.state === 'on' || this.state === 'connecting') void this.stop('Turned off');
 	}
 
+	/**
+	 * Turns a call on. Each attempt has its own number: `stop` (or a newer attempt) moves the number on, and an attempt
+	 * that wakes from an await to find itself stale releases only what it made itself (its microphone, its connection)
+	 * and leaves the rest alone. So "off" while the microphone prompt or the session request is pending still releases
+	 * the microphone, and off-then-on can't tear down the newer call.
+	 */
 	async start(projectId: string) {
 		if (this.state !== 'off') return;
+		const attempt = ++this.attempt;
+		const stale = () => attempt !== this.attempt;
 		this.state = 'connecting';
 		this.error = null;
 		this.ended = null;
 		this.chatUsd = 0;
 		this.projectId = projectId;
+		let mic: MediaStream | null = null;
+		let pc: RTCPeerConnection | null = null;
+		const dropOwn = () => { mic?.getTracks().forEach((track) => track.stop()); pc?.close(); };
 		try {
-			this.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-			const pc = (this.pc = new RTCPeerConnection());
-			this.audio = new Audio();
-			this.audio.autoplay = true;
-			pc.addEventListener('track', (event) => { if (this.audio) { this.audio.srcObject = new MediaStream([event.track]); void this.audio.play().catch(() => {}); } });
-			pc.addEventListener('connectionstatechange', () => {
-				if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') void this.stop('The connection dropped');
-			});
-			for (const track of this.mic.getAudioTracks()) pc.addTrack(track, this.mic);
-			const channel = (this.channel = pc.createDataChannel('oai-events'));
-			channel.addEventListener('message', (message) => this.onEvent(message.data));
-			channel.addEventListener('close', () => { if (this.state === 'on') void this.stop('The call ended'); });
+			mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+			if (stale()) return dropOwn();
+			const peer = (pc = new RTCPeerConnection());
+			const audio = new Audio();
+			audio.autoplay = true;
+			peer.addEventListener('track', (event) => { if (!stale()) { audio.srcObject = new MediaStream([event.track]); void audio.play().catch(() => {}); } });
+			// "disconnected" is often a passing blip that WebRTC recovers from; only "failed" ends the call.
+			peer.addEventListener('connectionstatechange', () => { if (!stale() && peer.connectionState === 'failed') void this.stop('The connection dropped'); });
+			for (const track of mic.getAudioTracks()) peer.addTrack(track, mic);
+			const channel = peer.createDataChannel('oai-events');
+			channel.addEventListener('message', (message) => { if (!stale()) this.onEvent(message.data); });
+			channel.addEventListener('close', () => { if (!stale() && this.state === 'on') void this.stop('The call ended'); });
+			this.mic = mic; this.pc = peer; this.channel = channel; this.audio = audio;
 
-			await pc.setLocalDescription(await pc.createOffer());
-			await iceGathered(pc);
+			await peer.setLocalDescription(await peer.createOffer());
+			await iceGathered(peer);
+			if (stale()) return dropOwn();
 			const response = await fetch(`/api/projects/${projectId}/live-chat`, {
 				method: 'POST', headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ sdp: pc.localDescription?.sdp, screen: screenNow.payload() })
+				body: JSON.stringify({ sdp: peer.localDescription?.sdp, screen: screenNow.payload() })
 			});
 			const result = await response.json().catch(() => null) as { ok: boolean; data?: { session_id: string; sdp: string; thread_id: string; today_usd: number }; error?: { message: string } } | null;
+			// Turned off while the session was opening: the session was never connected, so OpenAI ends it; the
+			// ledger already holds its 15 s start.
+			if (stale()) return dropOwn();
 			if (!result?.ok || !result.data) throw new Error(result?.error?.message ?? `Live chat could not start (${response.status})`);
-			if (this.state !== 'connecting') return; // turned off while connecting
 			this.sessionId = result.data.session_id;
 			this.threadId = result.data.thread_id;
 			this.todayUsd = result.data.today_usd;
 			this.transcript = new LiveTranscript(`live-${result.data.session_id}`);
-			await pc.setRemoteDescription({ type: 'answer', sdp: result.data.sdp });
+			await peer.setRemoteDescription({ type: 'answer', sdp: result.data.sdp });
+			setTimeout(() => {
+				if (stale() || this.state !== 'connecting') return;
+				this.error = 'GPT-Live did not start the call';
+				void this.stop('No answer');
+			}, START_WAIT_MS);
 		} catch (cause) {
+			if (stale()) return dropOwn();
 			const message = cause instanceof Error ? cause.message : String(cause);
 			this.error = (cause as { name?: string })?.name === 'NotAllowedError' ? 'Microphone permission was denied' : message;
+			dropOwn();
 			this.release();
 		}
 	}
@@ -111,16 +137,18 @@ class LiveChat {
 	async stop(reason: string) {
 		if (this.state === 'off' || this.state === 'closing') return;
 		const wasOn = this.state === 'on';
+		if (!wasOn) this.attempt++; // a start still on its way finds itself stale and drops what it made
 		this.state = 'closing';
 		this.ended = reason;
 		if (wasOn && this.channel?.readyState === 'open') {
 			await new Promise<void>((resolve) => {
 				const timer = setTimeout(resolve, CLOSE_WAIT_MS);
-				this.closed = () => { clearTimeout(timer); resolve(); };
+				this.resolveClosed = () => { clearTimeout(timer); resolve(); };
 				this.send({ type: 'session.close', event_id: `csp_close_${Date.now()}` });
 			});
 		}
 		await this.saveTurns();
+		this.attempt++;
 		this.release();
 	}
 
@@ -128,7 +156,7 @@ class LiveChat {
 		if (this.quietTimer) clearInterval(this.quietTimer);
 		if (this.saveTimer) clearTimeout(this.saveTimer);
 		this.quietTimer = this.saveTimer = null;
-		this.closed = null;
+		this.resolveClosed = null;
 		this.mic?.getTracks().forEach((track) => track.stop());
 		this.channel?.close();
 		this.pc?.close();
@@ -164,7 +192,7 @@ class LiveChat {
 				return;
 			case 'session.closed':
 				void this.reportUsage(usageOf(event), true);
-				this.closed?.();
+				this.resolveClosed?.();
 				if (this.state === 'on') void this.stop('The call ended');
 				return;
 			case 'error':

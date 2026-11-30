@@ -5,7 +5,7 @@ import type { LiveCreateParams, LiveCreateResponse } from 'openai/resources/live
 import { idSchema, type Project } from '$lib/domain/schemas';
 import { readScreenState, screenContext } from '$lib/domain/screen-context';
 import { STAGES } from '$lib/domain/stages';
-import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveUsage } from '$lib/domain/live-chat';
+import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import type { ConversationStore, Turn } from './conversation-store';
 
 /**
@@ -34,7 +34,7 @@ export function liveInstructions(promptFile: string, fields: { show: string; pro
 export function liveFields(project: Project, screen: unknown) {
 	const levels = project.production.story_levels;
 	const showCode = levels?.show_code ?? project.review_room?.show_code ?? null;
-	const show = showCode ? `${showCode}` : 'not coded yet';
+	const show = showCode ?? 'not coded yet';
 	const code = levels?.project_code ?? project.review_room?.code ?? null;
 	const state = readScreenState(screen);
 	const stage = state?.stage ? (STAGES.find((entry) => entry.id === state.stage)?.label ?? 'none') : 'none';
@@ -67,6 +67,9 @@ export type LiveDay = { day: string; usd: number; sessions: number };
 
 /** The local calendar day, `YYYY-MM-DD`. */
 export const dayOf = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+/** One session's entry, on whichever day it started. */
+const entryOf = (file: LedgerFile, sessionId: string) => Object.values(file.days).find((day) => day[sessionId])?.[sessionId];
 
 /** Live chat cost per day: each session on the day it started, priced from the usage heard for it. */
 export class LiveChatLedger {
@@ -111,7 +114,7 @@ export class LiveChatLedger {
 	record(sessionId: string, usage: LiveUsage, closed = false): Promise<boolean> {
 		const now = this.now();
 		return this.update((file) => {
-			const entry = Object.values(file.days).find((day) => day[sessionId])?.[sessionId];
+			const entry = entryOf(file, sessionId);
 			if (!entry) return false;
 			entry.active_seconds = Math.max(entry.active_seconds, usage.active_seconds);
 			entry.paused_seconds = Math.max(entry.paused_seconds, usage.paused_seconds);
@@ -122,8 +125,7 @@ export class LiveChatLedger {
 
 	/** One session's entry and cost, or null. */
 	async session(sessionId: string): Promise<(LedgerEntry & { usd: number }) | null> {
-		const file = await this.read();
-		const entry = Object.values(file.days).find((day) => day[sessionId])?.[sessionId];
+		const entry = entryOf(await this.read(), sessionId);
 		return entry ? { ...entry, usd: liveSessionCost(entry) } : null;
 	}
 
@@ -138,8 +140,6 @@ export class LiveChatLedger {
 
 type Result = { status: number; body: unknown };
 const fail = (status: number, message: string): Result => ({ status, body: { ok: false, error: { message } } });
-
-export type LiveStatus = { available: boolean; today_usd: number; daily_warn_usd: number };
 
 /** GET `/api/live-chat`: whether Live chat is offered (the key is set), today's total and the warning amount. */
 export async function handleLiveStatus(deps: { apiKey: string | null; ledger: LiveChatLedger | null; dailyWarnUsd: number | null }): Promise<Result> {
