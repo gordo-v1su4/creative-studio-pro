@@ -6,8 +6,9 @@ import { shotCode, shortName } from './shot-card';
 import { projectCodes, sceneCodeOfGroup } from './story-levels';
 import { pickFor, takesFor } from './takes';
 import { cutsOf } from './cuts';
-import { frameAt } from './markers';
-import { MARKER_KINDS, type MarkerKind } from './schemas';
+import { frameAt, markerSeconds } from './markers';
+import { MARKER_KINDS, type Cut, type MarkerKind } from './schemas';
+import { editorNotesOf, isEditorCopy, noteAt, type NoteAction } from './editor-notes';
 
 /**
  * Live chat 8 (#95 / V1S-573, ADR 0014): the voice steers the app. Play, pause, seek, go to a stage, open a shot or
@@ -24,7 +25,7 @@ import { MARKER_KINDS, type MarkerKind } from './schemas';
  * ("I can't find DRP_0041 in TR130"). The client applies the action (ui/live-steering).
  */
 
-export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'next_take' | 'previous_take' | 'next_shot' | 'previous_shot' | 'mark_pick' | 'find_shot' | 'select_entries' | 'loop' | 'mute' | 'latest_cut' | 'put_marker' | 'undo';
+export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'next_take' | 'previous_take' | 'next_shot' | 'previous_shot' | 'mark_pick' | 'find_shot' | 'select_entries' | 'loop' | 'mute' | 'latest_cut' | 'put_marker' | 'answer_note' | 'undo';
 export type SteeringCall = { name: SteeringName; arguments: Record<string, unknown> };
 
 const stageEnum = STAGES.map((stage) => stage.id);
@@ -49,6 +50,7 @@ export const STEERING_TOOLS: (FunctionTool & { name: SteeringName })[] = [
 	{ type: 'function', name: 'mute', description: 'Mute the playback, or unmute it.', parameters: { type: 'object', properties: { on: { type: 'boolean' } }, additionalProperties: false } },
 	{ type: 'function', name: 'latest_cut', description: 'Open the latest cut on the Cut stage.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
 	{ type: 'function', name: 'put_marker', description: 'Put a marker on the open cut at the playhead, with its kind (note, change, technical or continuity) and what it says.', parameters: { type: 'object', properties: { kind: { type: 'string', enum: [...MARKER_KINDS] }, note: { type: 'string' } }, additionalProperties: false } },
+	{ type: 'function', name: 'answer_note', description: 'Answer the Editor\'s note under the playhead, on the Editor\'s copy: keep it (its change goes into the operator\'s cut), revert its change in the copy, or deny it.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['keep', 'revert', 'deny'] } }, required: ['action'], additionalProperties: false } },
 	{ type: 'function', name: 'undo', description: 'Undo the last move.', parameters: { type: 'object', properties: {}, additionalProperties: false } }
 ];
 
@@ -104,6 +106,8 @@ export type SteerState = {
 	cut_id: string | null;
 	/** The open cut's version on screen (markers go on it). */
 	cut_version?: number | null;
+	/** The open cut, when it is an Editor's copy (Editor 10: its notes are answered by voice). */
+	editor_copy?: Cut | null;
 };
 
 export type SteerAction =
@@ -128,7 +132,9 @@ export type SteerAction =
 	| { type: 'cut'; cut_id: string | null }
 	/** A marker on a cut version at a frame (Editor 2), and taking it off again. */
 	| { type: 'add_marker'; cut_id: string; version: number; marker_id: string; frame: number; fps: number; kind: MarkerKind; note: string }
-	| { type: 'remove_marker'; cut_id: string; marker_id: string };
+	| { type: 'remove_marker'; cut_id: string; marker_id: string }
+	/** Keep, revert or deny an Editor's note on its copy, or undo that answer (Editor 8 and 10). */
+	| { type: 'note'; cut_id: string; marker_id: string; action: NoteAction };
 
 export type SteerResult =
 	| { ok: true; action: SteerAction[]; undo: SteerUndo | null; say: string; undoing?: true }
@@ -172,7 +178,9 @@ export function steerStateOf(
 	});
 	const cuts = cutsOf(production).map((cut) => ({ cut_id: cut.cut_id, name: cut.name, created_at: cut.created_at }));
 	const { cut_id = null, cut_version = null, ...rest } = screen;
-	return { where: projectCodes(project).project ?? project.title, ...rest, shots, scenes, playback, undo, cuts, cut_id, cut_version };
+	const open = cut_id ? cutsOf(production).find((cut) => cut.cut_id === cut_id) : undefined;
+	const editor_copy = open && isEditorCopy(open) ? open : null;
+	return { where: projectCodes(project).project ?? project.title, ...rest, shots, scenes, playback, undo, cuts, cut_id, cut_version, editor_copy };
 }
 
 // --- Steering ---------------------------------------------------------------------------------------------------
@@ -535,6 +543,35 @@ export function steer(call: SteeringCall, state: SteerState): SteerResult {
 				`${label} at ${clockOf(playback.time_s)}${note ? `: "${note}"` : ''}.`
 			);
 		}
+		case 'answer_note': {
+			const action = (['keep', 'revert', 'deny'] as const).find((entry) => entry === args.action);
+			if (!action) return refuse('Keep it, revert it or deny it?');
+			const copy = state.editor_copy;
+			const playback = state.playback;
+			if (!copy || copy.cut_id !== state.cut_id || playback?.surface !== 'cut') return refuse('The Editor\'s notes are on its copy. Open the Editor\'s copy on the Cut stage first.');
+			const notes = editorNotesOf(copy);
+			const fps = notes[0]?.fps ?? playback.fps ?? 24;
+			const note = noteAt(copy, frameAt(playback.time_s, fps));
+			if (!note) {
+				const open = notes.filter((entry) => entry.state === 'open');
+				if (!open.length) return refuse(notes.length ? `Every note of the Editor's on ${copy.name} is answered already.` : `The Editor left no notes on ${copy.name}.`);
+				const near = open.toSorted((a, b) => Math.abs(markerSeconds(a) - playback.time_s) - Math.abs(markerSeconds(b) - playback.time_s))[0];
+				return refuse(`No open note of the Editor's at ${clockOf(playback.time_s)}. The nearest is at ${clockOf(markerSeconds(near))}.`);
+			}
+			if (action === 'revert' && !note.change) return refuse('That note changed nothing, so there is nothing to revert. Keep it or deny it.');
+			const at = clockOf(markerSeconds(note));
+			const said = note.note.length > 90 ? `${note.note.slice(0, 89)}…` : note.note;
+			const into = state.cuts.find((cut) => cut.cut_id === copy.copied_from?.cut_id)?.name;
+			const say = action === 'keep' ? `Kept the note at ${at}${note.change && into ? `, into ${into}` : ''}: "${said}".`
+				: action === 'deny' ? `Denied the note at ${at}: "${said}". The next pass won't suggest it again.`
+					: `Reverted the change at ${at} in the copy: "${said}".`;
+			const verb = action === 'keep' ? 'keep' : action === 'deny' ? 'denial' : 'revert';
+			return done(
+				[{ type: 'note', cut_id: copy.cut_id, marker_id: note.marker_id, action }],
+				{ actions: [{ type: 'note', cut_id: copy.cut_id, marker_id: note.marker_id, action: 'undo' }], what: `the ${verb} of the note at ${at}` },
+				say
+			);
+		}
 		case 'undo': {
 			if (!state.undo) return refuse('There is nothing to undo.');
 			return { ok: true, action: state.undo.actions, undo: null, say: `Undone: ${state.undo.what}.`, undoing: true };
@@ -714,6 +751,11 @@ function clauseCall(clause: string): SteeringCall[] | null {
 		if (m[1]) args.kind = m[1];
 		if (m[2]?.trim()) args.note = m[2].trim();
 		return [{ name: 'put_marker', arguments: args }];
+	}
+	// Editor 10: "keep that", "deny that note", "revert the editor's change": the Editor's note under the playhead.
+	if ((m = /^(keep|accept|approve|deny|reject|dismiss|decline|refuse|revert|roll back|restore) (?:(?:that|this|it|the)(?: editor's)?(?: one| note| change| edit| suggestion)?|the editor's (?:note|change|edit|suggestion))$/.exec(clause))) {
+		const action = /^(keep|accept|approve)$/.test(m[1]) ? 'keep' : /^(revert|roll back|restore)$/.test(m[1]) ? 'revert' : 'deny';
+		return [{ name: 'answer_note', arguments: { action } }];
 	}
 	const take = (word: string): number | 'last' | null => (word === 'last' ? 'last' : word in ORDINALS ? ORDINALS[word] : amountOf(word));
 	// "mark that one", "make that the pick", "that's the pick", "pick take two", "make take 2 the pick".

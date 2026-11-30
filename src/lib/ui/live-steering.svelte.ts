@@ -5,6 +5,8 @@ import { joinUndos, movesHere, steer, steerStateOf, steeringCommentary, type Ste
 import type { TakeTrim } from '$lib/domain/live-look';
 import { intentCatalog } from '$lib/domain/live-intent';
 import { screenNow } from '$lib/ui/screen-now.svelte';
+import { ui } from '$lib/ui/app-state.svelte';
+import { sendMarker } from '$lib/ui/cut/marker-client';
 
 /**
  * Live chat 8 (#95 / V1S-573): the client end of steering. The screens that hold what a move changes register
@@ -221,6 +223,11 @@ class LiveSteering {
 					if (!h.marker) return 'The cut\'s timeline is not on screen, so the marker was not set.';
 					if (!(await h.marker(action))) return action.type === 'add_marker' ? 'The marker did not save.' : 'The marker did not come off.';
 					break;
+				case 'note': {
+					const answered = await this.answerNote(action);
+					if (answered !== true) return answered;
+					break;
+				}
 				case 'cut':
 					if (action.cut_id === null) break;
 					if (!h.cut) return 'The Cut stage is not on screen.';
@@ -233,6 +240,21 @@ class LiveSteering {
 			await tick();
 		}
 		return true;
+	}
+
+	/**
+	 * Keep, revert or deny an Editor's note, or undo that (Editor 10), through the cuts route as the note's own keys do;
+	 * the saved project is adopted by the page. True, or the app's reason ("A1 v002 is locked or moved on…").
+	 */
+	private async answerNote(action: Extract<SteerAction, { type: 'note' }>): Promise<true | string> {
+		const project = this.project();
+		if (!project) return 'No project is open, so the note was not answered.';
+		try {
+			ui.adoptIfOpen(await sendMarker(project, { command: 'answer_editor_note', cut_id: action.cut_id, marker_id: action.marker_id, action: action.action }));
+			return true;
+		} catch (cause) {
+			return cause instanceof Error && cause.message ? cause.message : 'The answer to the note did not save.';
+		}
 	}
 
 	/** The Shots grid, with the shot in the viewer. */
