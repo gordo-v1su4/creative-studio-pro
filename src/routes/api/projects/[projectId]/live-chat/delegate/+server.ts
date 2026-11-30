@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getNotionToken, getProjectRoot, getProjectStore, getSeriesStore, resolveProjectModel } from '$lib/server/config';
+import { getNotionToken, getProjectRoot, getProjectStore, getSeriesParent, getSeriesStore, resolveProjectModel } from '$lib/server/config';
 import { ConversationStore } from '$lib/server/conversation-store';
 import { createNotionApi } from '$lib/server/notion';
 import { chatModel, readAgentChatDeps } from '$lib/server/agent-chat';
@@ -16,7 +16,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			const resolved = await resolveProjectModel(project);
 			return resolved.ok ? { ok: true, model: chatModel(resolved.connection) } : { ok: false, message: resolved.message };
 		},
-		chat: await readAgentChatDeps((id) => getSeriesStore().read(id), token ? createNotionApi(token) : null)
+		chat: await readAgentChatDeps((id) => getSeriesStore().read(id), token ? createNotionApi(token) : null, { list: () => getSeriesStore().list(), parent: getSeriesParent() })
 	}, params.projectId, await request.json().catch(() => null));
 	return json(result.body, { status: result.status });
 };

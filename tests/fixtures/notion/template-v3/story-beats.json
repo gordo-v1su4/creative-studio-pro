@@ -1,0 +1,230 @@
+{
+	"_source": "live, 2026-11-29",
+	"_call": "dataSources.retrieve (the blank Series Template's Story Beats data source, read-only)",
+	"reply": {
+		"object": "data_source",
+		"id": "00000000-0000-4000-8000-000000000104",
+		"cover": null,
+		"icon": null,
+		"created_time": "2026-10-17T11:51:00.000Z",
+		"created_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_time": "2026-10-17T11:51:00.000Z",
+		"title": [
+			{
+				"type": "text",
+				"text": {
+					"content": "Story Beats",
+					"link": null
+				},
+				"annotations": {
+					"bold": false,
+					"italic": false,
+					"strikethrough": false,
+					"underline": false,
+					"code": false,
+					"color": "default"
+				},
+				"plain_text": "Story Beats",
+				"href": null
+			}
+		],
+		"description": [
+			{
+				"type": "text",
+				"text": {
+					"content": "Template v2: the season's story beats. One thing clearly happens in each; each sits in one Save the Cat section and links to the scenes where it plays out.",
+					"link": null
+				},
+				"annotations": {
+					"bold": false,
+					"italic": false,
+					"strikethrough": false,
+					"underline": false,
+					"code": false,
+					"color": "default"
+				},
+				"plain_text": "Template v2: the season's story beats. One thing clearly happens in each; each sits in one Save the Cat section and links to the scenes where it plays out.",
+				"href": null
+			}
+		],
+		"is_inline": false,
+		"database_type": null,
+		"properties": {
+			"Order": {
+				"id": "dE%7Ch",
+				"name": "Order",
+				"description": null,
+				"type": "number",
+				"number": {
+					"format": "number"
+				}
+			},
+			"Summary": {
+				"id": "o%3DrP",
+				"name": "Summary",
+				"description": null,
+				"type": "rich_text",
+				"rich_text": {}
+			},
+			"Section": {
+				"id": "pg%60Z",
+				"name": "Section",
+				"description": null,
+				"type": "select",
+				"select": {
+					"options": [
+						{
+							"id": "00000000-0000-4000-8000-000000000433",
+							"name": "Opening Image",
+							"color": "gray",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000434",
+							"name": "Theme Stated",
+							"color": "gray",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000435",
+							"name": "Set-Up",
+							"color": "blue",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000436",
+							"name": "Catalyst",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000437",
+							"name": "Debate",
+							"color": "yellow",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000438",
+							"name": "Break into Two",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000439",
+							"name": "B Story",
+							"color": "pink",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000440",
+							"name": "Fun and Games",
+							"color": "green",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000441",
+							"name": "Midpoint",
+							"color": "purple",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000442",
+							"name": "Bad Guys Close In",
+							"color": "red",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000443",
+							"name": "All Is Lost",
+							"color": "red",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000444",
+							"name": "Dark Night of the Soul",
+							"color": "brown",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000445",
+							"name": "Break into Three",
+							"color": "orange",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000446",
+							"name": "Finale",
+							"color": "purple",
+							"description": null
+						},
+						{
+							"id": "00000000-0000-4000-8000-000000000447",
+							"name": "Final Image",
+							"color": "gray",
+							"description": null
+						}
+					]
+				}
+			},
+			"Scenes": {
+				"id": "y%3C%5D%5E",
+				"name": "Scenes",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000203",
+					"data_source_id": "00000000-0000-4000-8000-000000000103",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Season Beats",
+						"synced_property_id": "pnjY"
+					}
+				}
+			},
+			"Episode": {
+				"id": "yViM",
+				"name": "Episode",
+				"description": null,
+				"type": "relation",
+				"relation": {
+					"database_id": "00000000-0000-4000-8000-000000000202",
+					"data_source_id": "00000000-0000-4000-8000-000000000102",
+					"limit": null,
+					"type": "dual_property",
+					"dual_property": {
+						"synced_property_name": "Season Beats",
+						"synced_property_id": "GlH%7B"
+					}
+				}
+			},
+			"Beat": {
+				"id": "title",
+				"name": "Beat",
+				"description": null,
+				"type": "title",
+				"title": {}
+			}
+		},
+		"parent": {
+			"type": "database_id",
+			"database_id": "00000000-0000-4000-8000-000000000204"
+		},
+		"database_parent": {
+			"type": "page_id",
+			"page_id": "00000000-0000-4000-8000-000000000301"
+		},
+		"url": "https://app.notion.com/p/00000000000040008000000000000204",
+		"public_url": null,
+		"in_trash": false,
+		"archived": false,
+		"request_id": "00000000-0000-4000-8000-000000000009"
+	}
+}

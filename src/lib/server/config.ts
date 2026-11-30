@@ -298,6 +298,11 @@ export function getReviewRoomConfig(): { baseUrl: string; apiKey: string } | nul
 	return baseUrl && apiKey ? { baseUrl, apiKey } : null;
 }
 
+/** Live chat 5 (V1S-570): the Creative Studio Pro page new series are made under (a page URL or id), or null. */
+export function getSeriesParent(): string | null {
+	return env.NOTION_SERIES_PARENT?.trim() || null;
+}
+
 export function getSeriesStore(): SeriesStore {
 	return SeriesStore.beside(getProjectRoot());
 }

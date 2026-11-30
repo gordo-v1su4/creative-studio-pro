@@ -89,6 +89,7 @@ describe('the free chat route', () => {
 			getProjectStore: () => store,
 			getProjectRoot: () => root,
 			getSeriesStore: () => ({ read: async () => null }),
+			getSeriesParent: () => null,
 			getNotionToken: async () => null,
 			resolveProjectModel: async () => ({ ok: true, connection: { choice: { provider: 'kimi', model: 'k3', base_url: null }, baseURL: FAKE, apiKey: 'fake' } })
 		}));

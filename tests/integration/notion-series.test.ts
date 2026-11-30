@@ -93,6 +93,11 @@ function fakeNotion(v2 = false): NotionApi & { reads: string[]; writes: Array<{ 
 				if (at >= 0) list.splice(at, 1);
 			}
 		},
+		// Making a series (series-create.ts) is tested on its own fake; this one never makes one.
+		createChildPage: async () => { throw new Error('not in this fake'); },
+		appendBlocks: async () => { throw new Error('not in this fake'); },
+		createDatabase: async () => { throw new Error('not in this fake'); },
+		updateDataSource: async () => { throw new Error('not in this fake'); },
 		async children(id) { reads.push(`children ${id}`); return page((children[id] ?? []) as never[]); },
 		async database(id) { reads.push(`database ${id}`); return { data_sources: [{ id: id.replace('db-', 'ds-') }] }; },
 		async dataSource(id) { reads.push(`source ${id}`); return { id, title: t(sources[id].title), properties: sources[id].properties }; },

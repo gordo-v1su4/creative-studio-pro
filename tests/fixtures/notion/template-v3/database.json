@@ -1,0 +1,58 @@
+{
+	"_source": "live, 2026-11-29",
+	"_call": "databases.retrieve (the blank Series Template's Episodes database, read-only; databases.create answers with the same object)",
+	"reply": {
+		"object": "database",
+		"id": "00000000-0000-4000-8000-000000000202",
+		"title": [
+			{
+				"type": "text",
+				"text": {
+					"content": "Episodes",
+					"link": null
+				},
+				"annotations": {
+					"bold": false,
+					"italic": false,
+					"strikethrough": false,
+					"underline": false,
+					"code": false,
+					"color": "default"
+				},
+				"plain_text": "Episodes",
+				"href": null
+			}
+		],
+		"description": [],
+		"parent": {
+			"type": "page_id",
+			"page_id": "00000000-0000-4000-8000-000000000301"
+		},
+		"is_inline": false,
+		"database_type": null,
+		"in_trash": false,
+		"is_locked": false,
+		"show_data_source_title": true,
+		"created_time": "2026-10-02T17:19:11.875+00:00",
+		"last_edited_time": "2026-10-17T21:13:07.393+00:00",
+		"data_sources": [
+			{
+				"id": "00000000-0000-4000-8000-000000000102",
+				"name": "Episodes"
+			}
+		],
+		"icon": null,
+		"cover": null,
+		"url": "https://app.notion.com/p/00000000000040008000000000000202",
+		"archived": false,
+		"request_id": "00000000-0000-4000-8000-000000000009",
+		"created_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		}
+	}
+}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AgentStatus from '$lib/ui/story/AgentStatus.svelte';
 	/**
 	 * The brief as the story plan's first level (decision 3): the Agent drafts it, the operator reads and edits it
 	 * here, and it is approved like every other level. There is nothing to fill before work can start and nothing
@@ -104,6 +105,7 @@
 		{#if current && changed}<button type="button" class="key" disabled={busy} onclick={() => fill(current)}>Revert</button>{/if}
 		<button type="button" class="key" disabled={busy || !(current ? changed : started)} onclick={() => void save()}>{saving ? 'Saving…' : 'Save brief'}</button>
 	</div>
+	<AgentStatus projectId={project.project_id} keys={['brief']} />
 </section>
 
 <style>
