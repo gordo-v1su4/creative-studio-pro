@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { ProjectStore } from '$lib/adapters/project-store';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { Project } from '$lib/domain/schemas';
-import type { StageAgent } from '$lib/server/stage-agent';
-import { fallbackQuestion } from '$lib/server/stage-agent';
+import type { StageAgent, StageAgentCast } from '$lib/server/stage-agent';
+import { OPENING_QUESTION, fallbackQuestion, isPastBrief } from '$lib/server/stage-agent';
 import { commandStatus } from '$lib/server/http';
 import { describeModelChoice, matchesPinnedChoice, modelChoiceSchema } from '$lib/domain/model-provider';
 import type { ModelChoice } from '$lib/domain/model-provider';
@@ -41,7 +41,12 @@ type Dependencies = {
 	agent: StageAgentSource;
 	/** Attributed on the first-run model lock. */
 	operator?: string;
+	/** The show's people and places by name (its References), for the opening summary and the questions. */
+	readCast?: (project: Project) => Promise<StageAgentCast | null>;
 };
+
+const PASSED_MESSAGE = 'The interview is passed. Next, the story plan: acts, scenes, story beats, then the shot list.';
+const STALLED_MESSAGE = 'The brief interview has stopped: three answers in a row left too much open. Look over what is still open before going on.';
 
 export type StageAgentHttpResult = { status: number; body: Record<string, unknown> };
 
@@ -51,15 +56,22 @@ function error(status: number, code: string, message: string, retryable: boolean
 
 function completeState(project: Project): StageAgentHttpResult | null {
 	if (project.interview.status === 'PASSED') {
-		return { status: 200, body: { ok: true, data: { project, message: 'The interview is passed. Next, the story plan: acts, scenes, story beats, then the shot list.', next_question: null } } };
+		return { status: 200, body: { ok: true, data: { project, message: PASSED_MESSAGE, next_question: null } } };
 	}
 	if (project.interview.status === 'STALLED') {
-		return { status: 200, body: { ok: true, data: { project, message: 'S1 is stalled after three low-confidence rounds. Review the recorded blockers before continuing.', next_question: null } } };
+		return { status: 200, body: { ok: true, data: { project, message: STALLED_MESSAGE, next_question: null } } };
 	}
 	if (project.stage.id !== 'S0' && project.stage.id !== 'S1') {
 		return error(409, 'ILLEGAL_STAGE', `The Agent's interview is unavailable at ${project.stage.id}`, false, 'stage-agent');
 	}
 	return null;
+}
+
+/** The answer to the opening question on a settled brief: no brief questions, the Story chat takes it. */
+function handOff(answer: string): string {
+	const ask = answer.trim().replace(/\s+/g, ' ');
+	const said = ask.length > 120 ? `${ask.slice(0, 117)}…` : ask;
+	return `The brief is settled, so there is nothing to interview you about. “${said}” is work for the Story chat: it reads the series and the scenes, and can pitch, write and make cards.`;
 }
 
 export async function handleStageAgent(projectId: string, raw: unknown, dependencies: Dependencies): Promise<StageAgentHttpResult> {
@@ -71,7 +83,14 @@ export async function handleStageAgent(projectId: string, raw: unknown, dependen
 	catch (cause) { return error(500, 'STORE_ERROR', cause instanceof Error ? cause.message : 'Project read failed', true, 'project-store'); }
 	if (!project) return error(404, 'NOT_FOUND', `Project ${projectId} not found`, false, 'project-store');
 
-	const completed = completeState(project);
+	// The opening (a summary, then "what do you want to work on?") comes up at any stage but a stalled interview,
+	// and its answer on a settled brief hands off rather than starting the brief's questions.
+	const opening = parsed.data.mode === 'start' && project.interview.status !== 'STALLED';
+	const pastBrief = isPastBrief(project);
+	if (parsed.data.mode === 'answer' && pastBrief && parsed.data.question === OPENING_QUESTION) {
+		return { status: 200, body: { ok: true, data: { project, message: handOff(parsed.data.answer), next_question: null, handoff: 'story' } } };
+	}
+	const completed = opening ? null : completeState(project);
 	if (completed) return completed;
 	let agent: StageAgent;
 	if (typeof dependencies.agent === 'function') {
@@ -93,13 +112,15 @@ export async function handleStageAgent(projectId: string, raw: unknown, dependen
 		return error(409, 'VERSION_CONFLICT', `Version conflict: expected ${parsed.data.expected_version}, current ${project.version}`, true, 'project-store');
 	}
 
+	const screen = screenContext(project, readScreenState(parsed.data.screen));
+	const cast = dependencies.readCast ? await dependencies.readCast(project).catch(() => null) : null;
 	try {
 		if (parsed.data.mode === 'start') {
-			const turn = await agent.start(project);
-			return { status: 200, body: { ok: true, data: { project, ...turn, provider: agent.provider, model: agent.model } } };
+			const turn = await agent.start(project, { cast, screen });
+			return { status: 200, body: { ok: true, data: { project, ...turn, past_brief: pastBrief, provider: agent.provider, model: agent.model } } };
 		}
 
-		const evaluation = await agent.evaluate(project, parsed.data.question, parsed.data.answer, screenContext(project, readScreenState(parsed.data.screen)));
+		const evaluation = await agent.evaluate(project, parsed.data.question, parsed.data.answer, screen, { cast });
 		// First real model run pins the model into the project (logged).
 		let expectedVersion = parsed.data.expected_version;
 		if (choice && !project.agent_model.locked_at) {
@@ -127,12 +148,8 @@ export async function handleStageAgent(projectId: string, raw: unknown, dependen
 		const stalled = latest.status === 'STALLED';
 		const nextQuestion = passed || stalled
 			? null
-			: evaluation.next_question ?? fallbackQuestion(latest.lowest_dimension, latest.scores.find((score) => score.dimension === latest.lowest_dimension)?.notes ?? '');
-		const suffix = passed
-			? `\n\nThe interview is passed at ${latest.overall}/100. Next, the story plan: acts, scenes, story beats, then the shot list.`
-			: stalled
-				? '\n\nS1 is stalled. Review the recorded blockers before another round.'
-				: '';
+			: evaluation.next_question ?? fallbackQuestion(latest.lowest_dimension);
+		const suffix = passed ? `\n\n${PASSED_MESSAGE}` : stalled ? `\n\n${STALLED_MESSAGE}` : '';
 		return {
 			status: 200,
 			body: {

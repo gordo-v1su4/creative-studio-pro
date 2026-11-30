@@ -7,6 +7,7 @@ import { ProjectCommandGateway } from '../../src/lib/application/gateway';
 import { CONFIDENCE_DIMENSIONS, type Project } from '../../src/lib/domain/schemas';
 import type { StageAgent, StageAgentEvaluation } from '../../src/lib/server/stage-agent';
 import { handleStageAgent } from '../../src/lib/server/stage-agent-handler';
+import { OPENING_QUESTION } from '../../src/lib/server/stage-agent';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -108,5 +109,44 @@ describe('Stage Agent HTTP application boundary', () => {
 		const { store, gateway, project } = await setup();
 		expect((await handleStageAgent(project.project_id, { mode: 'start' }, { store, gateway, agent: null })).status).toBe(503);
 		expect((await handleStageAgent('missing', { mode: 'start' }, { store, gateway, agent: fakeAgent() })).status).toBe(404);
+	});
+
+	test('a settled brief opens with the summary, then hands the answer to the Story chat without a round', async () => {
+		const { store, gateway, project } = await setup();
+		const calls = { starts: 0, evaluations: 0 };
+		const opened = await handleStageAgent(project.project_id, { mode: 'start' }, { store, gateway, agent: fakeAgent({ calls }), readCast: async () => ({ characters: ['Nina'], places: [] }) });
+		expect(opened.status).toBe(200);
+		expect((opened.body.data as { past_brief: boolean }).past_brief).toBeTrue();
+
+		const answered = await handleStageAgent(project.project_id, { mode: 'answer', expected_version: project.version, question: OPENING_QUESTION, answer: 'The party scene with Nina' }, { store, gateway, agent: fakeAgent({ calls }) });
+		const data = answered.body.data as { message: string; next_question: string | null; handoff: string };
+		expect(answered.status).toBe(200);
+		expect(data.handoff).toBe('story');
+		expect(data.next_question).toBeNull();
+		expect(data.message).toContain('The party scene with Nina');
+		expect(data.message).not.toMatch(/confidence|dimension|\/100|S1/);
+		expect(calls).toEqual({ starts: 1, evaluations: 0 });
+		expect((await store.readProject(project.project_id))?.interview.rounds).toHaveLength(0);
+	});
+
+	test('on an open brief, the answer to the opening question is the first recorded round and steers the next question', async () => {
+		const { store, gateway, project } = await setup({ lockBrief: false });
+		const seen: string[] = [];
+		const agent: StageAgent = { ...fakeAgent(), async evaluate(_project, question, answer, _screen, context) { seen.push(question, answer, context?.cast?.characters.join(',') ?? ''); return evaluation(40, 'Should Nina reach the party before Jess?'); } };
+		const result = await handleStageAgent(project.project_id, { mode: 'answer', expected_version: project.version, question: OPENING_QUESTION, answer: 'The party scene' }, { store, gateway, agent, readCast: async () => ({ characters: ['Nina', 'Jess'], places: [] }) });
+		expect(result.status).toBe(200);
+		expect(seen).toEqual([OPENING_QUESTION, 'The party scene', 'Nina,Jess']);
+		expect((result.body.data as { next_question: string }).next_question).toBe('Should Nina reach the party before Jess?');
+		const round = (await store.readProject(project.project_id))?.interview.rounds[0];
+		expect(round?.questions[0]?.prompt).toBe(OPENING_QUESTION);
+		expect(round?.answers[0]?.raw_text).toBe('The party scene');
+	});
+
+	test('a passed interview still opens with the summary instead of a closed door', async () => {
+		const { store, gateway, project } = await setup();
+		await handleStageAgent(project.project_id, { mode: 'answer', expected_version: project.version, question: 'Approved?', answer: 'Yes.' }, { store, gateway, agent: fakeAgent({ score: 85 }) });
+		const opened = await handleStageAgent(project.project_id, { mode: 'start' }, { store, gateway, agent: fakeAgent() });
+		expect(opened.status).toBe(200);
+		expect((opened.body.data as { message: string }).message).toBe('Let us sharpen the brief.');
 	});
 });

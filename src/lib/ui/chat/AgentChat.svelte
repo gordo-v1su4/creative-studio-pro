@@ -29,13 +29,15 @@
 		talk?: boolean;
 	} = $props();
 	type TranscriptMessage = Pick<UIMessage, 'id' | 'role'> & { text: string };
-	type AgentData = { project: Project; message: string; next_question: string | null; provider?: string; model?: string };
+	type AgentData = { project: Project; message: string; next_question: string | null; handoff?: 'story'; provider?: string; model?: string };
 
 	/** Brief: the scripted S1 interview. Story: the free story-interview chat on the AI SDK (V1S-282). */
 	let mode = $state<'brief' | 'story'>('brief');
 	let composer = $state('');
 	let pendingQuestion = $state<string | null>(null);
 	let assistantMessage = $state('');
+	/** Set when the brief is settled and the Agent hands what was asked to the Story chat. */
+	let handoff = $state(false);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let loadedProjectId = $state('');
@@ -88,7 +90,6 @@
 				const answer = round.answers.find((candidate) => candidate.question_id === question.question_id);
 				if (answer) messages.push({ id: `a-${question.question_id}`, role: 'user', text: answer.raw_text });
 			}
-			messages.push({ id: `round-${round.round_id}`, role: 'assistant', text: `Round ${round.round_number}: ${round.overall}/100 · lowest ${round.lowest_dimension.replaceAll('_', ' ')} ${round.lowest_score} · ${round.status}` });
 		}
 		return messages;
 	});
@@ -121,6 +122,7 @@
 			const data = await callAgent({ mode: 'start' });
 			assistantMessage = data.message;
 			pendingQuestion = data.next_question;
+			handoff = false;
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : 'The Agent failed to start';
 		} finally {
@@ -146,6 +148,7 @@
 			loadedVersion = null;
 			pendingQuestion = null;
 			assistantMessage = '';
+			handoff = false;
 			composer = '';
 			error = null;
 		}
@@ -171,6 +174,7 @@
 			otherAnswer = '';
 			assistantMessage = data.message;
 			pendingQuestion = data.next_question;
+			handoff = data.handoff === 'story';
 			loadedVersion = data.project.version;
 			ui.adoptActiveProject(data.project);
 		} catch (cause) {
@@ -282,10 +286,11 @@
 							<p class="whitespace-pre-wrap">{message.text}</p>
 						</div>
 					{/each}
-					{#if assistantMessage || pendingQuestion}
+					{#if assistantMessage || pendingQuestion || handoff}
 						<div class="agent-message agent-assistant agent-current">
 							<span class="cp who">Agent</span>
 							{#if assistantMessage}<p class="whitespace-pre-wrap">{assistantMessage}</p>{/if}
+							{#if handoff}<button type="button" class="key mt-2" onclick={() => (mode = 'story')}>Open the Story chat</button>{/if}
 							{#if pendingQuestion}
 								<strong class="agent-question mt-2 block whitespace-pre-wrap">{decision.prompt}</strong>
 								{#if decision.options.length}
