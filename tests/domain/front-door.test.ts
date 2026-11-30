@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DOOR_ANSWERS, DOOR_EXAMPLES, DOOR_QUESTION, PITCH_OPENER, doorCanStart, doorExamples, doorHeld, doorStart, sortDrop, workingTitle } from '../../src/lib/domain/front-door';
+import { DOOR_ANSWERS, DOOR_EXAMPLES, DOOR_QUESTION, PITCH_OPENER, doorCanStart, doorExamples, doorHeld, doorStart, loglineChoice, loglinePickCommentary, sortDrop, workingTitle } from '../../src/lib/domain/front-door';
 
 test('a drop is sorted into what each file is', () => {
 	const sorted = sortDrop(['01_wide.png', 'take 3.mp4', 'theme.mp3', 'bible.md', 'notes.txt', 'manifest.json', 'budget.xlsx', 'score.wav']);
@@ -114,5 +114,19 @@ describe('after the pick (V1S-570)', () => {
 		expect(card.fields.map((field) => field.label)).toEqual(['Makes', 'Episode 1', 'Story']);
 		expect(card.fields[0].text).toContain('This project becomes Episode 1');
 		expect(card.fields[1].text).toBe('The Vault Tour — Mara takes the tour.');
+	});
+});
+
+describe('Live chat 10: picking a logline out loud', () => {
+	const picks: [string, number | null][] = [
+		['The second one.', 1], ['Okay, go with number two.', 1], ['I like the third one', 2], ["Let's go with the first.", 0],
+		['Yeah. The last one.', -1], ['Option B', 1], ['pick number 3', 2], ['Hmm, those are good. I like the first one.', 0],
+		['Pitch me three loglines.', null], ['The second act needs work.', null], ['Number two is weird but the third is better', null], ['Play.', null]
+	];
+	for (const [said, index] of picks) test(JSON.stringify(said), () => expect(loglineChoice(said)).toBe(index));
+	test('what the voice is told', () => {
+		expect(loglinePickCommentary({ index: 1, logline: 'A keeper who never sleeps.' })).toStartWith('The operator picked logline 2: "A keeper who never sleeps". The app sent it to the Story chat');
+		expect(loglinePickCommentary({ index: 1, logline: 'x' })).toContain('anything for Notion lands as a card the operator clicks');
+		expect(loglinePickCommentary({ count: 3 })).toStartWith("The card has 3 loglines, so that one isn't there.");
 	});
 });

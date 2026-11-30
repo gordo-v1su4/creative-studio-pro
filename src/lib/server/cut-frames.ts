@@ -91,12 +91,12 @@ export async function grabCutFrames(deps: CutFrameDeps, project: Project, input:
 	return { ok: true, frames };
 }
 
-/** ffmpeg arguments for one frame at `seconds`, as a JPEG on stdout, at most 1024 px wide (enough for a model). */
-export const frameArgs = (source: string, seconds: number) => ['-v', 'error', '-ss', seconds.toFixed(3), '-i', source, '-frames:v', '1', '-vf', "scale='min(1024,iw)':-2", '-q:v', '4', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'];
+/** ffmpeg arguments for one frame at `seconds`, as a JPEG on stdout, at most `width` px wide (1024 is enough for a model). */
+export const frameArgs = (source: string, seconds: number, width = 1024) => ['-v', 'error', '-ss', seconds.toFixed(3), '-i', source, '-frames:v', '1', '-vf', `scale='min(${Math.round(width)},iw)':-2`, '-q:v', '4', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'];
 
-export function grabFrame(source: string, seconds: number): Promise<Uint8Array> {
+export function grabFrame(source: string, seconds: number, width = 1024): Promise<Uint8Array> {
 	return new Promise((resolve, reject) => {
-		execFile('ffmpeg', frameArgs(source, seconds), { encoding: 'buffer', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+		execFile('ffmpeg', frameArgs(source, seconds, width), { encoding: 'buffer', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
 			if (error) reject(new Error(`ffmpeg failed: ${(stderr.toString() || error.message).trim().split('\n').slice(-3).join(' ')}`));
 			else if (!stdout.length) reject(new Error(`No frame at ${seconds.toFixed(2)}s`));
 			else resolve(new Uint8Array(stdout));

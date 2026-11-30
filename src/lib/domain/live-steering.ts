@@ -1,0 +1,446 @@
+import type { FunctionTool } from 'openai/resources/live/live';
+import type { Project } from './schemas';
+import { STAGES, type StageId } from './stages';
+import { groupsOf } from './groups';
+import { shotCode, shortName } from './shot-card';
+import { projectCodes, sceneCodeOfGroup } from './story-levels';
+import { pickFor, takesFor } from './takes';
+
+/**
+ * Live chat 8 (#95 / V1S-573, ADR 0014): the voice steers the app. Play, pause, seek, go to a stage, open a shot or
+ * scene by its code, select a take, mark a pick, and undo the last of these. Nothing here spends or writes outside
+ * the app: a pick on a take stored in Review Room is refused (setting it would set Review Room's current version).
+ *
+ * How a move reaches the app: `gpt-live-1.1` takes no function tools of its own (the `openai` SDK's Live types give
+ * tools only to the Responses and Decisions backends, which would run the move on an OpenAI model and bill it). So
+ * the voice hands a move over the same way it hands work to the Agent, with client delegation, and the app reads the
+ * operator's words into one of the calls below (`parseSteering`) before anything goes to the Agent. The calls are
+ * kept in OpenAI's function-tool shape, and their list is what the voice's instructions name as its moves.
+ *
+ * `steer` is pure: a call and the app state give an action (and the actions that undo it), or a reason it can't
+ * ("I can't find DRP_0041 in TR130"). The client applies the action (ui/live-steering).
+ */
+
+export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'mark_pick' | 'undo';
+export type SteeringCall = { name: SteeringName; arguments: Record<string, unknown> };
+
+const stageEnum = STAGES.map((stage) => stage.id);
+
+/** The voice's only moves. Each can be undone, and none spends or writes outside the app. */
+export const STEERING_TOOLS: (FunctionTool & { name: SteeringName })[] = [
+	{ type: 'function', name: 'play', description: 'Play the cut, selection or take on screen.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
+	{ type: 'function', name: 'pause', description: 'Pause what is playing.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
+	{ type: 'function', name: 'seek', description: 'Move the playhead: to a time, or back or forward a number of seconds.', parameters: { type: 'object', properties: { to_s: { type: 'number', description: 'Seconds from the start' }, by_s: { type: 'number', description: 'Seconds to move; negative goes back' } }, additionalProperties: false } },
+	{ type: 'function', name: 'go_to_stage', description: 'Go to a stage: Story, Prep, Shots or Cut.', parameters: { type: 'object', properties: { stage: { type: 'string', enum: stageEnum } }, required: ['stage'], additionalProperties: false } },
+	{ type: 'function', name: 'open_shot', description: 'Open a shot in the viewer by its code, such as DRP_0040.', parameters: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'], additionalProperties: false } },
+	{ type: 'function', name: 'open_scene', description: 'Open a scene on the Shots canvas by its code, such as DRP.', parameters: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'], additionalProperties: false } },
+	{ type: 'function', name: 'select_take', description: 'Show a take of the open shot (or of the shot named) by its number, or the last.', parameters: { type: 'object', properties: { take: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'string', enum: ['last'] }] }, code: { type: 'string' } }, required: ['take'], additionalProperties: false } },
+	{ type: 'function', name: 'mark_pick', description: 'Make the take on screen (or take N of the open shot) the pick for its shot.', parameters: { type: 'object', properties: { take: { type: 'integer', minimum: 1 } }, additionalProperties: false } },
+	{ type: 'function', name: 'undo', description: 'Undo the last move.', parameters: { type: 'object', properties: {}, additionalProperties: false } }
+];
+
+/** The moves as the voice's instructions list them. */
+export function steeringBrief(): string {
+	return STEERING_TOOLS.map((tool) => `- ${tool.name.replace(/_/g, ' ')}: ${tool.description}`).join('\n');
+}
+
+// --- The app state a move is checked against -------------------------------------------------------------------
+
+export type SteerShot = { card_id: string; code: string; title: string; takes: string[]; pick_id: string | null; room_takes: string[]; rejected: string[] };
+export type SteerScene = { group_id: string; code: string; title: string };
+export type SteerPlayback = { surface: 'cut' | 'selection' | 'viewer'; playing: boolean; time_s: number; length_s: number };
+
+/** The inverse of the last move, and what it would undo. */
+export type SteerUndo = { actions: SteerAction[]; what: string };
+
+export type SteerState = {
+	/** The project as it is named aloud: its code (`TR130`) or its title. */
+	where: string;
+	stage: StageId | null;
+	shots: SteerShot[];
+	scenes: SteerScene[];
+	shot_id: string | null;
+	scene_id: string | null;
+	/** The take on screen (the viewer's), if any. */
+	take_id: string | null;
+	/** Whether the viewer is open (a take is on screen in it). */
+	viewer: boolean;
+	playback: SteerPlayback | null;
+	undo: SteerUndo | null;
+};
+
+export type SteerAction =
+	| { type: 'play' }
+	| { type: 'pause' }
+	| { type: 'seek'; to_s: number }
+	| { type: 'stage'; stage: StageId }
+	/** Open the shot in the viewer; null closes the viewer. */
+	| { type: 'shot'; card_id: string | null }
+	/** Show the scene's group on the canvas; null shows the whole board. */
+	| { type: 'scene'; group_id: string | null }
+	/** Show a take of the shot in the viewer; null follows the pick. */
+	| { type: 'take'; card_id: string; take_id: string | null }
+	| { type: 'pick'; card_id: string; take_id: string };
+
+export type SteerResult =
+	| { ok: true; action: SteerAction[]; undo: SteerUndo | null; say: string; undoing?: true }
+	| { ok: false; reason: string };
+
+/** The state from the project and what's on screen. Cards in board order; takes numbered as the viewer numbers them. */
+export function steerStateOf(
+	project: Project,
+	screen: { stage: StageId | null; shot_id: string | null; scene_id: string | null; take_id: string | null; viewer: boolean },
+	playback: SteerPlayback | null,
+	undo: SteerUndo | null
+): SteerState {
+	const { production } = project;
+	const shots = production.cards.toSorted((a, b) => a.order - b.order).map((card) => {
+		const takes = takesFor(production, card.card_id, true);
+		return {
+			card_id: card.card_id,
+			code: shotCode(project, card),
+			title: card.title,
+			takes: takes.map((take) => take.asset_id),
+			pick_id: pickFor(production, card)?.asset_id ?? null,
+			room_takes: takes.filter((take) => take.review_room).map((take) => take.asset_id),
+			rejected: takes.filter((take) => take.rejected).map((take) => take.asset_id)
+		};
+	});
+	const scenes = groupsOf(production).flatMap((group) => {
+		const code = sceneCodeOfGroup(project, group.group_id);
+		return code ? [{ group_id: group.group_id, code, title: group.name }] : [];
+	});
+	return { where: projectCodes(project).project ?? project.title, ...screen, shots, scenes, playback, undo };
+}
+
+// --- Steering ---------------------------------------------------------------------------------------------------
+
+const refuse = (reason: string): SteerResult => ({ ok: false, reason });
+const done = (action: SteerAction[], undo: SteerUndo | null, say: string): SteerResult => ({ ok: true, action, undo, say });
+
+/** `1:05`, `0:42.5`. */
+export function clockOf(seconds: number): string {
+	const whole = Math.max(0, seconds);
+	const m = Math.floor(whole / 60);
+	const s = Math.round((whole - m * 60) * 10) / 10;
+	return `${m}:${String(Math.floor(s)).padStart(2, '0')}${s % 1 ? `.${Math.round((s % 1) * 10)}` : ''}`;
+}
+
+const alnum = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** A code split into its letters and its number: `DRP_0040` → DRP, 40. */
+const parts = (text: string) => { const match = /^([A-Z]*)(\d+)$/.exec(alnum(text)); return match ? { letters: match[1], number: Number(match[2]) } : null; };
+
+/** Shots the spoken code names: the whole code or its short form, else the same letters and number ("DRP 40", "shot 40"). */
+export function shotsNamed(shots: SteerShot[], spoken: string): SteerShot[] {
+	const said = alnum(spoken);
+	if (!said) return [];
+	const exact = shots.filter((shot) => alnum(shot.code) === said || alnum(shortName(shot.code)) === said);
+	if (exact.length) return exact;
+	const want = parts(said);
+	if (!want) return [];
+	return shots.filter((shot) => {
+		const have = parts(shortName(shot.code));
+		return have !== null && have.number === want.number && (!want.letters || have.letters === want.letters);
+	});
+}
+
+/** The code closest to what was said, for "the nearest is …". */
+function nearest(codes: string[], spoken: string): string | null {
+	const said = alnum(spoken);
+	let best: { code: string; cost: number } | null = null;
+	for (const code of codes) {
+		const cost = distance(alnum(shortName(code)), said);
+		if (!best || cost < best.cost) best = { code, cost };
+	}
+	return best && best.cost <= Math.max(2, Math.ceil(said.length / 3)) ? shortName(best.code) : null;
+}
+
+function distance(a: string, b: string): number {
+	const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i++) {
+		let previous = row[0];
+		row[0] = i;
+		for (let j = 1; j <= b.length; j++) {
+			const kept = row[j];
+			row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+			previous = kept;
+		}
+	}
+	return row[b.length];
+}
+
+const stageLabel = (stage: StageId) => STAGES.find((entry) => entry.id === stage)!.label;
+const short = (shot: SteerShot) => shortName(shot.code);
+
+/** Where the screen goes back to when a move is undone: the shot that was open (or none), and the stage it was on. */
+function backTo(state: SteerState, stageToo: boolean): SteerAction[] {
+	const back: SteerAction[] = [{ type: 'shot', card_id: state.viewer ? state.shot_id : null }];
+	if (stageToo && state.stage) back.push({ type: 'stage', stage: state.stage });
+	return back;
+}
+
+function findShot(state: SteerState, code: string): { shot: SteerShot } | { reason: string } {
+	const named = shotsNamed(state.shots, code);
+	if (named.length === 1) return { shot: named[0] };
+	if (named.length > 1) return { reason: `${named.length} shots match ${code}: ${named.slice(0, 4).map(short).join(', ')}. Which one?` };
+	const close = nearest(state.shots.map((shot) => shot.code), code);
+	return { reason: `I can't find ${code} in ${state.where}.${close ? ` The nearest is ${close}.` : ''}` };
+}
+
+const takeArg = (value: unknown): number | 'last' | null => (value === 'last' ? 'last' : typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : null);
+
+/** One move against the app state. */
+export function steer(call: SteeringCall, state: SteerState): SteerResult {
+	const args = call.arguments ?? {};
+	switch (call.name) {
+		case 'play':
+		case 'pause': {
+			const playback = state.playback;
+			if (!playback) return refuse('Nothing is open to play. Open a cut on the Cut stage, or a shot in the viewer.');
+			const play = call.name === 'play';
+			if (playback.playing === play) return refuse(play ? 'It is already playing.' : 'It is already paused.');
+			return done([{ type: play ? 'play' : 'pause' }], { actions: [{ type: play ? 'pause' : 'play' }], what: play ? 'playing' : 'the pause' }, play ? 'Playing.' : `Paused at ${clockOf(playback.time_s)}.`);
+		}
+		case 'seek': {
+			const playback = state.playback;
+			if (!playback) return refuse('Nothing is open to seek in. Open a cut on the Cut stage, or a shot in the viewer.');
+			const to = typeof args.to_s === 'number' ? args.to_s : typeof args.by_s === 'number' ? playback.time_s + args.by_s : null;
+			if (to === null || !Number.isFinite(to)) return refuse('Say where to: a time, or how many seconds back or forward.');
+			const at = Math.max(0, Math.min(playback.length_s, to));
+			return done([{ type: 'seek', to_s: at }], { actions: [{ type: 'seek', to_s: playback.time_s }], what: `the move to ${clockOf(at)}` }, `At ${clockOf(at)}${to > playback.length_s ? ', the end' : to < 0 ? ', the start' : ''}.`);
+		}
+		case 'go_to_stage': {
+			const said = String(args.stage ?? '').trim().toLowerCase();
+			const stage = STAGES.find((entry) => entry.id === said || entry.label.toLowerCase() === said);
+			if (!stage) return refuse(`There's no stage called ${said || 'that'}. The stages are Story, Prep, Shots and Cut.`);
+			if (state.stage === stage.id) return refuse(`We're already on ${stage.label}.`);
+			return done([{ type: 'stage', stage: stage.id }], state.stage ? { actions: [{ type: 'stage', stage: state.stage }], what: `going to ${stage.label}` } : null, `On ${stage.label}.`);
+		}
+		case 'open_shot': {
+			const code = String(args.code ?? '').trim();
+			if (!code) return refuse('Which shot? Say its code.');
+			const found = findShot(state, code);
+			if ('reason' in found) return refuse(found.reason);
+			if (state.viewer && state.shot_id === found.shot.card_id) return refuse(`${short(found.shot)} is already open.`);
+			return done([{ type: 'shot', card_id: found.shot.card_id }], { actions: backTo(state, state.stage !== 'shots'), what: `opening ${short(found.shot)}` }, `${short(found.shot)} is open, "${found.shot.title}".`);
+		}
+		case 'open_scene': {
+			const code = String(args.code ?? '').trim();
+			if (!code) return refuse('Which scene? Say its code.');
+			const scene = state.scenes.find((entry) => alnum(entry.code) === alnum(code));
+			if (!scene) {
+				const close = nearest(state.scenes.map((entry) => entry.code), code);
+				return refuse(`I can't find a scene ${code} in ${state.where}.${close ? ` The nearest is ${close}.` : state.scenes.length ? '' : ' No scene has a code yet.'}`);
+			}
+			if (state.scene_id === scene.group_id) return refuse(`Scene ${scene.code} is already open.`);
+			const back: SteerAction[] = [{ type: 'scene', group_id: state.scene_id }];
+			if (state.stage) back.push({ type: 'stage', stage: state.stage });
+			return done([{ type: 'scene', group_id: scene.group_id }], { actions: back, what: `opening scene ${scene.code}` }, `Scene ${scene.code} is open on the canvas.`);
+		}
+		case 'select_take':
+		case 'mark_pick': {
+			const pick = call.name === 'mark_pick';
+			const number = takeArg(args.take);
+			if (!pick && number === null) return refuse('Which take? Say its number.');
+			let shot: SteerShot | undefined;
+			if (typeof args.code === 'string' && args.code.trim()) {
+				const found = findShot(state, args.code.trim());
+				if ('reason' in found) return refuse(found.reason);
+				shot = found.shot;
+			} else shot = state.shots.find((entry) => entry.card_id === state.shot_id);
+			if (!shot) return refuse('No shot is open. Open one by its code first.');
+			if (!shot.takes.length) return refuse(`${short(shot)} has no takes yet.`);
+			const shown = state.viewer && state.shot_id === shot.card_id ? state.take_id : null;
+			let takeId: string | null;
+			if (number === null) takeId = shown;
+			else if (number === 'last') takeId = shot.takes.at(-1)!;
+			else takeId = shot.takes[number - 1] ?? null;
+			if (!takeId) {
+				if (number === null) return refuse(`Which take of ${short(shot)}? Open one in the viewer, or say its number.`);
+				return refuse(`${short(shot)} has ${shot.takes.length === 1 ? 'one take' : `${shot.takes.length} takes`}; there's no take ${number}.`);
+			}
+			const n = shot.takes.indexOf(takeId) + 1;
+			if (!pick) {
+				if (shown === takeId) return refuse(`Take ${n} of ${short(shot)} is already on screen.`);
+				const back: SteerAction[] = state.viewer && state.shot_id === shot.card_id ? [{ type: 'take', card_id: shot.card_id, take_id: shown }] : backTo(state, state.stage !== 'shots');
+				return done([{ type: 'take', card_id: shot.card_id, take_id: takeId }], { actions: back, what: `showing take ${n}` }, `Take ${n} of ${short(shot)}.`);
+			}
+			if (shot.pick_id === takeId) return refuse(`Take ${n} is already the pick for ${short(shot)}.`);
+			if (shot.rejected.includes(takeId)) return refuse(`Take ${n} of ${short(shot)} is rejected, so it can't be the pick. Restore it on screen first.`);
+			// Setting the pick of a take stored in Review Room sets Review Room's current version: a write outside.
+			if (shot.room_takes.includes(takeId) || (shot.pick_id && shot.room_takes.includes(shot.pick_id))) {
+				return refuse(`${short(shot)}'s takes are in Review Room, so a pick there changes Review Room too. Click Pick on screen for that one.`);
+			}
+			const undo = shot.pick_id ? { actions: [{ type: 'pick', card_id: shot.card_id, take_id: shot.pick_id } as SteerAction], what: `the pick of take ${n}` } : null;
+			return done([{ type: 'pick', card_id: shot.card_id, take_id: takeId }], undo, `Take ${n} is the pick for ${short(shot)} now.`);
+		}
+		case 'undo': {
+			if (!state.undo) return refuse('There is nothing to undo.');
+			return { ok: true, action: state.undo.actions, undo: null, say: `Undone: ${state.undo.what}.`, undoing: true };
+		}
+		default:
+			return refuse("That isn't something the app can do by voice.");
+	}
+}
+
+/** What the voice is told after a move (`session.commentary.append`). */
+export function steeringCommentary(results: SteerResult[]): string {
+	const said = results.filter((result) => result.ok).map((result) => (result as { say: string }).say);
+	const refused = results.find((result) => !result.ok) as { reason: string } | undefined;
+	if (refused) return `${said.length ? `The app did: ${said.join(' ')} Then it couldn't do the rest` : "The app couldn't do it"}: ${refused.reason} Tell the operator plainly, in a few words, and offer the nearest thing if there is one.`;
+	return `The app did it: ${said.join(' ')} Say so in a word or two.`;
+}
+
+// --- Reading the operator's words ------------------------------------------------------------------------------
+
+const UNITS: Record<string, number> = { zero: 0, oh: 0, o: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const ORDINALS: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
+
+/** Spoken numbers to digits, word by word: "zero zero four zero" → "0 0 4 0", "forty two" → "42", "a" stays. */
+function digitsOf(text: string): string {
+	const words = text.split(/\s+/).filter(Boolean);
+	const out: string[] = [];
+	for (let i = 0; i < words.length; i++) {
+		const word = words[i];
+		if (word in TENS) {
+			const next = words[i + 1];
+			if (next && next in UNITS && UNITS[next] > 0 && UNITS[next] < 10) { out.push(String(TENS[word] + UNITS[next])); i++; }
+			else out.push(String(TENS[word]));
+		} else if (word === 'hundred' && out.length && /^\d+$/.test(out.at(-1)!)) out.push(String(Number(out.pop()) * 100));
+		else if (word in UNITS && word !== 'o' && word !== 'oh') out.push(String(UNITS[word]));
+		else out.push(word);
+	}
+	return out.join(' ');
+}
+
+/** A code as said: letters spelled out or not, numbers as digits or words ("D-R-P zero zero four zero" → "DRP0040"). */
+function codeOf(text: string): string | null {
+	const words = text.split(/\s+/).filter(Boolean).map((word) => (word === 'oh' || word === 'o' ? '0' : word));
+	const spoken = digitsOf(words.join(' ')).replace(/\s+/g, '');
+	const code = spoken.toUpperCase().replace(/[^A-Z0-9]/g, '');
+	if (!/\d/.test(code) || !/^[A-Z0-9]{1,24}$/.test(code)) return null;
+	// Written the house way, so a misheard one is said back as a code: "DRP0041" → "DRP_0041".
+	return code.replace(/^([A-Z]{2,})(\d+)$/, '$1_$2');
+}
+
+/** A number as said: "10", "ten", "a", "a few". */
+function amountOf(text: string): number | null {
+	const said = text.trim();
+	if (said === 'a' || said === 'one' || said === 'a single') return 1;
+	if (said === 'a few' || said === 'a couple of' || said === 'a couple') return said.startsWith('a few') ? 5 : 2;
+	const digits = digitsOf(said).replace(/\s+/g, '');
+	const number = Number(digits.replace(/,/g, ''));
+	return Number.isFinite(number) && /^\d+(\.\d+)?$/.test(digits) ? number : null;
+}
+
+/** A time to seek to: "1:20", "80 seconds", "one minute twenty", "the start". */
+function timeOf(text: string): number | null {
+	const said = text.trim().replace(/^the /, '');
+	if (/^(start|beginning|top)$/.test(said)) return 0;
+	if (/^end$/.test(said)) return Number.MAX_SAFE_INTEGER;
+	const clock = /^(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(said);
+	if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+	const both = /^(.+?) minutes?(?: and)?(?: (.+?)(?: seconds?)?)?$/.exec(said);
+	if (both) {
+		const minutes = amountOf(both[1]);
+		const seconds = both[2] ? amountOf(both[2]) : 0;
+		return minutes !== null && seconds !== null ? minutes * 60 + seconds : null;
+	}
+	const seconds = /^(.+?) (?:seconds?|secs?)(?: in)?$/.exec(said);
+	return seconds ? amountOf(seconds[1]) : null;
+}
+
+const FILLERS = /\b(?:um+|uh+|er+|erm|hmm+|mm+|hey|okay|ok|alright|all right|so|please|now|just|actually|real quick|for me|could you|can you|would you|will you|let's|lets|let us|i want to|i'd like to|i wanna|go ahead and|maybe)\b/g;
+
+/** Lowercased, fillers and repairs gone, codes' separators kept (`_`), letters spelled out joined ("d r p" → "drp"). */
+function normalise(text: string): string {
+	let said = ` ${text.toLowerCase()} `
+		.replace(/[‘’]/g, "'")
+		.replace(/(\d)\.(\d)/g, '$1§$2')
+		.replace(/[,;!?"“”()]|(?<!\w)-|-(?!\w)/g, ' ')
+		.replace(/\./g, ' ')
+		.replace(/§/g, '.')
+		.replace(FILLERS, ' ');
+	// "d-r-p-0040" → "d r p 0040"; then two or more single letters in a row are a spelled code ("d r p" → "drp").
+	said = said.replace(/(\w)-(?=\w)/g, '$1 ').replace(/\b[a-z]\b(?: [a-z]\b)+/g, (run) => run.replace(/ /g, ''));
+	return said.replace(/\s+/g, ' ').trim().replace(/^(?:and|then|and then) /, '');
+}
+
+const STAGE_WORDS = '(story|prep|shots|cut)';
+const ONE = '(?:that|this|it)(?: one| take)?';
+
+/** One clause of the operator's words as a move, or null when it isn't one. */
+function clauseCall(clause: string): SteeringCall[] | null {
+	let m: RegExpExecArray | null;
+	if (/^(?:undo|undo (?:that|it|the last one)|take (?:that|it) back|put it back)$/.test(clause)) return [{ name: 'undo', arguments: {} }];
+	if (/^(?:pause|stop|stop (?:it|that|playing|playback|there)|pause (?:it|that|there|playback|the cut)|freeze(?: it)?)$/.test(clause)) return [{ name: 'pause', arguments: {} }];
+	if ((m = /^(?:play|start|run|roll)(?: (?:it|that|this|the cut))? (?:from|at) (.+)$/.exec(clause))) {
+		const at = timeOf(m[1]);
+		return at === null ? null : [{ name: 'seek', arguments: { to_s: at } }, { name: 'play', arguments: {} }];
+	}
+	if (/^(?:play|resume|keep playing|play (?:it|that|this|the cut|on)(?: again)?|start playing|roll it|carry on)$/.test(clause)) return [{ name: 'play', arguments: {} }];
+
+	if ((m = /^(?:go |skip |jump |move |step )?(back|backward|backwards|forward|forwards|ahead|on)(?: by)? (.+?) (seconds?|secs?|minutes?)$/.exec(clause)) || (m = /^(rewind)(?: by)? (.+?) (seconds?|secs?|minutes?)$/.exec(clause))) {
+		const amount = amountOf(m[2]);
+		if (amount === null) return null;
+		const seconds = m[3].startsWith('min') ? amount * 60 : amount;
+		return [{ name: 'seek', arguments: { by_s: /^(back|backward|backwards|rewind)$/.test(m[1]) ? -seconds : seconds } }];
+	}
+	if ((m = new RegExp(`^(?:go(?: back)? to|go over to|open|show(?: me)?|take me to|switch to|jump to|back to|over to)(?: the)? ${STAGE_WORDS}(?: stage| page| view)?$`).exec(clause)) || (m = new RegExp(`^(?:the )?${STAGE_WORDS} stage$`).exec(clause))) {
+		return [{ name: 'go_to_stage', arguments: { stage: m[1] } }];
+	}
+	if ((m = /^(?:go|jump|skip|seek|move)(?: back| ahead| forward)? to (.+)$/.exec(clause))) {
+		const at = timeOf(m[1]);
+		if (at !== null) return [{ name: 'seek', arguments: { to_s: at } }];
+	}
+	if ((m = /^(?:open|show(?: me)?|go to|jump to|pull up|bring up)(?: the)? scene (.+)$/.exec(clause))) {
+		const code = m[1].replace(/\s+/g, '').toUpperCase();
+		return /^[A-Z0-9_]{1,12}$/.test(code) ? [{ name: 'open_scene', arguments: { code } }] : null;
+	}
+
+	const take = (word: string): number | 'last' | null => (word === 'last' ? 'last' : word in ORDINALS ? ORDINALS[word] : amountOf(word));
+	// "mark that one", "make that the pick", "that's the pick", "pick take two", "make take 2 the pick".
+	if (new RegExp(`^(?:mark|pick|choose|use)(?: ${ONE})?(?: as)?(?: the)?(?: pick)?$`).test(clause)
+		|| new RegExp(`^(?:make|set|mark) ${ONE} (?:as )?the pick$`).test(clause)
+		|| new RegExp(`^${ONE}(?:'s| is) (?:the|my) pick$`).test(clause)) {
+		return [{ name: 'mark_pick', arguments: {} }];
+	}
+	if ((m = /^(?:mark|pick|make|set|keep|choose|use) (?:the )?(?:take (\w+)|(\w+) take)(?: as)?(?: the)?(?: pick)?$/.exec(clause))) {
+		const n = take(m[1] ?? m[2]);
+		return n === null || n === 'last' ? null : [{ name: 'mark_pick', arguments: { take: n } }];
+	}
+	if ((m = /^(?:select|show(?: me)?|play|open|go to|try|see|switch to|give me)(?: the)? (?:take (\w+)|(\w+) take)(?: (?:of|on|for|in)(?: shot)? (.+))?$/.exec(clause))) {
+		const n = take(m[1] ?? m[2]);
+		if (n === null) return null;
+		const code = m[3] ? codeOf(m[3]) : null;
+		if (m[3] && !code) return null;
+		return [{ name: 'select_take', arguments: code ? { take: n, code } : { take: n } }];
+	}
+	if ((m = /^(?:open|show(?: me)?|go to|jump to|pull up|bring up|select|load)(?: up)?(?: the)?(?: shot)? (.+)$/.exec(clause)) || (m = /^shot (.+)$/.exec(clause))) {
+		const code = codeOf(m[1]);
+		return code ? [{ name: 'open_shot', arguments: { code } }] : null;
+	}
+	return null;
+}
+
+/**
+ * The operator's words as moves, or null when they aren't (then the ask goes to the Agent). Only the last sentence
+ * counts (what came before was talk the voice already answered), and every part of it has to be a move:
+ * "go to Shots and open DRP_0040" is two, "open DRP_0040 and write its prompt" is work for the Agent.
+ */
+export function parseSteering(text: string): SteeringCall[] | null {
+	const sentences = text.split(/(?<!\d)[.!?]+(?=\s|$)/).map((sentence) => sentence.trim()).filter(Boolean);
+	const last = sentences.at(-1);
+	if (!last || last.split(/\s+/).length > 16) return null;
+	const said = normalise(last);
+	if (!said) return null;
+	const clauses = said.split(/ (?:and then|then|and) /).map((clause) => clause.trim()).filter(Boolean);
+	const calls: SteeringCall[] = [];
+	for (const clause of clauses) {
+		const call = clauseCall(clause);
+		if (!call) return null;
+		calls.push(...call);
+	}
+	return calls.length ? calls : null;
+}
