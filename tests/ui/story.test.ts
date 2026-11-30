@@ -143,7 +143,7 @@ test('a series card for a show already in Notion asks Use it or Make a new one, 
 	expect(card).toContain("onclick={() => choose('use')}");
 	expect(card).toContain("onclick={() => choose('new')}");
 	const story = read('src/lib/ui/chat/StoryChat.svelte');
-	expect(story).toContain('!part.output.existing), (part) => writeCard(part))');
+	expect(story).toContain('!part.output.existing), (part) => writeCard(partTarget(part)))');
 	expect(story).toMatch(/if \(existing && !choice\) return \{ ok: false/);
 });
 
@@ -162,7 +162,7 @@ test('the Agent shows it is working: in the Story chat and on the pitch (V1S-570
 	// The top bar stays clean, only its square lights while the Agent works; the words live in the page.
 	const page = read('src/routes/+page.svelte');
 	expect(page).not.toContain('agentDoing');
-	expect(page).toContain("(agentWork.busy || ui.chatWorking) && 'working'");
+	expect(page).toContain("(agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'working'");
 	const line = read('src/lib/ui/chat/ThinkingLine.svelte');
 	expect(line).not.toMatch(/border(-(top|bottom|left|right|width|style|color))?\s*:|outline|dashed/);
 	expect(line).toContain('var(--color-agent-purple)');

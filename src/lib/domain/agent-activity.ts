@@ -13,7 +13,8 @@ export const THINKING = 'Thinking…';
 export const TOOL_LINES: Record<string, string> = {
 	pitch_loglines: 'Pitching loglines…',
 	read_series: 'Checking Notion…',
-	write_series: 'Checking Notion for the show…'
+	write_series: 'Checking Notion for the show…',
+	review_story: 'Looking over the whole story…'
 };
 
 export function agentActivity(messages: Message[], status: string): string | null {

@@ -32,7 +32,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (suggestions) return createUIMessageStreamResponse({ stream: suggestionStream(suggestions, turn.stream) });
 
 	const token = await getNotionToken();
-	const setup = await agentChatTurn(project, body.screen, await readAgentChatDeps((id) => getSeriesStore().read(id), token ? createNotionApi(token) : null, { list: () => getSeriesStore().list(), parent: getSeriesParent() }));
+	const setup = await agentChatTurn(project, body.screen, await readAgentChatDeps((id) => getSeriesStore().read(id), token ? createNotionApi(token) : null, { list: () => getSeriesStore().list(), parent: getSeriesParent() }), { history: body.messages as Turn[] });
 
 	const result = streamText({
 		model: chatModel(resolved.connection),

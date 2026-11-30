@@ -1,5 +1,6 @@
 import { bareId } from '$lib/domain/notion-series';
 import { dialogueLines } from '$lib/domain/scene-check';
+import { longLineRefusal } from '$lib/domain/story-review';
 import { SAVE_THE_CAT, TV_EPISODE } from '$lib/domain/structures';
 import type { NotionApi } from './notion';
 import type { SeriesRecord } from './series';
@@ -102,6 +103,9 @@ export function createStoryWriter(scope: StoryWriterScope) {
 		if (!TV_EPISODE.sections.includes(input.section)) return `Section must be one of: ${TV_EPISODE.sections.join(', ')}`;
 		const rows = input.dialogue.split('\n').map((row) => row.trim()).filter(Boolean);
 		if (dialogueLines(input.dialogue).length !== rows.length) return 'Every Dialogue line must read SPEAKER (delivery): "line" — one line each, the words in quotes';
+		// Live chat 12 (V1S-577): a filming limit, fixed by the Agent (it trims and lists the change), never by the operator.
+		const long = longLineRefusal(input.dialogue);
+		if (long) return long;
 		if ((input.story_beat_page_ids ?? []).some((id) => !isBeat(id))) return 'A linked story beat is not in this series';
 		if ((input.reference_page_ids ?? []).some((id) => !isReference(id))) return 'A linked reference is not in this series\' References';
 		if (input.page_id && sceneEpisode(input.page_id) !== ep.page_id) return 'That scene is not in this episode';
@@ -114,6 +118,12 @@ export function createStoryWriter(scope: StoryWriterScope) {
 	const writer = {
 		/** What a write would do, checked, without touching Notion: the chat shows it as a card (V1S-569). */
 		card(request: StoryCardRequest): StoryCard | WriteRefusal {
+			const card = writer.draft(request);
+			const fixes = request.input.fixes?.filter((fix) => fix.what.trim());
+			return card.ok && fixes?.length ? { ...card, fixes } : card;
+		},
+
+		draft(request: StoryCardRequest): StoryCard | WriteRefusal {
 			if (request.tool === 'write_story_beat') {
 				const input = request.input;
 				const bad = checkStoryBeat(input);

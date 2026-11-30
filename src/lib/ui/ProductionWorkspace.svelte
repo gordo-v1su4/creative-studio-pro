@@ -22,6 +22,7 @@
 	import TakeReview from '$lib/ui/TakeReview.svelte';
 	import { filingStatusOf, loadFilingStatus, refreshFilingStatus } from '$lib/ui/higgsfield-status.svelte';
 	import StoryPlan from '$lib/ui/StoryPlan.svelte';
+	import LiveStory from '$lib/ui/story/LiveStory.svelte';
 	import ShotCard from '$lib/ui/shots/ShotCard.svelte';
 	import TakesBand from '$lib/ui/shots/TakesBand.svelte';
 	import SelectionStrip from '$lib/ui/shots/SelectionStrip.svelte';
@@ -738,6 +739,8 @@
 	{#if error}<div class="mx-4 mt-3 border border-gate-failed/50 bg-gate-failed/5 px-3 py-2 text-gate-failed" role="alert">{error}</div>{/if}
 
 	{#if tab === 'story'}
+		<!-- Live chat 11 (V1S-576): what the Agent proposes fills in here, wider than the column below on a computer. -->
+		<div class="mx-auto max-w-[1240px] px-5 pt-5 empty:hidden"><LiveStory projectId={project.project_id} /></div>
 		{#if project.production.story_plan}
 			<!-- A project with a story plan: the plan is the whole Story stage (brief, acts, scenes, story beats, shot list). -->
 			<StoryPlan {project} {onUpdated} />

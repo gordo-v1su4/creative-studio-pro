@@ -10,19 +10,22 @@ import { createStoryWriter } from './story-writer';
  * for the chat's tools (which return a card) and for the write route (which the card's click calls).
  */
 
+/** Live chat 12 (V1S-577): what the Agent changed to keep within a filming limit; shown highlighted on the card, never written. */
+export const cardFixes = z.array(z.object({ what: z.string().trim().min(1).max(200), why: z.string().trim().min(1).max(200) })).max(10).optional();
+
 export const storyBeatInput = z.object({
 	page_id: z.string().optional(), title: z.string().min(1).max(200), section: z.enum(SAVE_THE_CAT.sections as [string, ...string[]]),
-	order: z.number().int().optional(), summary: z.string().max(4000), episode_page_id: z.string().optional()
+	order: z.number().int().optional(), summary: z.string().max(4000), episode_page_id: z.string().optional(), fixes: cardFixes
 });
 export const episodeOutlineInput = z.object({
 	episode_page_id: z.string(), outline: z.string().min(1).max(20_000), summary: z.string().max(4000).optional(),
-	twist: z.string().max(4000).optional(), cliffhanger: z.string().max(4000).optional()
+	twist: z.string().max(4000).optional(), cliffhanger: z.string().max(4000).optional(), fixes: cardFixes
 });
 export const sceneInput = z.object({
 	page_id: z.string().optional(), episode_page_id: z.string(), title: z.string().min(1).max(200), number: z.number().int(),
 	section: z.enum(TV_EPISODE.sections as [string, ...string[]]), summary: z.string().max(4000), action: z.string().max(20_000), dialogue: z.string().max(20_000),
 	location: z.string().max(400).optional(), characters: z.array(z.string().max(100)).max(40).optional(),
-	story_beat_page_ids: z.array(z.string()).max(40).optional(), reference_page_ids: z.array(z.string()).max(40).optional()
+	story_beat_page_ids: z.array(z.string()).max(40).optional(), reference_page_ids: z.array(z.string()).max(40).optional(), fixes: cardFixes
 });
 export type StoryBeatInput = z.infer<typeof storyBeatInput>;
 export type EpisodeOutlineInput = z.infer<typeof episodeOutlineInput>;
