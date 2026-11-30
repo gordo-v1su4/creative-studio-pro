@@ -85,7 +85,7 @@ What each shot was written to be: use it to tell what a take was meant to show.
 
 ## Other takes
 
-Takes that exist for these shots but aren't in the cut. You can't swap them in on this pass; if one would do better, say so in a note and name it.
+Takes that exist for these shots but aren't in the cut. If one of them might do better than the take in the cut, flag that entry in `flags` and say why: you'll then be shown short low-res clips of that shot's other takes, and can swap one in. Flag only shots listed here, and only where it could matter.
 
 {{alternates}}
 
@@ -95,3 +95,4 @@ JSON only, in the shape asked for:
 - `summary`: two or three sentences on the cut as a whole and what your pass does to it.
 - `moves`: the moves above, in the order you'd make them, each with a short `why`.
 - `notes`: the notes above, each with its `entry`, `frame`, `kind` and `note`, and `answers` when it answers one of the operator's markers.
+- `flags`: the entries whose other takes you want to see, each with a short `why`. Leave it empty when none.

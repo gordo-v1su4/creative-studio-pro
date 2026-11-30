@@ -1,7 +1,7 @@
 import { createGeminiClient } from '$lib/server/gemini';
 import { readFile } from 'node:fs/promises';
 import { EditorRunLog, type EditorDeps } from '$lib/server/editor';
-import { burnCounterCut } from '$lib/server/counter-cut';
+import { burnCounterCut, clipTake } from '$lib/server/counter-cut';
 import { env } from '$env/dynamic/private';
 import { createRenderProviders, type RenderProviders } from './render-providers';
 import type { EssentiaConfig } from '$lib/server/essentia';
@@ -231,6 +231,7 @@ export function getEditorDeps(): EditorDeps {
 		gateway: getGateway(),
 		projectRoot: root,
 		burn: burnCounterCut,
+		clip: clipTake,
 		readPrompt: () => readFile(joinPath(process.cwd(), 'prompts', 'editor.md'), 'utf8'),
 		readStoryCraft: () => readFile(joinPath(process.cwd(), 'prompts', 'story-craft.md'), 'utf8'),
 		series: getSeriesStore(),

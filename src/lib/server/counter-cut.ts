@@ -6,6 +6,7 @@ import { cutVersionEntries, cutsOf } from '$lib/domain/cuts';
 import { cutFps } from '$lib/domain/cut-edits';
 import { frameGrid } from '$lib/domain/export';
 import { counterBakePlan, counterJoinPlan, type CounterEntry } from '$lib/domain/frame-counter';
+import { CLIP_MAX_S } from '$lib/domain/editor';
 import { shortName, shotCode } from '$lib/domain/shot-card';
 import { isSlateId } from '$lib/domain/slate';
 import { runFfmpeg } from './ffmpeg';
@@ -85,5 +86,34 @@ export async function burnCounterCut(
 		return { ok: false, message: `The counter render failed: ${cause instanceof Error ? cause.message : 'ffmpeg error'}` };
 	} finally {
 		await rm(work, { recursive: true, force: true });
+	}
+}
+
+/**
+ * One take, small and short, with its own frame counter burnt in (Editor 7): the clip the Editor's second look watches
+ * when it compares the other takes of a shot it flagged. The take's own trim, at most CLIP_MAX_S; no sound.
+ */
+export async function clipTake(projectRoot: string, project: Project, input: { asset_id: string; output: string }): Promise<{ ok: true; file: string } | Failure> {
+	const take = project.production.assets.find((asset) => asset.asset_id === input.asset_id);
+	if (!take || take.kind !== 'video') return { ok: false, message: 'That take is not a video in the project' };
+	const fontFile = await font();
+	if (!fontFile) return { ok: false, message: 'No font found to draw the frame counter' };
+	const files = resolve(join(projectRoot, project.project_id, 'files'));
+	const prefix = `/api/projects/${project.project_id}/files/`;
+	if (!take.url.startsWith(prefix)) return { ok: false, message: `${take.name} isn't a file in the project` };
+	const source = resolve(join(files, decodeURIComponent(take.url.slice(prefix.length))));
+	if (!source.startsWith(files + sep)) return { ok: false, message: `${take.name} isn't a file in the project` };
+	try {
+		const probed = await probeVideo(source);
+		const duration = take.duration_s ?? probed.duration_s ?? CLIP_MAX_S;
+		const in_s = Math.min(take.in_s ?? 0, Math.max(0, duration - 0.5));
+		const out_s = Math.max(in_s + 0.5, Math.min(take.out_s ?? duration, in_s + CLIP_MAX_S, duration));
+		const entry: CounterEntry = { code: shortName(take.name.replace(/\.[a-z0-9]+$/i, '')), in_s, out_s, fps: probed.fps, duration_s: duration, slate: false };
+		const fps = Math.round(probed.fps > 0 ? probed.fps : 24);
+		await mkdir(dirname(input.output), { recursive: true });
+		await runFfmpeg(counterBakePlan({ file: source, entry, frames: Math.ceil((out_s - in_s) * fps), fps, output: input.output, font: fontFile }), 120_000);
+		return { ok: true, file: input.output };
+	} catch (cause) {
+		return { ok: false, message: `${take.name}: the clip failed (${cause instanceof Error ? cause.message : 'ffmpeg error'})` };
 	}
 }

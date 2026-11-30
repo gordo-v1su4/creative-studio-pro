@@ -50,7 +50,7 @@ export const usdText = (usd: number) => (usd < 0.01 ? 'under $0.01' : `$${usd.to
 
 // --- The reply -------------------------------------------------------------------------------------------------
 
-export const EDITOR_MOVE_OPS = ['trim', 'drop', 'move', 'split', 'speed', 'insert'] as const;
+export const EDITOR_MOVE_OPS = ['trim', 'drop', 'move', 'split', 'speed', 'insert', 'swap'] as const;
 export const EDITOR_NOTE_KINDS = ['note', 'technical', 'continuity'] as const;
 
 const frame = z.number().int().min(1).max(1_000_000);
@@ -82,6 +82,8 @@ export const editorMoveSchema = z.object({
 	at_frame: frame.nullish(),
 	points: z.array(z.object({ x: z.number().min(0).max(1), rate: z.number().min(0).max(10) })).max(8).nullish(),
 	shot: missingShotSchema.nullish(),
+	/** swap (E7): the other take to put in, by its name. */
+	take: z.string().trim().min(1).max(500).nullish(),
 	why
 });
 export type EditorMove = z.infer<typeof editorMoveSchema>;
@@ -95,12 +97,17 @@ export const editorNoteSchema = z.object({
 });
 export type EditorNote = z.infer<typeof editorNoteSchema>;
 
+/** E7: an entry whose take the Editor wants to compare with that shot's other takes, in a second look. */
+export const editorFlagSchema = z.object({ entry: z.number().int().min(1).max(200), why });
+
 export const editorReplySchema = z.object({
 	summary: z.string().trim().max(2000).default(''),
 	moves: z.array(editorMoveSchema).max(100).default([]),
-	notes: z.array(editorNoteSchema).max(100).default([])
+	notes: z.array(editorNoteSchema).max(100).default([]),
+	flags: z.array(editorFlagSchema).max(20).default([])
 });
-export type EditorReply = z.infer<typeof editorReplySchema>;
+/** The reply as applied: the flags (E7) are for the second look, and a reply made by hand may leave them out. */
+export type EditorReply = Omit<z.infer<typeof editorReplySchema>, 'flags'> & { flags?: z.infer<typeof editorFlagSchema>[] };
 
 /** The reply's shape as Gemini's `responseJsonSchema` (the zod schema above checks it again when it lands). */
 export const EDITOR_REPLY_JSON_SCHEMA = {
@@ -141,6 +148,11 @@ export const EDITOR_REPLY_JSON_SCHEMA = {
 				required: ['op', 'entry', 'why']
 			}
 		},
+		flags: {
+			type: 'array',
+			description: 'Entries whose take you want to compare with the other takes of that shot (listed under Other takes).',
+			items: { type: 'object', properties: { entry: { type: 'integer' }, why: { type: 'string' } }, required: ['entry', 'why'] }
+		},
 		notes: {
 			type: 'array',
 			items: {
@@ -174,6 +186,103 @@ export function readEditorReply(text: string): { ok: true; reply: EditorReply } 
 		return { ok: false, message: `The Editor’s reply is not in the shape asked for (${issue?.path.join('.') || 'reply'}: ${issue?.message ?? 'invalid'})` };
 	}
 	return { ok: true, reply: parsed.data };
+}
+
+// --- The second look (E7) -----------------------------------------------------------------------------------------
+
+/** Clips of other takes are watched at low media resolution: about 70 tokens a frame at 1 fps, plus no sound. */
+export const CLIP_TOKENS_PER_S = 70;
+/** A clip of another take is at most this long. */
+export const CLIP_MAX_S = 12;
+/** At most this many flagged entries, and this many other takes each, go to the second look. */
+export const SECOND_LOOK_MAX = { entries: 6, takes: 4 } as const;
+/** The price shown before a pass allows for a typical second look: three flagged shots with two other takes of 6 s. */
+export const SECOND_LOOK_GUESS = { clips_s: 3 * 2 * 6, text_tokens: 2_500, output_tokens: 3_000 } as const;
+
+export type SwapCandidate = { entry: number; code: string; why: string; current: string; takes: Array<{ asset_id: string; name: string; seconds: number }> };
+
+/**
+ * The entries the Editor flagged that have other takes to compare, each with those takes (not the one in the cut,
+ * never a rejected one, newest first). Only flagged shots get the second look, and only up to `SECOND_LOOK_MAX`.
+ */
+export function swapCandidates(production: ProductionState, entries: readonly CutEntry[], watched: readonly WatchedEntry[], flags: EditorReply['flags']): SwapCandidate[] {
+	const seen = new Set<number>();
+	const out: SwapCandidate[] = [];
+	for (const flag of flags ?? []) {
+		const orig = flag.entry - 1;
+		if (orig < 0 || orig >= entries.length || seen.has(orig) || watched[orig]?.slate) continue;
+		seen.add(orig);
+		const entry = entries[orig];
+		const takes = production.assets
+			.filter((asset) => asset.card_id === entry.card_id && asset.kind === 'video' && !asset.rejected && asset.asset_id !== entry.asset_id)
+			.toReversed()
+			.slice(0, SECOND_LOOK_MAX.takes)
+			.map((asset) => ({ asset_id: asset.asset_id, name: asset.name, seconds: Math.min(CLIP_MAX_S, asset.duration_s ?? CLIP_MAX_S) }));
+		if (!takes.length) continue;
+		out.push({ entry: flag.entry, code: watched[orig].code, why: flag.why, current: watched[orig].take, takes });
+		if (out.length >= SECOND_LOOK_MAX.entries) break;
+	}
+	return out;
+}
+
+/** The price of a second look on these candidates, from the clips' lengths. */
+export function secondLookEstimate(clipSeconds: number): { usd: number; input_tokens: number; output_tokens: number } {
+	const usage = { input_tokens: Math.round(clipSeconds * CLIP_TOKENS_PER_S + SECOND_LOOK_GUESS.text_tokens), output_tokens: SECOND_LOOK_GUESS.output_tokens };
+	return { ...usage, usd: editorCost(usage) };
+}
+
+export const editorSwapSchema = z.object({
+	entry: z.number().int().min(1).max(200),
+	take: z.string().trim().min(1).max(500),
+	in_frame: frame.nullish(),
+	out_frame: frame.nullish(),
+	why
+});
+export const editorSwapReplySchema = z.object({ swaps: z.array(editorSwapSchema).max(20).default([]) });
+export type EditorSwapReply = z.infer<typeof editorSwapReplySchema>;
+
+export const EDITOR_SWAP_JSON_SCHEMA = {
+	type: 'object',
+	properties: {
+		swaps: {
+			type: 'array',
+			description: 'Only where another take is clearly better; none is a fine answer.',
+			items: {
+				type: 'object',
+				properties: {
+					entry: { type: 'integer' },
+					take: { type: 'string', description: 'The other take’s name, exactly as labelled.' },
+					in_frame: { type: 'integer', description: 'First frame of that take to keep (its own counter).' },
+					out_frame: { type: 'integer', description: 'Last frame of that take to keep.' },
+					why: { type: 'string' }
+				},
+				required: ['entry', 'take', 'why']
+			}
+		}
+	},
+	required: ['swaps']
+} as const;
+
+/** What goes with the clips: the flagged entries and why, and the label each clip carries. */
+export function swapAsk(candidates: readonly SwapCandidate[]): { text: string; labels: Map<string, string> } {
+	const labels = new Map<string, string>();
+	const lines = candidates.map((c) => {
+		const takes = c.takes.map((t) => { const label = `Entry ${c.entry} (${c.code}), other take “${t.name}”:`; labels.set(t.asset_id, label); return `   - ${t.name}`; }).join('\n');
+		return `Entry ${c.entry} (${c.code}), in the cut as “${c.current}”. You flagged it: ${c.why || '(no reason given)'}\n${takes}`;
+	});
+	return {
+		labels,
+		text: `Here are the other takes of the shots you flagged, each clip labelled, with its own frame counter top left.\n\n${lines.join('\n\n')}\n\nFor each flagged entry, swap in another take only if it is clearly better for the cut, and say why. Give the frames to keep when the take's own trim won't do. Answer as JSON: swaps.`
+	};
+}
+
+/** The second look's reply read as swaps, or why it isn't. */
+export function readSwapReply(text: string): { ok: true; reply: EditorSwapReply } | { ok: false; message: string } {
+	const body = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+	let raw: unknown;
+	try { raw = JSON.parse(body); } catch { return { ok: false, message: 'The Editor’s second look was cut short or is not JSON' }; }
+	const parsed = editorSwapReplySchema.safeParse(raw);
+	return parsed.success ? { ok: true, reply: parsed.data } : { ok: false, message: 'The Editor’s second look is not in the shape asked for' };
 }
 
 // --- The prompt ------------------------------------------------------------------------------------------------
@@ -243,7 +352,7 @@ type Spot = { orig: number; source_s: number };
 
 const NOTE_MAX = 400;
 const clip = (text: string) => (text.length > NOTE_MAX ? `${text.slice(0, NOTE_MAX - 1)}…` : text);
-const OP_LABEL: Record<EditorMove['op'], string> = { trim: 'Trim', drop: 'Drop', move: 'Move', split: 'Split', speed: 'Speed', insert: 'Missing shot' };
+const OP_LABEL: Record<EditorMove['op'], string> = { trim: 'Trim', drop: 'Drop', move: 'Move', split: 'Split', speed: 'Speed', insert: 'Missing shot', swap: 'Swap' };
 
 /** The board shot for a missing shot (E6): off the spine, in the scene it sits in, with its spec waiting for approval. */
 export function missingShotCard(production: ProductionState, shot: MissingShot, input: { card_id: string; group_id: string | undefined; why: string; now: string }): StoryCard {
@@ -328,7 +437,8 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 	const toSeconds = (orig: number, take_frame: number) => (take_frame - 1) / input.watched[orig].fps;
 
 	// Trims and speeds first (on the watched entries), then splits inside what's kept, then drops and moves.
-	const order = (op: EditorMove['op']) => (op === 'trim' || op === 'speed' ? 0 : op === 'split' ? 1 : 2);
+	const order = (op: EditorMove['op']) => (op === 'swap' ? -1 : op === 'trim' || op === 'speed' ? 0 : op === 'split' ? 1 : 2);
+	const swapped = new Set<number>();
 	const moves = input.reply.moves.map((move, i) => ({ move, i })).toSorted((a, b) => order(a.move.op) - order(b.move.op) || a.i - b.i).map(({ move }) => move);
 	for (const move of moves) {
 		const orig = move.entry - 1;
@@ -347,6 +457,27 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 			const at = -1 - inserts.length;
 			inserts.push({ at, before: before === null ? null : before - 1, card, entry: { entry_id: newId(), card_id, asset_id: slateAssetId(card_id), in_s: 0, out_s: card.duration_ms / 1000 } });
 			changes.push({ move, orig: at, at_s: 0 });
+		} else if (move.op === 'swap') {
+			if (take.slate) { skip('a missing shot has no take to swap'); continue; }
+			if (swapped.has(orig)) { skip('that entry is already swapped'); continue; }
+			const wanted = move.take?.trim();
+			const other = wanted ? production.assets.find((asset) => asset.card_id === entry.card_id && asset.kind === 'video' && !asset.rejected && asset.asset_id !== entry.asset_id && (asset.name === wanted || asset.asset_id === wanted)) : undefined;
+			if (!other) { skip(`${wanted ? `“${wanted}” is not another take of ${take.code}` : 'the swap named no take'}`); continue; }
+			const span = entry.out_s - entry.in_s;
+			const end = other.duration_s ?? other.out_s ?? Number.POSITIVE_INFINITY;
+			let in_s = move.in_frame ? (move.in_frame - 1) / take.fps : other.in_s ?? 0;
+			let out_s = move.out_frame ? move.out_frame / take.fps : Math.min(other.out_s ?? end, in_s + span);
+			if (!Number.isFinite(out_s)) out_s = in_s + span;
+			out_s = Math.min(out_s, end);
+			if (out_s - in_s < 1 / take.fps) { in_s = other.in_s ?? 0; out_s = Math.min(other.out_s ?? end, in_s + span); }
+			if (!Number.isFinite(out_s) || out_s - in_s < 1 / take.fps) { skip(`“${other.name}” has no frames to keep there`); continue; }
+			entry.asset_id = other.asset_id;
+			entry.in_s = in_s;
+			entry.out_s = out_s;
+			swapped.add(orig);
+			changes.push({ move: { ...move, take: other.name }, orig, at_s: null });
+		} else if ((move.op === 'trim' || move.op === 'split') && swapped.has(orig)) {
+			skip('its take was swapped, so those frames are another take’s');
 		} else if (move.op === 'trim') {
 			if (take.slate) { skip('a missing shot has no take to trim'); continue; }
 			const end = take.duration_s ?? Number.POSITIVE_INFINITY;
@@ -421,7 +552,8 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 	for (const { move, orig, at_s } of changes) {
 		const spot = { orig, source_s: at_s ?? work[orig].in_s };
 		const name = orig < 0 ? `“${move.shot?.title ?? 'untitled'}”` : input.watched[orig].code;
-		add(pin(spot), 'change', 'editor', `${OP_LABEL[move.op]} ${name}${move.why ? `: ${move.why}` : ''}`);
+		const to = move.op === 'swap' ? ` to ${move.take}` : '';
+		add(pin(spot), 'change', 'editor', `${OP_LABEL[move.op]} ${name}${to}${move.why ? `: ${move.why}` : ''}`);
 	}
 	for (const note of input.reply.notes) {
 		const orig = note.entry - 1;

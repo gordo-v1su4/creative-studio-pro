@@ -5,7 +5,7 @@ import { idSchema, type Project } from '$lib/domain/schemas';
 import type { SeriesRecord } from './series';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import { cutLength, cutsOf } from '$lib/domain/cuts';
-import { EDITOR_MODEL, EDITOR_REPLY_JSON_SCHEMA, editorCost, editorEstimate, editorFields, editorPrompt, readEditorReply, usdText, type WatchedEntry } from '$lib/domain/editor';
+import { EDITOR_MODEL, EDITOR_REPLY_JSON_SCHEMA, EDITOR_SWAP_JSON_SCHEMA, SECOND_LOOK_GUESS, editorCost, editorEstimate, editorFields, editorPrompt, readEditorReply, readSwapReply, secondLookEstimate, swapAsk, swapCandidates, usdText, type EditorMove, type WatchedEntry } from '$lib/domain/editor';
 import type { CounterEntry } from '$lib/domain/frame-counter';
 import type { GeminiClient } from './gemini';
 import { seriesFor, storyBrief } from './story-brief';
@@ -48,6 +48,9 @@ export class EditorRunLog {
 export type BurnCut = (projectRoot: string, project: Project, input: { cut_id: string; version: number; output: string; audio?: string | null }) =>
 	Promise<{ ok: true; file: string; entries: CounterEntry[]; fps: number; frames: number } | { ok: false; message: string }>;
 
+/** A short low-res clip of one take, with its own frame counter burnt in, for the second look (E7). */
+export type ClipTake = (projectRoot: string, project: Project, input: { asset_id: string; output: string }) => Promise<{ ok: true; file: string } | { ok: false; message: string }>;
+
 export type EditorDeps = {
 	/** Null when GEMINI_API_KEY isn't set: no Editor. */
 	gemini: GeminiClient | null;
@@ -55,6 +58,8 @@ export type EditorDeps = {
 	gateway: Pick<ProjectCommandGateway, 'handle'>;
 	projectRoot: string;
 	burn: BurnCut;
+	/** The second look's clips (E7); without it, flags are ignored. */
+	clip?: ClipTake;
 	readPrompt: () => Promise<string>;
 	readStoryCraft: () => Promise<string>;
 	series?: { read: (id: string) => Promise<SeriesRecord | null>; list: () => Promise<SeriesRecord[]> };
@@ -86,9 +91,15 @@ export async function handleEditorQuote(deps: EditorDeps, projectId: string, que
 	if (!found.ok) return found.result;
 	const duration_s = cutLength(found.record);
 	const estimate = editorEstimate(duration_s);
+	// A second look is possible only where a shot in the version has other takes; the price allows for a typical one.
+	const used = new Set(found.record.entries.map((entry) => entry.asset_id));
+	const shots = new Set(found.record.entries.map((entry) => entry.card_id));
+	const others = project.production.assets.some((asset) => shots.has(asset.card_id) && asset.kind === 'video' && !asset.rejected && !used.has(asset.asset_id));
+	const second = others && deps.clip ? secondLookEstimate(SECOND_LOOK_GUESS.clips_s).usd : 0;
+	const usd = estimate.usd + second;
 	return {
 		status: 200,
-		body: { ok: true, data: { available: Boolean(deps.gemini), model: EDITOR_MODEL, duration_s, usd: estimate.usd, price: `about ${usdText(estimate.usd)}`, today_usd: await deps.log.today(deps.now?.()), label: versionLabel(found.cut.name, parsed.data.version) } }
+		body: { ok: true, data: { available: Boolean(deps.gemini), model: EDITOR_MODEL, duration_s, usd, second_look_usd: second, price: `about ${usdText(usd)}`, today_usd: await deps.log.today(deps.now?.()), label: versionLabel(found.cut.name, parsed.data.version) } }
 	};
 }
 
@@ -151,6 +162,35 @@ export async function handleEditorPass(deps: EditorDeps, projectId: string, raw:
 	const read = readEditorReply(text);
 	if (!read.ok) return stop(502, `${read.message}; nothing was made`, 'BAD_REPLY');
 
+	// 3b. The second look (E7): clips of the other takes of the shots it flagged, and only those. A second look that
+	// fails leaves the first look's pass as it is.
+	const candidates = deps.clip ? swapCandidates(project.production, record.entries, watched, read.reply.flags) : [];
+	let secondLook: string | null = null;
+	if (candidates.length && deps.clip) {
+		const ask = swapAsk(candidates);
+		const clips: Array<{ label: string; file: string }> = [];
+		for (const candidate of candidates) for (const take of candidate.takes) {
+			const made = await deps.clip(deps.projectRoot, project, { asset_id: take.asset_id, output: join(deps.projectRoot, projectId, 'files', 'editor', 'takes', `${take.asset_id.slice(-12)}.mp4`) });
+			if (made.ok) clips.push({ label: ask.labels.get(take.asset_id)!, file: made.file });
+		}
+		if (clips.length) {
+			try {
+				const second = await deps.gemini.generate({ model: EDITOR_MODEL, system, text: ask.text, clips, responseJsonSchema: EDITOR_SWAP_JSON_SCHEMA, mediaResolution: 'MEDIA_RESOLUTION_LOW' });
+				run.input_tokens += second.usage.input_tokens;
+				run.output_tokens += second.usage.output_tokens;
+				run.usd += editorCost(second.usage);
+				const swaps = second.finish && second.finish !== 'STOP' ? null : readSwapReply(second.text);
+				if (swaps?.ok) {
+					const moves: EditorMove[] = swaps.reply.swaps.map((swap) => ({ op: 'swap', entry: swap.entry, take: swap.take, in_frame: swap.in_frame, out_frame: swap.out_frame, why: swap.why }));
+					read.reply.moves.push(...moves);
+					secondLook = `second look at ${clips.length} take${clips.length === 1 ? '' : 's'}: ${moves.length} swap${moves.length === 1 ? '' : 's'}`;
+				} else secondLook = `second look unreadable (${swaps ? swaps.message : `stopped early, ${second.finish}`})`;
+			} catch (cause) {
+				secondLook = `second look failed: ${cause instanceof Error ? cause.message : 'Gemini failed'}`;
+			}
+		} else secondLook = 'second look skipped: no clip could be made';
+	}
+
 	// 4. The copy, made in one command against the project as it is now.
 	const latest = (await deps.readProject(projectId)) ?? project;
 	const seconds = Math.round((now().getTime() - started.getTime()) / 100) / 10;
@@ -162,6 +202,6 @@ export async function handleEditorPass(deps: EditorDeps, projectId: string, raw:
 	if (!made.ok) return stop(409, `The Editor's copy could not be made: ${made.error.message}`, 'APPLY');
 	const saved = made.data as Project;
 	const copy = cutsOf(saved.production).find((entry) => !before.has(entry.cut_id));
-	await log(true, read.reply.summary.slice(0, 300), copy?.cut_id ?? null);
+	await log(true, `${secondLook ? `${secondLook}. ` : ''}${read.reply.summary}`.slice(0, 300), copy?.cut_id ?? null);
 	return { status: 200, body: { ok: true, data: { project: saved, copy_cut_id: copy?.cut_id ?? null, copy_name: copy?.name ?? null, usd: run.usd, summary: read.reply.summary } } };
 }
