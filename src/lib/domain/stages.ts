@@ -3,7 +3,7 @@
  * A view is one of the workspace tabs the app already had; a stage groups them.
  */
 
-export type WorkspaceTab = 'story' | 'prep' | 'beats' | 'canvas' | 'cuts' | 'sound' | 'export';
+export type WorkspaceTab = 'story' | 'prep' | 'beats' | 'canvas' | 'cuts' | 'editor' | 'sound' | 'deliver';
 export type StageId = 'story' | 'prep' | 'shots' | 'cut';
 export type StageView = { tab: WorkspaceTab; label: string };
 export type Stage = { id: StageId; label: string; views: StageView[] };
@@ -12,13 +12,13 @@ export const STAGES: Stage[] = [
 	{ id: 'story', label: 'Story', views: [{ tab: 'story', label: 'Story' }] },
 	{ id: 'prep', label: 'Prep', views: [{ tab: 'prep', label: 'Prep' }] },
 	{ id: 'shots', label: 'Shots', views: [{ tab: 'beats', label: 'Grid' }, { tab: 'canvas', label: 'Canvas' }] },
-	{ id: 'cut', label: 'Cut', views: [{ tab: 'cuts', label: 'Picture' }, { tab: 'sound', label: 'Sound' }, { tab: 'export', label: 'Export' }] }
+	{ id: 'cut', label: 'Cut', views: [{ tab: 'cuts', label: 'Picture' }, { tab: 'editor', label: 'Editor' }, { tab: 'sound', label: 'Sound' }, { tab: 'deliver', label: 'Deliver' }] }
 ];
 
 const ALL_TABS = STAGES.flatMap((stage) => stage.views.map((view) => view.tab));
 
-/** Tab names saved by earlier layouts, and the word links use for the canvas. */
-const EARLIER_NAMES: Record<string, WorkspaceTab> = { board: 'canvas', shots: 'beats', cards: 'beats', media: 'beats', preview: 'cuts' };
+/** Tab names saved by earlier layouts, and the word links use for the canvas. Export was renamed Deliver (ADR 0015). */
+const EARLIER_NAMES: Record<string, WorkspaceTab> = { board: 'canvas', shots: 'beats', cards: 'beats', media: 'beats', preview: 'cuts', export: 'deliver' };
 
 export function stageOfTab(tab: WorkspaceTab): StageId {
 	return STAGES.find((stage) => stage.views.some((view) => view.tab === tab))!.id;

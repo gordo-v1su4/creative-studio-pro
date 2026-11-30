@@ -51,9 +51,9 @@ import { applyLevelApproval, keepFixedNames, LevelRefusal, lockViolations, planN
 import { z } from 'zod';
 import { applyPitchPick, applyTrailerHouse } from '$lib/domain/trailer-house';
 import type { Project, ProjectSummary, CanvasLayout, Voice, LedgerEvent } from '$lib/domain/schemas';
-import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setSoundPlanCommandSchema, groupCommandSchema } from '$lib/domain/schemas';
+import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, duplicateCutCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setSoundPlanCommandSchema, groupCommandSchema } from '$lib/domain/schemas';
 import { applyCreateAssembly, applyCreateGroup, applyMoveBeats, applyRemoveAssembly, applyRemoveGroup, applyRenameGroup, applySplitIntoShots, applyUpdateAssembly, MAIN_GROUP } from '$lib/domain/groups';
-import { applyPushCut, applyEditCut, applyRenameCut, applyLockCut, applyUnlockCut, applySetCutMusic, applySetScore, applySetSoundPlan, keepStoredCuts } from '$lib/domain/cuts';
+import { applyPushCut, applyEditCut, applyRenameCut, applyDuplicateCut, applyLockCut, applyUnlockCut, applySetCutMusic, applySetScore, applySetSoundPlan, keepStoredCuts } from '$lib/domain/cuts';
 
 type LedgerEventType = LedgerEvent['type'];
 
@@ -206,6 +206,8 @@ export class ProjectCommandGateway {
 				return this.editCut(raw);
 			case 'rename_cut':
 				return this.renameCut(raw);
+			case 'duplicate_cut':
+				return this.duplicateCut(raw);
 			case 'lock_cut':
 			case 'unlock_cut':
 				return this.lockCut(raw);
@@ -1095,6 +1097,14 @@ export class ProjectCommandGateway {
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
 		const { cut_id, name } = parsed.data;
 		return this.updateCuts(parsed.data, (production, now) => applyRenameCut(production, cut_id, name, now), 'project.cut_renamed.v1');
+	}
+
+	/** Duplicate cut (#107): copy one version of a cut into a new cut, "<name> · copy", unlocked at v1. */
+	async duplicateCut(raw: unknown): Promise<CommandOutcome<Project>> {
+		const parsed = duplicateCutCommandSchema.safeParse(raw);
+		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
+		const { cut_id, version } = parsed.data;
+		return this.updateCuts(parsed.data, (production, now) => applyDuplicateCut(production, cut_id, version, uuid7ish(), now), 'project.cut_duplicated.v1');
 	}
 
 	/** Lock freezes a cut's current version; unlock opens the next version (V1S-125). */

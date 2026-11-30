@@ -182,7 +182,7 @@
 				<p class="code">Built {new Date(mix.built_at).toLocaleString()}</p>
 				{#each mix.report as line, i (i)}<p class="line" title={line}>{line}</p>{/each}
 			{:else}
-				<p class="hint">Not built yet. Build it to hear it with the picture and to export.</p>
+				<p class="hint">Not built yet. Build it to hear it with the picture and to deliver.</p>
 			{/if}
 		</section>
 		<section>

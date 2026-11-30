@@ -3,18 +3,20 @@ import type { WorkspaceTab } from './stages';
 import { cutLength } from './cuts';
 
 /**
- * The Cut stage (slice 7): one stage with three steps, Picture, Sound and Export. Picture edits the version being
- * worked on; Sound and Export work on a locked version, because sound belongs to an exact locked picture. These
+ * The Cut stage (slice 7): one stage with four steps, Picture, Editor, Sound and Deliver (ADR 0015 renamed Export to
+ * Deliver). Picture edits the version being worked on; Editor, Sound and Deliver work on a locked version, because
+ * an edit pass and sound both belong to an exact locked picture. These
  * rules say which cut and version a step shows, what stops a step, and the one line of facts in its header. How
  * cuts, mixing, export and QC work is unchanged (SPEC: Cut only moves into the shell).
  */
 
-export type CutStep = 'picture' | 'sound' | 'export';
+export type CutStep = 'picture' | 'editor' | 'sound' | 'deliver';
 
-/** The step a Cut view is; every view but Sound and Export (Cuts) is Picture. */
+/** The step a Cut view is; every view but Editor, Sound and Deliver (Cuts) is Picture. */
 export function stepOfTab(tab: WorkspaceTab): CutStep {
+	if (tab === 'editor') return 'editor';
 	if (tab === 'sound') return 'sound';
-	if (tab === 'export') return 'export';
+	if (tab === 'deliver') return 'deliver';
 	return 'picture';
 }
 
@@ -54,7 +56,7 @@ export function versionRows(cut: Cut): VersionRow[] {
 
 export function versionLabel(row: Pick<VersionRow, 'editing' | 'mixed' | 'exported'>): string {
 	if (row.editing) return 'Editing';
-	return ['Locked', row.mixed && 'mixed', row.exported && 'exported'].filter(Boolean).join(' · ');
+	return ['Locked', row.mixed && 'mixed', row.exported && 'delivered'].filter(Boolean).join(' · ');
 }
 
 /** The cut the stage opens: the chosen one while it exists, else the one changed last. */
@@ -62,7 +64,7 @@ export function openCutOf(cuts: readonly Cut[], chosen: string | null): Cut | nu
 	return cuts.find((cut) => cut.cut_id === chosen) ?? [...cuts].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ?? null;
 }
 
-/** The version a step shows. Picture: the chosen one, else the current. Sound and Export: a locked one, or none. */
+/** The version a step shows. Picture: the chosen one, else the current. Editor, Sound and Deliver: a locked one, or none. */
 export function shownVersion(cut: Cut, chosen: number | null, step: CutStep, rows = versionRows(cut)): number | null {
 	if (step === 'picture') return rows.some((row) => row.version === chosen) ? chosen : cut.version;
 	const locked = rows.filter((row) => row.locked);
@@ -71,11 +73,12 @@ export function shownVersion(cut: Cut, chosen: number | null, step: CutStep, row
 
 /** Why a step cannot work on what it shows, or null. */
 export function stepBlocked(cut: Cut, version: number | null, step: CutStep, rows = versionRows(cut)): string | null {
-	if (step === 'picture') return null;
+	// Picture edits anything; the Editor view lists this cut's copies whatever is locked.
+	if (step === 'picture' || step === 'editor') return null;
 	const row = rows.find((entry) => entry.version === version && entry.locked);
 	if (!row) return `Nothing of ${cut.name} is locked yet. Lock v${cut.version} in Picture to lay sound against it.`;
 	if (!row.record) return `v${row.version} is locked but not recorded, so there is no exact picture to lay sound against.`;
-	if (step === 'export' && !row.mixed) return `v${row.version} has no mix yet. Build it in Sound first.`;
+	if (step === 'deliver' && !row.mixed) return `v${row.version} has no mix yet. Build it in Sound first.`;
 	return null;
 }
 
@@ -88,7 +91,7 @@ export function cutBar(cut: Cut, version: number, step: CutStep, rows = versionR
 	const length = `${row.length.toFixed(1)}s`;
 	if (step === 'picture') return `${row.entries} ${row.entries === 1 ? 'entry' : 'entries'} · ${length} · ${row.editing ? 'edits save to this cut' : 'picture locked · read-only'}`;
 	const locked = row.lockedAt ? `Picture locked ${day(row.lockedAt)}` : 'Not locked';
-	if (step === 'sound') return `${locked} · ${length}`;
+	if (step === 'sound' || step === 'editor') return `${locked} · ${length}`;
 	const mix = row.record?.sound?.mix ? `mix built ${day(row.record.sound.mix.built_at)}` : 'no mix';
 	return `${locked} · ${mix} · ${length}`;
 }
@@ -99,6 +102,19 @@ export function cutNext(cut: Cut | null, version: number | null, step: CutStep, 
 	const row = rows.find((entry) => entry.version === version);
 	if (!row || row.editing) return `Lock v${cut.version} to lay sound against it`;
 	if (!row.mixed) return step === 'sound' ? `Build the mix of v${row.version}` : `Build the mix of v${row.version} in Sound`;
-	if (!row.exported) return `Export v${row.version}`;
-	return `v${row.version} is exported`;
+	if (!row.exported) return `Deliver v${row.version}`;
+	return `v${row.version} is delivered`;
+}
+
+export type CopyRow = { cutId: string; name: string; from: number; state: string; length: number };
+
+/**
+ * The Editor view's list (ADR 0015): the copies of this cut the Editor made, newest first, each with the version it
+ * was made from and its state. A copy the operator made (Duplicate cut) is not the Editor's, so it isn't listed.
+ */
+export function editorCopiesOf(cuts: readonly Cut[], cut: Cut): CopyRow[] {
+	return cuts
+		.filter((copy) => copy.copied_from?.cut_id === cut.cut_id && copy.copied_from.by === 'editor')
+		.sort((a, b) => b.created_at.localeCompare(a.created_at))
+		.map((copy) => ({ cutId: copy.cut_id, name: copy.name, from: copy.copied_from!.version, state: versionLabel(versionRows(copy)[0]), length: cutLength(copy) }));
 }
