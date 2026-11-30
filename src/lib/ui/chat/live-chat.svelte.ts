@@ -1,6 +1,7 @@
 import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
 import { parseSteering } from '$lib/domain/live-steering';
+import { isWatchAsk, watchRefusal } from '$lib/domain/live-watch';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 import { liveSteering } from '$lib/ui/live-steering.svelte';
 
@@ -40,6 +41,8 @@ const LAND_WAIT_MS = 5000;
 const LAND_WAIT_OPEN_MS = 60_000;
 /** The browser stops waiting for a delegated job a little after the server would give up on it. */
 const DELEGATION_WAIT_MS = 200_000;
+/** A watch job (ticket 9) reads stills, which a slow model takes longer over; the server gives up at 240 s. */
+const WATCH_WAIT_MS = 270_000;
 
 class LiveChat {
 	available = $state(false);
@@ -275,12 +278,15 @@ class LiveChat {
 			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
 			const moves = parseSteering(task);
 			if (moves) return answer(await liveSteering.run(moves));
-			const response = await fetch(`/api/projects/${projectId}/live-chat/delegate`, {
-				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(DELEGATION_WAIT_MS),
+			// "Let me watch it" (ticket 9): the stretch of the cut around the playhead goes to the Agent as stills.
+			const watch = isWatchAsk(task);
+			const response = await fetch(`/api/projects/${projectId}/live-chat/${watch ? 'watch' : 'delegate'}`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(watch ? WATCH_WAIT_MS : DELEGATION_WAIT_MS),
 				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen: screenNow.payload() })
 			});
-			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number }; error?: { message: string } } | null;
+			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number }; error?: { message: string; code?: string } } | null;
 			if (attempt !== this.attempt) return;
+			if (watch && (result?.error?.code === 'NO_IMAGES' || result?.error?.code === 'NO_CUT')) return answer(watchRefusal(result.error.message));
 			if (!result?.ok || !result.data) return answer(commentaryFor({ ok: false, error: result?.error?.message ?? `the request failed (${response.status})` }));
 			const landing = this.landed(result.data.turn.id);
 			this.savedTurns += 1; // the open Story chat reloads its thread, then reports what it shows
