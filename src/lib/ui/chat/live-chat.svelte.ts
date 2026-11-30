@@ -1,6 +1,6 @@
 import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
-import { parseSteering } from '$lib/domain/live-steering';
+import { parseSteering, type SteeringCall } from '$lib/domain/live-steering';
 import { isWatchAsk, watchRefusal } from '$lib/domain/live-watch';
 import { cutSpoken, isCutAsk, isLookAsk, lookRefusal, type CutCard } from '$lib/domain/live-look';
 import { followScreen, followStart, screenAppend, screenLine, type FollowState } from '$lib/domain/live-screen';
@@ -32,7 +32,8 @@ import { liveSteering } from '$lib/ui/live-steering.svelte';
  *
  * Steering (ticket 8 #95 / V1S-573): GPT-Live has no tools of its own, so a move is handed over the same way. When
  * the operator's words are a move (`parseSteering`), the app does it at once (ui/live-steering) and the commentary
- * says what happened; the Agent is not called.
+ * says what happened; the Agent is not called. Natural speech the regex misses (ticket 14 #102 / V1S-579) goes to a
+ * small fast model first (`live-chat/intent`), which answers the moves or hands the words on to the Agent.
  *
  * Following the screen (ticket 13 #101 / V1S-578): while the call is on, what's on screen is read four times a
  * second, and once it has held still for a second (and nothing plays) its line goes to the session with
@@ -54,6 +55,8 @@ const LAND_WAIT_OPEN_MS = 60_000;
 const DELEGATION_WAIT_MS = 200_000;
 /** A watch job (ticket 9) reads stills, which a slow model takes longer over; the server gives up at 240 s. */
 const WATCH_WAIT_MS = 270_000;
+/** The browser stops waiting for the fast model a little after the server would (6 s); then the Agent has it. */
+const INTENT_WAIT_MS = 8000;
 /** How often what's on screen is read during a call. */
 const FOLLOW_TICK_MS = 250;
 
@@ -333,6 +336,13 @@ class LiveChat {
 			const route = isCutAsk(task) ? 'cut'
 				: isLookAsk(task) || (isWatchAsk(task) && screen.stage !== 'cut' && !!(screen.shot_id || screen.take_id)) ? 'look'
 					: isWatchAsk(task) ? 'watch' : 'delegate';
+			// Natural speech the regex missed (ticket 14): before plain Agent work, the fast model reads it into moves or
+			// says it's the Agent's. Picture asks above never wait on it.
+			if (route === 'delegate') {
+				const intended = await this.intent(projectId, task);
+				if (attempt !== this.attempt) return;
+				if (intended && liveSteering.knows(intended)) return answer(await liveSteering.run(intended));
+			}
 			const response = await fetch(`/api/projects/${projectId}/live-chat/${route}`, {
 				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(route === 'delegate' ? DELEGATION_WAIT_MS : WATCH_WAIT_MS),
 				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen })
@@ -355,6 +365,17 @@ class LiveChat {
 			this.working = Math.max(0, this.working - 1);
 			this.lastSpeechAt = Date.now();
 		}
+	}
+
+	/** The fast model's moves for the words, or null (no project open, the Agent's, or no answer in time). */
+	private async intent(projectId: string, task: string): Promise<SteeringCall[] | null> {
+		const catalog = liveSteering.catalog();
+		if (!catalog) return null;
+		const result = await fetch(`/api/projects/${projectId}/live-chat/intent`, {
+			method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(INTENT_WAIT_MS),
+			body: JSON.stringify({ task, catalog })
+		}).then((response) => response.json()).catch(() => null) as { ok: boolean; data?: { agent: boolean; moves: SteeringCall[] } } | null;
+		return result?.ok && result.data && !result.data.agent && result.data.moves.length ? result.data.moves : null;
 	}
 
 	/**

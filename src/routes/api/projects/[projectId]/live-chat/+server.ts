@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import OpenAI from 'openai';
 import type { RequestHandler } from './$types';
-import { getLiveChatLedger, getOpenAIKey, getProjectRoot, getProjectStore } from '$lib/server/config';
+import { getLiveChatLedger, getOpenAIKey, getProjectRoot, getProjectStore, getSeriesStore } from '$lib/server/config';
 import { ConversationStore } from '$lib/server/conversation-store';
 import { handleLiveSession } from '$lib/server/live-chat';
 
@@ -22,7 +22,8 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		ledger: getLiveChatLedger(),
 		readProject: (id) => getProjectStore().readProject(id),
 		readPrompt: () => readFile(PROMPT, 'utf8'),
-		store: new ConversationStore(getProjectRoot())
+		store: new ConversationStore(getProjectRoot()),
+		series: { read: (id) => getSeriesStore().read(id), list: () => getSeriesStore().list() }
 	}, params.projectId, await request.json().catch(() => null));
 	return json(result.body, { status: result.status });
 };

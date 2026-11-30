@@ -17,6 +17,7 @@ import { seriesCard } from '$lib/domain/story-card';
 import { readAgentVoice, readStoryCraft } from './agent-voice';
 import { NOTE_KINDS, REVIEW_OFFER, reviewOffered, storyIsDown, type ReviewNote, type StoryReview } from '$lib/domain/story-review';
 import { storyCardRequest } from './story-cards';
+import { steeringBrief } from '$lib/domain/live-steering';
 
 /**
  * One Agent chat turn's brief and tools (V1S-282, V1S-324, V1S-569), shared by the typed Story chat
@@ -44,6 +45,20 @@ export type AgentChatDeps = {
 	/** Live chat 12 (V1S-577): the story craft (`prompts/story-craft.md`, '' when missing), read with the skill. */
 	craft?: string;
 };
+
+/**
+ * Live chat 14 (#102 / V1S-579): what the app does when the operator asks the voice, so a delegated reply never
+ * says "I can't" about a move that exists. The moves are the voice's own list (`STEERING_TOOLS`).
+ */
+export function liveAbilities(): string {
+	return [
+		'What the app does by voice, at once and undoably, when the operator asks the voice for it (in any words):',
+		steeringBrief(),
+		'The app also hands you the frame on screen when they ask what\'s in a shot, the stretch of the cut around the playhead when they want it watched or judged, and the frames either side of a cut point when they want a better place to cut; and it trims the takes when you find one.',
+		'A move like these reaches you only when the app didn\'t catch the words as one. Then never say you, the voice or the app can\'t do it, and never tell them to do it by hand: answer in a line with the words that do it ("Say \'go to the latest cut\'", "Say \'select entries 47 to 51, loop it, mute\'"), then do any real work the ask also held. Say plainly that the app can\'t do something only when no move above or tool of yours does it, and name the nearest thing that does.',
+		'You see what\'s on screen through the screen context below (the stage, the shot or cut and the playhead), and the pictures when the app sends them. Never say you can\'t see the screen.'
+	].join('\n');
+}
 
 /** The deps both routes give a turn: the skill file, the series store, and Notion when a key is set. */
 export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'], notion: NotionApi | null, series?: AgentChatDeps['series']): Promise<AgentChatDeps> {
@@ -187,6 +202,7 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 		options.delegated
 			? 'This request was said aloud in a Live chat: the voice handed it to you and will speak a short version of your answer. Do the work in this one turn without asking questions back; pick sensible defaults. Your reply and cards land on screen. You never spend credits or write outside the app; anything like that is a card the operator clicks.'
 			: '',
+		options.delegated ? liveAbilities() : '',
 		deps.skill,
 		deps.craft ?? '',
 		deps.voice ?? '',

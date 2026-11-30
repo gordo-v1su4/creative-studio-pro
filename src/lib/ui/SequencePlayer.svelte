@@ -151,12 +151,16 @@
 	// --- The cut's song (V1S-126): plays from the cut's start, kept in step with the program time.
 	let song: HTMLAudioElement | null = null;
 	let songOn = $state(true);
+	/** Live chat 14: all sound off (the takes' own and the song or mix), on screen as the Mute key; kept per player. */
+	let muted = $state(false);
+	$effect(() => { const off = muted; for (const voice of voices.values()) voice.audio.muted = off; if (song) song.muted = off; });
 	const mixUrl = $derived(source.kind === 'cut' ? source.mixUrl : undefined);
 	$effect(() => {
 		const url = mixUrl ?? cut?.music?.url;
 		if (!url) return;
 		const audio = new Audio(url);
 		audio.preload = 'auto';
+		audio.muted = untrack(() => muted);
 		song = audio;
 		untrack(() => syncSong(!paused && !scrubbing && !buffering));
 		return () => { audio.pause(); audio.removeAttribute('src'); audio.load(); if (song === audio) song = null; };
@@ -202,6 +206,7 @@
 			if (voice) releaseVoice(voice);
 			const audio = new Audio();
 			audio.preload = 'auto';
+			audio.muted = muted;
 			const staged: Voice = { audio, src: clip.src, target: NaN, objectUrl: '' };
 			audio.addEventListener('loadedmetadata', () => {
 				if (Number.isFinite(staged.target)) seekVoice(staged);
@@ -525,11 +530,17 @@
 		onclose?.();
 	}
 
-	// Live chat 8: the voice plays, pauses and seeks the cut or selection playing here.
+	// Live chat 8: the voice plays, pauses and seeks the cut or selection playing here; Live chat 14: it picks entries,
+	// loops and mutes too.
 	$effect(() => liveSteering.player({
 		surface: source.kind === 'cut' ? 'cut' : 'selection', playing: () => !paused, time: () => programTime, length: () => total,
 		play: () => { if (paused) togglePause(); }, pause: () => { if (!paused) togglePause(); },
-		seek: (seconds) => { seekProgram(Math.max(0, Math.min(total, seconds))); lastTick = performance.now(); }
+		seek: (seconds) => { seekProgram(Math.max(0, Math.min(total, seconds))); lastTick = performance.now(); },
+		looping: () => looping, loop: (on) => { if (looping !== on) toggleLoop(); },
+		muted: () => muted, mute: (on) => { muted = on; },
+		entries: () => clips.map((clip, i) => ({ id: clip.id, card_id: clip.cardId, start_s: starts[i] ?? 0 })),
+		picked: () => [...picking.picked],
+		pick: (ids) => { const known = new Set(clips.map((clip) => clip.id)); const picked = ids.filter((id) => known.has(id)); picking = { picked, anchor: picked[0] ?? null, selected: picked[0] ?? null }; }
 	}));
 
 	function seekProgram(seconds: number) {
@@ -1297,6 +1308,7 @@
 			{/if}
 			{#if lanes === 'edit'}
 				<button type="button" class="tg loop" aria-pressed={looping} onclick={toggleLoop} disabled={!clips.length} title={looping ? 'Looping the picked entries, or the entry under the playhead · click to stop (L)' : 'Loop the picked entries, or the entry under the playhead (L)'}>Loop</button>
+				<button type="button" class="tg" aria-pressed={muted} onclick={() => (muted = !muted)} disabled={!clips.length} title={muted ? 'Muted: the takes and the song or mix are silent · click to hear them' : 'Mute the takes and the song or mix'}>Mute</button>
 			{/if}
 			{#if lanes === 'edit' && source.kind === 'cut'}
 				<span class="ukeys">

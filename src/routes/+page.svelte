@@ -816,6 +816,8 @@
 			liveSteering.provide('stage', (stage) => { viewsOpen = false; openStage(stage); }),
 			liveSteering.provide('view', (tab) => openWorkspace(tab)),
 			liveSteering.provide('scene', (groupId) => { openWorkspace('canvas'); showGroup(groupId ?? MAIN_GROUP); }),
+			// Live chat 14: "go to the latest cut" opens it on the Cut stage's Picture step.
+			liveSteering.provide('cut', (cutId) => { viewsOpen = false; cutView.open(cutId, null); openWorkspace('cuts'); }),
 			// Live chat 13: a better cut point sets the takes' own trims (a saved cut keeps its own).
 			liveSteering.provide('trim', async (takeId, inS, outS) => {
 				const project = activeProject;

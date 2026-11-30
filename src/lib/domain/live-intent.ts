@@ -1,0 +1,146 @@
+import { z } from 'zod';
+import { STAGES } from './stages';
+import { shortName } from './shot-card';
+import { STEERING_TOOLS, clockOf, latestCut, steeringBrief, type SteerState, type SteeringCall, type SteeringName } from './live-steering';
+
+/**
+ * Live chat 14 (#102 / V1S-579): a small, fast OpenAI model reads what the operator said, what's on screen and a
+ * compact list of what can be acted on, and answers the moves to make, or that the ask is work for the Agent.
+ *
+ * The regex reader (`parseSteering`) still goes first, for free; this step reads the natural speech it misses ("can
+ * we go to the cut, the latest cut", "find the part when he drinks the red vial in the bathroom"). Its moves are the
+ * same calls the regex gives, checked by `steer` the same way, so nothing it answers can spend or write outside.
+ */
+
+/** The cheapest fast model the key can call (checked against `GET /v1/models`, 2026-11-30). */
+export const INTENT_MODEL = 'gpt-5-nano';
+/** gpt-5-nano's price, USD per million tokens (OpenAI pricing): input, cached input, output. */
+export const INTENT_PRICE = { input: 0.05, cached: 0.005, output: 0.4 } as const;
+/** The longest list sent: about 10k tokens, so a big board still fits and the call stays a fraction of a cent. */
+export const CATALOG_MAX = 40_000;
+
+export type IntentUsage = { input_tokens: number; cached_tokens: number; output_tokens: number };
+
+/** One call's cost: cached input at its own rate, the rest at the input rate. */
+export function intentCost(usage: Partial<IntentUsage>): number {
+	const input = Math.max(0, usage.input_tokens ?? 0);
+	const cached = Math.min(input, Math.max(0, usage.cached_tokens ?? 0));
+	return ((input - cached) * INTENT_PRICE.input + cached * INTENT_PRICE.cached + Math.max(0, usage.output_tokens ?? 0) * INTENT_PRICE.output) / 1_000_000;
+}
+
+const clip = (text: string, max: number) => { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat; };
+
+/**
+ * What can be acted on, compactly: the screen, the stages, the scenes, every shot (short code, title, what happens,
+ * its tags), the cuts, and the open cut's entries by number.
+ */
+export function intentCatalog(state: SteerState): string {
+	const playback = state.playback;
+	const shot = state.shots.find((entry) => entry.card_id === state.shot_id);
+	const openCut = state.cuts.find((cut) => cut.cut_id === state.cut_id);
+	const screen = [
+		`Stage: ${state.stage ? STAGES.find((entry) => entry.id === state.stage)?.label : 'none'}`,
+		openCut && state.stage === 'cut' ? `cut open: ${openCut.name}` : '',
+		shot && state.viewer ? `shot open in the viewer: ${shortName(shot.code)}${state.take_id ? `, take ${shot.takes.indexOf(state.take_id) + 1}` : ''}` : '',
+		playback ? `${playback.surface} ${playback.playing ? 'playing' : 'paused'} at ${clockOf(playback.time_s)} of ${clockOf(playback.length_s)}${playback.looping ? ', looping' : ''}${playback.muted ? ', muted' : ''}` : 'nothing playing',
+		playback?.picked?.length ? `${playback.picked.length} entries selected` : '',
+		state.undo ? `undo would undo ${state.undo.what}` : ''
+	].filter(Boolean).join('; ');
+	const latest = latestCut(state.cuts);
+	const entries = playback?.entries ?? [];
+	const codeOf = new Map(state.shots.map((entry) => [entry.card_id, shortName(entry.code)]));
+	return [
+		`Project ${state.where}. ${screen}.`,
+		`Stages: ${STAGES.map((stage) => stage.label).join(', ')}.`,
+		state.scenes.length ? `Scenes:\n${state.scenes.map((scene) => `${scene.code} ${clip(scene.title, 60)}`).join('\n')}` : 'Scenes: none coded.',
+		state.shots.length
+			? `Shots (code | title | what happens | tags | scene):\n${state.shots.map((entry) => [shortName(entry.code), clip(entry.title, 50), clip(entry.beat, 110), clip(entry.tags, 70), clip(entry.scene, 40)].join(' | ')).join('\n')}`
+			: 'Shots: none yet.',
+		state.cuts.length ? `Cuts: ${state.cuts.map((cut) => `${cut.name}${cut === latest ? ' (latest)' : ''}`).join(', ')}.` : 'Cuts: none.',
+		entries.length ? `The open ${playback?.surface}'s entries (number shot):\n${entries.map((entry, i) => `${i + 1} ${codeOf.get(entry.card_id) ?? '?'}`).join(', ')}` : ''
+	].filter(Boolean).join('\n\n').slice(0, CATALOG_MAX);
+}
+
+/** What the model is told. The moves come from the same list the voice's instructions name. */
+export function intentSystem(): string {
+	return [
+		'You turn a film director\'s spoken words into moves in their editing app, or hand them to the Agent (the studio\'s writer and editor). Answer JSON only.',
+		`The moves:\n${steeringBrief()}`,
+		'Arguments: open_shot, open_scene and select_take take the code; go_to_stage the stage (${STAGES.map((stage) => stage.id).join(', ')}); select_take the take ("2" or "last"); seek to_s (seconds from the start) or by_s (seconds, negative goes back); select_entries from and to (entry numbers); loop and mute on (true turns it on: mute on silences, mute off brings the sound back); find_shot query (their words for the shot) and codes (the one code from the list that best fits, two only if torn between them, none if nothing fits). Leave every other argument null.',
+		[
+			'Rules:',
+			'- The words are transcribed speech, with fillers, repairs and earlier chat. Act on what they ask for now, at the end.',
+			'- Use only codes from the list. Never invent a code.',
+			'- "The cut" is the Cut stage. "The latest cut", "our newest cut" or "the most recent cut" is latest_cut, which also goes to Cut.',
+			'- Entries are the open cut\'s numbered pieces, from 1. "Isolate" or "select" entries is select_entries; "without sound" is mute on.',
+			'- "Find the part where…", "the shot where…", "go to when he…" is find_shot, on its own: it already goes to the shot, so never add open_shot after it.',
+			'- find_shot codes: only shots whose own title, what happens or tags in the list fit the words. The story can tell you which scene, but a shot whose words don\'t fit is no code: leave codes empty rather than guess, and the app asks.',
+			'- Several moves go in the order asked: "isolate entries 4 to 6 and loop it without sound" is select_entries, loop, mute. Add play only when they ask for it to play.',
+			'- Real work is for the Agent (agent true, no moves): writing or changing story, scenes or prompts; pitching loglines or ideas; judging whether something works ("let me watch it", "does this sequence work?"); looking at what\'s in a picture ("what\'s in this shot?"); a better cut point; questions about the story, the app or anything else; small talk.',
+			'- A move and real work in the same breath goes to the Agent whole (agent true, no moves).',
+			'- When unsure, it goes to the Agent.'
+		].join('\n')
+	].join('\n\n');
+}
+
+const NAMES = STEERING_TOOLS.map((tool) => tool.name) as [SteeringName, ...SteeringName[]];
+const nullable = (type: string | string[]) => ({ type: [...(Array.isArray(type) ? type : [type]), 'null'] });
+
+/** The answer's shape, strict: every field present, the ones a move doesn't use null. */
+export const INTENT_SCHEMA = {
+	type: 'object',
+	additionalProperties: false,
+	required: ['agent', 'moves'],
+	properties: {
+		agent: { type: 'boolean' },
+		moves: {
+			type: 'array',
+			maxItems: 6,
+			items: {
+				type: 'object',
+				additionalProperties: false,
+				required: ['name', 'code', 'stage', 'take', 'to_s', 'by_s', 'from', 'to', 'on', 'query', 'codes'],
+				properties: {
+					name: { type: 'string', enum: NAMES },
+					code: nullable('string'),
+					stage: { type: ['string', 'null'], enum: [...STAGES.map((stage) => stage.id), null] },
+					take: nullable('string'),
+					to_s: nullable('number'),
+					by_s: nullable('number'),
+					from: nullable('integer'),
+					to: nullable('integer'),
+					on: nullable('boolean'),
+					query: nullable('string'),
+					codes: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 2 }
+				}
+			}
+		}
+	}
+} as const;
+
+const moveSchema = z.object({
+	name: z.enum(NAMES),
+	code: z.string().nullish(), stage: z.string().nullish(), take: z.union([z.string(), z.number()]).nullish(),
+	to_s: z.number().nullish(), by_s: z.number().nullish(), from: z.number().nullish(), to: z.number().nullish(),
+	on: z.boolean().nullish(), query: z.string().nullish(), codes: z.array(z.string()).nullish()
+});
+const answerSchema = z.object({ agent: z.boolean(), moves: z.array(moveSchema).max(6) });
+
+export type Intent = { agent: true; moves: [] } | { agent: false; moves: SteeringCall[] };
+
+/** The model's answer as calls, or "the Agent's" when it said so, gave no moves, or answered something unreadable. */
+export function intentOf(text: string | null | undefined): Intent {
+	const agent: Intent = { agent: true, moves: [] };
+	let raw: unknown;
+	try { raw = JSON.parse(text ?? ''); } catch { return agent; }
+	const answer = answerSchema.safeParse(raw);
+	if (!answer.success || answer.data.agent || !answer.data.moves.length) return agent;
+	const moves = answer.data.moves.map(({ name, ...rest }): SteeringCall => {
+		const args: Record<string, unknown> = {};
+		for (const [key, value] of Object.entries(rest)) if (value !== null && value !== undefined) args[key] = value;
+		if (typeof args.take === 'string') args.take = args.take === 'last' ? 'last' : Number(args.take);
+		if (Array.isArray(args.codes) && !args.codes.length) delete args.codes;
+		return { name, arguments: args };
+	});
+	return { agent: false, moves };
+}

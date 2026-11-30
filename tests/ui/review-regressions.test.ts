@@ -158,7 +158,7 @@ test('an armed incoming voice keeps its decoded trim at the cut', () => {
 		set currentTime(value: number) { this.time = value; seeks.push(value); }
 	}
 	const { armVoice } = handlers(player, ['armVoice', 'seekVoice'], {
-		Audio, mixUrl: undefined, voices: new Map(), HTMLMediaElement: { HAVE_METADATA: 1 },
+		Audio, mixUrl: undefined, voices: new Map(), HTMLMediaElement: { HAVE_METADATA: 1 }, muted: false,
 		loadClipBlob: () => new Promise(() => {})
 	});
 	const clip = { id: 'next', src: 'take.mp4', hasAudio: true };
