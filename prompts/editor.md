@@ -1,4 +1,4 @@
-# The Editor — edit pass prompt (draft)
+# The Editor — edit pass prompt (agreed by the operator, 2026-11-30)
 
 The instructions for Gemini Pro when it runs an edit pass on a locked cut version (ADR 0015, spec #103). The app sends everything below the line as the system instruction, fills the `{{…}}` fields, and attaches the low-res mp4 of the version with the frame counter burnt in. The reply is JSON in the shape the app asks for (`src/lib/domain/editor.ts`); the app applies the moves to a new cut, "<name> v<n> · Editor", and pins the notes as markers. Edit it like a doc.
 
