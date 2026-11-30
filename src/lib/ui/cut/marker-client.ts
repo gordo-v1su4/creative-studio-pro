@@ -1,10 +1,12 @@
 import type { Project } from '$lib/domain/schemas';
 
-/** The marker commands as the cuts route takes them (Editor 2). */
+/** The marker commands as the cuts route takes them (Editor 2, Editor 8). */
 export type MarkerCommand =
 	| { command: 'add_marker'; cut_id: string; marker_id?: string; version: number; frame: number; fps: number; kind?: string; author?: 'operator' | 'editor'; note?: string }
 	| { command: 'edit_marker'; cut_id: string; marker_id: string; frame?: number; kind?: string; note?: string; state?: string }
-	| { command: 'remove_marker'; cut_id: string; marker_id: string };
+	| { command: 'remove_marker'; cut_id: string; marker_id: string }
+	/** Keep, Revert or Deny one Editor's note on its copy, or Undo that (Editor 8); `cut_id` is the copy. */
+	| { command: 'answer_editor_note'; cut_id: string; marker_id: string; action: 'keep' | 'revert' | 'deny' | 'undo' };
 
 /** Sends one marker command; the project as saved, or throws with why. */
 export async function sendMarker(project: Pick<Project, 'project_id' | 'version'>, body: MarkerCommand): Promise<Project> {

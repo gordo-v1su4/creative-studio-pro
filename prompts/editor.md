@@ -44,6 +44,12 @@ These are their notes on this version, pinned the same way. Treat them as instru
 
 {{markers}}
 
+## Don't suggest these again
+
+The operator denied these notes and changes on earlier passes of this cut. Don't make the same change or leave the same note again; if you still think one matters, say so once, briefly, in your summary.
+
+{{denied}}
+
 ## Editing words
 
 Think and write the way an editor does:

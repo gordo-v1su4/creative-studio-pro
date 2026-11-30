@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { Cut, CutEntry, Marker, MarkerKind, ProductionState, StoryCard } from './schemas';
+import type { Cut, CutEntry, EntryPatch, Marker, MarkerKind, ProductionState, StoryCard } from './schemas';
+import { deniedNotes } from './editor-notes';
 import { keyframeOf, PROMPT_PENDING, SHOT_SIZES, SPEC_MAX_S, SPEC_MIN_S, specLine, type ShotSpec } from './shot-spec';
 import { slateAssetId } from './slate';
 import { defaultLinks } from './spine';
@@ -543,8 +544,23 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 	const fps = input.fps;
 	const pin = (spot: Spot) => frameAt(landAt(pieces, spot), fps);
 	const markers: Marker[] = [];
-	const add = (frame: number, kind: MarkerKind, author: Marker['author'], note: string, state: Marker['state'] = 'open') =>
-		markers.push({ marker_id: newId(), version: 1, frame, fps, kind, author, note: clip(note.trim()), state, created_at: now, updated_at: now });
+	const add = (frame: number, kind: MarkerKind, author: Marker['author'], note: string, state: Marker['state'] = 'open', change?: EntryPatch) =>
+		markers.push({ marker_id: newId(), version: 1, frame, fps, kind, author, note: clip(note.trim()), state, ...(change ? { change } : {}), created_at: now, updated_at: now });
+
+	// Each change as an entry patch (E8): the watched entry (or, for a missing shot, nothing) becomes what the copy has.
+	const final = pieces.map((piece) => piece.entry);
+	const anchors = (list: readonly CutEntry[], index: number) => list.slice(0, index).toReversed().slice(0, 12).map((entry) => entry.entry_id);
+	const patchFor = (orig: number): EntryPatch => {
+		const at = pieces.findIndex((piece) => piece.orig === orig);
+		const copied = pieces.filter((piece) => piece.orig === orig).map((piece) => structuredClone(piece.entry));
+		if (orig < 0) {
+			const insert = inserts.find((entry) => entry.at === orig)!;
+			const slot = insert.before === null ? watched.length : insert.before;
+			return { from: { entries: [], after: anchors(watched, slot) }, to: { entries: copied, after: anchors(final, at) } };
+		}
+		const from = { entries: [structuredClone(watched[orig])], after: anchors(watched, orig) };
+		return { from, to: { entries: copied, after: at >= 0 ? anchors(final, at) : from.after } };
+	};
 
 	// The operator's markers, carried to where their frames went.
 	const operatorMarkers = markersOf(cut, input.version);
@@ -553,7 +569,7 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 		const spot = { orig, source_s: at_s ?? work[orig].in_s };
 		const name = orig < 0 ? `“${move.shot?.title ?? 'untitled'}”` : input.watched[orig].code;
 		const to = move.op === 'swap' ? ` to ${move.take}` : '';
-		add(pin(spot), 'change', 'editor', `${OP_LABEL[move.op]} ${name}${to}${move.why ? `: ${move.why}` : ''}`);
+		add(pin(spot), 'change', 'editor', `${OP_LABEL[move.op]} ${name}${to}${move.why ? `: ${move.why}` : ''}`, 'open', patchFor(orig));
 	}
 	for (const note of input.reply.notes) {
 		const orig = note.entry - 1;
@@ -648,6 +664,7 @@ export function editorFields(
 		brief: input.brief,
 		story_craft: input.story_craft.split(/\n---\n/).slice(1).join('\n---\n').trim() || input.story_craft,
 		shot_specs: specs.join('\n'),
-		alternates: alternates.join('\n') || 'None.'
+		alternates: alternates.join('\n') || 'None.',
+		denied: deniedNotes(production, cut.cut_id).map((note) => `- ${cap(note, 400)}`).join('\n') || 'None yet.'
 	};
 }

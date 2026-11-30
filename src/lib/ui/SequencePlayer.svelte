@@ -53,7 +53,7 @@
 	 * Keys: space pause · ←/→ one frame (shift: 10) · ↑/↓ previous/next clip ·
 	 * I / O set in / out · Esc close.
 	 */
-	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, detailsHost = null, entry = $bindable(0), time = $bindable(0), onscore }: {
+	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, detailsHost = null, entry = $bindable(0), time = $bindable(0), onscore, startAt = null, onstarted }: {
 		project: Project; onUpdated: (project: Project) => void; source?: PlayerSource; onclose?: () => void;
 		/**
 		 * Drawn in the work area as a step of the Cut stage rather than over the page (slice 7): it opens paused,
@@ -75,6 +75,9 @@
 		time?: number;
 		/** Inline only: open the score prompt for this cut. */
 		onscore?: () => void;
+		/** Program seconds to open at, once the clips are laid out (the A/B flip, an Editor's note); then `onstarted`. */
+		startAt?: number | null;
+		onstarted?: () => void;
 	} = $props();
 
 	const MAX_HEIGHT = 288;
@@ -548,6 +551,18 @@
 		fps: () => editFps,
 		pick: (ids) => { const known = new Set(clips.map((clip) => clip.id)); const picked = ids.filter((id) => known.has(id)); picking = { picked, anchor: picked[0] ?? null, selected: picked[0] ?? null }; }
 	}));
+
+	// Opens at `startAt` (read once, when this player mounts) as soon as there are clips to seek in.
+	let pendingStart = untrack(() => startAt);
+	$effect(() => {
+		if (pendingStart === null || !clips.length) return;
+		const at = pendingStart;
+		pendingStart = null;
+		untrack(() => { seekProgram(Math.max(0, Math.min(total, at))); onstarted?.(); });
+	});
+
+	/** The cut's frame rate, for a caller that keeps the playhead on a frame (the A/B flip). */
+	export function frameRate(): number { return editFps; }
 
 	function seekProgram(seconds: number) {
 		const i = Math.max(0, starts.findLastIndex((start) => start <= seconds + 1e-9));

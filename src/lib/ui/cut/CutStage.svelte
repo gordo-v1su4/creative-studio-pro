@@ -17,6 +17,8 @@
 	import EditorStep from './EditorStep.svelte';
 	import CutOutline from './CutOutline.svelte';
 	import { cutView } from './cut-view.svelte';
+	import { abOther } from './ab-flip';
+	import { isEditorCopy } from '$lib/domain/editor-notes';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 
 	let { project, tab = $bindable(), detailsHost = null, onUpdated, onAgent, onManifest, notice = null, score }: {
@@ -36,6 +38,9 @@
 	const step = $derived(stepOfTab(tab));
 	const cuts = $derived(cutsOf(project.production));
 	const cut = $derived(openCutOf(cuts, cutView.cutId));
+	// The cut shown by default (the newest changed) is pinned once shown, so a change to another cut (Keep on an Editor's
+	// note changes the operator's cut) never swaps the screen to that one.
+	$effect(() => { if (cut && cutView.cutId === null) cutView.open(cut.cut_id, cutView.version); });
 	/** Built once per change and shared, so the shown version, the blocker and the facts read one snapshot. */
 	const rows = $derived(cut ? versionRows(cut) : []);
 	const version = $derived(cut ? shownVersion(cut, cutView.version, step, rows) : null);
@@ -97,6 +102,15 @@
 		finally { duplicating = false; }
 	}
 
+	/** A/B (Editor 8): the other side of an Editor's copy, and the flip to it at the playhead's frame. */
+	const abTo = $derived(cut ? abOther(cuts, cut, cutView.abCopy) : null);
+	async function flipAB() {
+		if (!cut) return;
+		// An edit still waiting on its save goes in first, so the side flipped back to is what was on screen.
+		if (player && !(await player.flushSave())) { error = 'The last edit did not save, so the flip waited'; return; }
+		cutView.flip(cuts, cut, playTime, player?.frameRate() ?? 24);
+	}
+
 	function intoDock(node: HTMLElement, host: HTMLElement | null) {
 		const place = (target: HTMLElement | null) => { if (target && node.parentNode !== target) target.appendChild(node); };
 		place(host);
@@ -104,7 +118,14 @@
 	}
 </script>
 
+{#snippet abKey()}
+	{#if cut && abTo}
+		<button type="button" class="tg" aria-pressed={isEditorCopy(cut)} onclick={() => void flipAB()} title={`Flip to ${abTo.name}${isEditorCopy(cut) ? ' (your cut, the version being worked on)' : ' (the Editor’s copy)'} at the same frame`}>A/B</button>
+	{/if}
+{/snippet}
+
 {#snippet lockKey()}
+	{@render abKey()}
 	{#if cut && version !== null}
 		<button type="button" class="key" onclick={() => void duplicate()} disabled={duplicating || locking} title={`Copy v${version} into a new cut, "${cut.name} · copy", for someone to play with; this one stays as it is`}>{duplicating ? 'Duplicating…' : 'Duplicate'}</button>
 	{/if}
@@ -131,7 +152,7 @@
 			<p class="text">In Shots, click shots to add them to the selection, put them in order, then press Push to cut. The cut opens here, to trim, lock, mix and deliver.</p>
 		</div>
 	{:else if step === 'editor'}
-		<EditorStep {project} {cut} {version} {facts} onOpenCopy={() => (tab = 'cuts')} />
+		<EditorStep {project} {cut} {version} {facts} {onUpdated} onOpenCopy={() => (tab = 'cuts')} ab={abKey} />
 	{:else if version === null || blocked}
 		<div class="bar">{#if version !== null}<span class="code teal">v{version}</span>{/if}<h1>{cut.name}</h1></div>
 		<div class="none">
@@ -143,7 +164,7 @@
 		</div>
 	{:else if step === 'picture'}
 		{#key `${project.project_id}:${cut.cut_id}:${version}`}
-			<SequencePlayer bind:this={player} {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version: version === cut.version ? undefined : version }} inline lanes="edit" {facts} actions={lockKey} {detailsHost} bind:entry={cutView.entry} bind:time={playTime} onscore={() => (scoring = true)} />
+			<SequencePlayer bind:this={player} {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version: version === cut.version ? undefined : version }} inline lanes="edit" {facts} actions={lockKey} {detailsHost} bind:entry={cutView.entry} bind:time={playTime} startAt={cutView.startAt} onstarted={() => (cutView.startAt = null)} onscore={() => (scoring = true)} />
 		{/key}
 	{:else if step === 'sound'}
 		<SoundStep {project} {cut} {version} {facts} {detailsHost} {onUpdated} {onAgent} />
