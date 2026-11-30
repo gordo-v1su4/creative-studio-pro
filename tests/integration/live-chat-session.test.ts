@@ -193,7 +193,7 @@ test('the voice is given only the steering moves, each handed to the app (Live c
 	const text = liveInstructions(PROMPT, { show: 'BLR', project: 'TR130', stage: 'Cut', screen_context: '' });
 	expect(text).not.toContain('{{steering}}');
 	const moves = text.split('These are the moves:\n\n')[1].split('\n\n')[0].split('\n');
-	expect(moves.map((line) => line.split(':')[0])).toEqual(['- play', '- pause', '- seek', '- go to stage', '- open shot', '- open scene', '- select take', '- next take', '- previous take', '- next shot', '- previous shot', '- mark pick', '- find shot', '- select entries', '- loop', '- mute', '- latest cut', '- undo']);
+	expect(moves.map((line) => line.split(':')[0])).toEqual(['- play', '- pause', '- seek', '- go to stage', '- open shot', '- open scene', '- select take', '- next take', '- previous take', '- next shot', '- previous shot', '- mark pick', '- find shot', '- select entries', '- loop', '- mute', '- latest cut', '- put marker', '- undo']);
 	// Live chat 14: never "do it yourself" about a move.
 	expect(text).toContain('never say you can\'t move the app');
 });

@@ -434,6 +434,29 @@ export const soundPlanSchema = z.object({
 });
 export type SoundPlan = z.infer<typeof soundPlanSchema>;
 
+// Markers (CONTEXT.md: Marker, ADR 0015): a flag at one frame of a cut version's timeline, shared by the operator and the Editor.
+export const MARKER_KINDS = ['note', 'change', 'technical', 'continuity'] as const;
+export const MARKER_AUTHORS = ['operator', 'editor'] as const;
+export const MARKER_STATES = ['open', 'kept', 'reverted', 'denied'] as const;
+export const markerSchema = z.object({
+	marker_id: idSchema,
+	/** The cut version it is pinned to. */
+	version: z.number().int().positive(),
+	/** The frame of the cut's program, from 0, counted at `fps`. */
+	frame: z.number().int().nonnegative(),
+	fps: z.number().positive().max(240),
+	kind: z.enum(MARKER_KINDS),
+	author: z.enum(MARKER_AUTHORS),
+	note: z.string().max(400),
+	state: z.enum(MARKER_STATES),
+	created_at: rfc3339Schema,
+	updated_at: rfc3339Schema
+});
+export type Marker = z.infer<typeof markerSchema>;
+export type MarkerKind = Marker['kind'];
+export type MarkerState = Marker['state'];
+export type MarkerAuthor = Marker['author'];
+
 /** A locked picture version of a cut, kept readable after the cut is unlocked into the next version. */
 export const cutVersionSchema = z.object({
 	version: z.number().int().positive(),
@@ -480,6 +503,8 @@ export const cutSchema = z.object({
 	/** The song the cut is matched and mixed to (not part of the picture, so it can change on a locked cut). */
 	music: cutMusicSchema.optional(),
 	entries: z.array(cutEntrySchema).min(1).max(200),
+	/** Markers on any of the cut's versions (each says which); never part of the picture, so a locked version takes them too. */
+	markers: z.array(markerSchema).max(2000).optional(),
 	created_at: rfc3339Schema,
 	updated_at: rfc3339Schema
 });
@@ -915,6 +940,10 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.take_split.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_locked.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_unlocked.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	// Markers (Editor 2): added, changed or removed on a cut version.
+	z.object({ type: z.literal('project.cut_marker_added.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	z.object({ type: z.literal('project.cut_marker_edited.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	z.object({ type: z.literal('project.cut_marker_removed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	// Animate (V1S-120): a generation sent, then settled (its video lands as a take, or it failed).
 	z.object({ type: z.literal('project.generation_sent.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.generation_settled.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
@@ -1250,6 +1279,29 @@ export const setScoreCommandSchema = z.object({
 	expected_version: z.number().int().nonnegative(),
 	music: cutMusicSchema.nullable()
 });
+
+/** Markers on a cut version (Editor 2): add one at a frame, change it (kind, note, state, frame), or remove it. */
+const markerTarget = { project_id: idSchema, expected_version: z.number().int().nonnegative(), cut_id: idSchema };
+export const addMarkerCommandSchema = z.object({
+	command: z.literal('add_marker'), ...markerTarget,
+	/** Optional so the client can undo by id (the voice move); the gateway makes one otherwise. */
+	marker_id: idSchema.optional(),
+	version: z.number().int().positive(),
+	frame: z.number().int().nonnegative(),
+	fps: z.number().positive().max(240),
+	kind: z.enum(MARKER_KINDS).default('note'),
+	author: z.enum(MARKER_AUTHORS).default('operator'),
+	note: z.string().max(400).default('')
+});
+export const editMarkerCommandSchema = z.object({
+	command: z.literal('edit_marker'), ...markerTarget,
+	marker_id: idSchema,
+	frame: z.number().int().nonnegative().optional(),
+	kind: z.enum(MARKER_KINDS).optional(),
+	note: z.string().max(400).optional(),
+	state: z.enum(MARKER_STATES).optional()
+});
+export const removeMarkerCommandSchema = z.object({ command: z.literal('remove_marker'), ...markerTarget, marker_id: idSchema });
 
 /** Save the sound plan of a locked cut version. */
 export const setSoundPlanCommandSchema = z.object({

@@ -32,11 +32,11 @@ const call = (name: SteeringCall['name'], args: Record<string, unknown> = {}): S
 const reason = (result: ReturnType<typeof steer>) => (result.ok ? null : result.reason);
 
 describe('the tool list holds only the moves', () => {
-	test('eighteen moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
-		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'find_shot', 'select_entries', 'loop', 'mute', 'latest_cut', 'undo']);
+	test('nineteen moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
+		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'find_shot', 'select_entries', 'loop', 'mute', 'latest_cut', 'put_marker', 'undo']);
 		for (const tool of STEERING_TOOLS) expect(tool.type).toBe('function');
 		expect(JSON.stringify(STEERING_TOOLS)).not.toMatch(/render|notion|review room|higgsfield|credit/i);
-		expect(steeringBrief().split('\n')).toHaveLength(18);
+		expect(steeringBrief().split('\n')).toHaveLength(19);
 	});
 });
 
@@ -438,4 +438,36 @@ describe('reading the new moves from the operator\'s words', () => {
 		expect(calls.map((entry) => entry.name)).toEqual(['open_scene']);
 		expect(movesHere(calls, onCut())).toBe(false);
 	});
+});
+
+describe('put a marker here (Editor 2)', () => {
+	test('a marker at the playhead\'s frame of the open cut version, undone by taking it off', () => {
+		const result = steer(call('put_marker', { kind: 'continuity', note: ' the cup jumps ' }), onCut({ cut_version: 2, playback: { ...cutPlayback, time_s: 10, fps: 25 } }));
+		if (!result.ok) throw new Error(result.reason);
+		const [action] = result.action;
+		expect(action).toMatchObject({ type: 'add_marker', cut_id: 'c1', version: 2, frame: 250, fps: 25, kind: 'continuity', note: 'the cup jumps' });
+		const id = action.type === 'add_marker' ? action.marker_id : '';
+		expect(id).toBeTruthy();
+		expect(result.undo).toEqual({ actions: [{ type: 'remove_marker', cut_id: 'c1', marker_id: id }], what: 'the marker at 0:10' });
+		expect(result.say).toBe('Continuity marker at 0:10: "the cup jumps".');
+	});
+	test('a plain note at 24 fps when the player gives no rate; an unknown kind is a note', () => {
+		const result = steer(call('put_marker', { kind: 'praise' }), onCut({ cut_version: 1 }));
+		expect(result.ok && result.action[0]).toMatchObject({ kind: 'note', frame: 240, fps: 24, note: '' });
+		expect(result.ok && result.say).toBe('Marker at 0:10.');
+	});
+	test('refused with no cut open', () => {
+		expect(reason(steer(call('put_marker'), state()))).toBe('Markers go on a cut. Open one on the Cut stage first.');
+		expect(reason(steer(call('put_marker'), onCut({ cut_version: null })))).toBe('Markers go on a cut. Open one on the Cut stage first.');
+	});
+	const said: [string, SteeringCall[] | null][] = [
+		['Put a marker here.', [{ name: 'put_marker', arguments: {} }]],
+		['Mark this frame', [{ name: 'put_marker', arguments: {} }]],
+		['drop a continuity marker', [{ name: 'put_marker', arguments: { kind: 'continuity' } }]],
+		['Put a technical marker here: her hand morphs', [{ name: 'put_marker', arguments: { kind: 'technical', note: 'her hand morphs' } }]],
+		['marker here saying the cup moved', [{ name: 'put_marker', arguments: { note: 'the cup moved' } }]],
+		['Mark that one.', [{ name: 'mark_pick', arguments: {} }]],
+		['markers please', null]
+	];
+	for (const [words, expected] of said) test(JSON.stringify(words), () => expect(parseSteering(words)).toEqual(expected));
 });

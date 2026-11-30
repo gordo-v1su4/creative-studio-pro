@@ -28,6 +28,7 @@
 	import { clampSpeed, fractionAtProgram, isFlat, normalizeSpeed, programElapsed, rateAt } from '$lib/media/speed-curve';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import Timeline, { type TimelineClip } from '$lib/ui/timeline/Timeline.svelte';
+	import MarkerLane from '$lib/ui/cut/MarkerLane.svelte';
 	import { acceptAll, type TrimSuggestion } from '$lib/domain/trim-suggest';
 	import type { MatchedEntry } from '$lib/domain/music';
 	import { loadPeaks } from '$lib/media/waveform';
@@ -540,6 +541,7 @@
 		muted: () => muted, mute: (on) => { muted = on; },
 		entries: () => clips.map((clip, i) => ({ id: clip.id, card_id: clip.cardId, start_s: starts[i] ?? 0 })),
 		picked: () => [...picking.picked],
+		fps: () => editFps,
 		pick: (ids) => { const known = new Set(clips.map((clip) => clip.id)); const picked = ids.filter((id) => known.has(id)); picking = { picked, anchor: picked[0] ?? null, selected: picked[0] ?? null }; }
 	}));
 
@@ -1267,6 +1269,10 @@
 	<button type="button" class="ib" onclick={() => startClip(index + 1)} disabled={clips.length < 2} aria-label="Next clip" title="Next clip (↓)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="currentColor"><rect x="8.9" y="2" width="1.6" height="8" /><path d="M1.5 2v8L8 6z" /></svg></button>
 {/snippet}
 
+{#snippet markers({ scale, total: length, scrollX }: { scale: number; total: number; scrollX: number })}
+	{#if cut}<MarkerLane {project} cutId={cut.cut_id} version={shownVersion} fps={editFps} {scale} total={length} {scrollX} {onUpdated} onseek={seekProgram} />{/if}
+{/snippet}
+
 {#snippet modifyWindow()}
 	{#if modify}
 		<ModifyWindow titles={modifyAt.map((at) => `${at + 1} · ${clips[at].title}`)} curve={modify.curve} marks={modifyMarks} phase={modifyPhase} {paused} time={modifyTime} note={modify.note} ontoggle={togglePause} onchange={modifyCurve} onkeep={keepModify} oncancel={cancelModify} />
@@ -1334,7 +1340,7 @@
 		{#if lanes === 'edit'}
 			<div class="lanes">
 				{#if clips.length}
-					<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onmodify={openModify} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} />
+					<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onmodify={openModify} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music && !mixUrl ? songPeaks : null} songName={cut?.music?.name ?? ''} songOn={songOn} bind:zoom bind:zoomMax showZoom={false} markerLane={source.kind === 'cut' ? markers : undefined} />
 				{:else}
 					<div class="empty"></div>
 				{/if}
@@ -1343,7 +1349,7 @@
 			<div class="mix">
 				<div class="mrow">
 					<div class="mh"><span class="cp">Picture</span></div>
-					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" />{/if}</div>
+					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" markerLane={source.kind === 'cut' ? markers : undefined} />{/if}</div>
 				</div>
 				{@render below?.({ time: programTime, total, seek: seekProgram, clips: laneClips })}
 			</div>
@@ -1512,7 +1518,7 @@
 		<div class="relative mt-4 rounded-[3px] border border-nr-line-soft bg-nr-deep p-3">
 			{#if modify}{@render modifyWindow()}{/if}
 			{#if clips.length}
-				<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onmodify={openModify} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} />
+				<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onmodify={openModify} onpick={pickClip} picked={picking.picked} selected={picking.selected} {marks} locked={frozen} beats={cut?.music?.beats ?? []} song={cut?.music ? songPeaks : null} markerLane={source.kind === 'cut' ? markers : undefined} />
 			{:else}
 				<div class="h-[170px]"></div>
 			{/if}
@@ -1631,9 +1637,9 @@
 	 * (--deck-room); then it narrows, centred, and the spare width shows as black bars at the left and right.
 	 * Spare height never sits above or below the picture: it goes to the deck, under the lanes.
 	 */
-	/* Header 36 + deck margins 20 + transport 38 + lanes 406 (ruler, picture, take sound, score, sound effects, and its padding). The
+	/* Header 36 + deck margins 20 + transport 38 + lanes 423 (ruler, markers, picture, take sound, score, sound effects, and its padding). The
 	   score and sound-effects lanes are always there, empty until they have sound (operator), so a song adds nothing. */
-	.docked.edit { --deck-room: 505px; container-type: size; }
+	.docked.edit { --deck-room: 522px; container-type: size; }
 	.docked.edit .picture { flex: none; min-height: 0; margin: 2px 14px 0; padding: 0; border-radius: 6px; background: #000; }
 	.docked.edit .pin { height: auto; width: max(212px, min(100%, calc((100cqh - var(--deck-room)) * 16 / 9))); }
 	/* The deck: transport and lanes on one flat graphite surface, no top highlight or depth (operator). */

@@ -147,6 +147,10 @@ describe('the handler', () => {
 		expect(intentOf(JSON.stringify({ agent: false, moves: [] }))).toEqual({ agent: true, moves: [] });
 		expect(intentOf(JSON.stringify({ agent: false, moves: [{ name: 'select_take', take: 'last', code: null, codes: [] }] }))).toEqual({ agent: false, moves: [{ name: 'select_take', arguments: { take: 'last' } }] });
 	});
+	test('put_marker carries its kind and note (Editor 2); a kind outside the four is unreadable', () => {
+		expect(intentOf(JSON.stringify({ agent: false, moves: [{ name: 'put_marker', kind: 'continuity', note: 'the cup jumps', code: null }] }))).toEqual({ agent: false, moves: [{ name: 'put_marker', arguments: { kind: 'continuity', note: 'the cup jumps' } }] });
+		expect(intentOf(JSON.stringify({ agent: false, moves: [{ name: 'put_marker', kind: 'praise' }] }))).toEqual({ agent: true, moves: [] });
+	});
 	test('the request puts the fixed rules first, so repeat calls reuse the cached prefix', () => {
 		const a = intentRequest('one', 'list'), b = intentRequest('two', 'list');
 		expect(a.messages[0]).toEqual(b.messages[0]);

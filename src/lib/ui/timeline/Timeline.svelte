@@ -16,7 +16,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import { isFlat, programElapsed } from '$lib/media/speed-curve';
 	import { edgeSnaps, inTrimStarts, pickedRun, placeEdge, rulerTicks, takeSecondsFor } from '$lib/domain/cut-edits';
 	import Filmstrip from './Filmstrip.svelte';
@@ -59,7 +59,8 @@
 		zoomMax = $bindable(1),
 		showZoom = true,
 		rows = 'all',
-		fps = 24
+		fps = 24,
+		markerLane
 	}: {
 		clips: TimelineClip[];
 		index: number;
@@ -101,6 +102,8 @@
 		rows?: 'all' | 'picture';
 		/** The cut's frame rate: the ruler counts these frames and trims land on them. */
 		fps?: number;
+		/** A lane drawn under the ruler at the track's scale (Editor 2: the cut version's markers). */
+		markerLane?: Snippet<[{ scale: number; total: number; scrollX: number }]>;
 	} = $props();
 
 	/** Where a take time sits inside a clip's block, in pixels from its left edge (speed ramp included). */
@@ -325,7 +328,7 @@
 	<div class="frame">
 		{#if rows === 'all'}
 			<div class="lbs cp" aria-hidden="true">
-				<span class="l-rul"></span><span class="l-pic">Pic</span>
+				<span class="l-rul"></span>{#if markerLane}<span class="l-mk"></span>{/if}<span class="l-pic">Pic</span>
 				{#if heard}<span class="l-wav">Aud</span>{/if}
 				<span class="l-wav">Sco</span>
 				<span class="l-wav">Sfx</span>
@@ -346,6 +349,7 @@
 				{/each}
 				<b class="tab" style:left={`${headTime * scale}px`}></b>
 			</div>
+			{#if markerLane}{@render markerLane({ scale, total, scrollX })}{/if}
 			<!-- Picture: one block per clip, as long as it plays -->
 			<div class="pic">
 				{#each clips as clip, i (clip.id)}
@@ -443,6 +447,7 @@
 	   room is kept for two audio lanes, the score and sound effects, drawn empty until they have something (operator). */
 	.l-pic { height: 120px; }
 	.l-rul { height: 18px; }
+	.l-mk { height: 14px; }
 	.l-wav { height: 80px; }
 	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.content { position: relative; }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { STAGES } from './stages';
 import { shortName } from './shot-card';
+import { MARKER_KINDS } from './schemas';
 import { STEERING_TOOLS, clockOf, latestCut, steeringBrief, type SteerState, type SteeringCall, type SteeringName } from './live-steering';
 
 /**
@@ -66,7 +67,7 @@ export function intentSystem(): string {
 	return [
 		'You turn a film director\'s spoken words into moves in their editing app, or hand them to the Agent (the studio\'s writer and editor). Answer JSON only.',
 		`The moves:\n${steeringBrief()}`,
-		'Arguments: open_shot, open_scene and select_take take the code; go_to_stage the stage (${STAGES.map((stage) => stage.id).join(', ')}); select_take the take ("2" or "last"); seek to_s (seconds from the start) or by_s (seconds, negative goes back); select_entries from and to (entry numbers); loop and mute on (true turns it on: mute on silences, mute off brings the sound back); find_shot query (their words for the shot) and codes (the one code from the list that best fits, two only if torn between them, none if nothing fits). Leave every other argument null.',
+		'Arguments: open_shot, open_scene and select_take take the code; go_to_stage the stage (${STAGES.map((stage) => stage.id).join(', ')}); select_take the take ("2" or "last"); seek to_s (seconds from the start) or by_s (seconds, negative goes back); select_entries from and to (entry numbers); loop and mute on (true turns it on: mute on silences, mute off brings the sound back); find_shot query (their words for the shot) and codes (the one code from the list that best fits, two only if torn between them, none if nothing fits); put_marker kind (note, change, technical or continuity: a bad render, morphing or artifacts is technical, a prop, wardrobe or screen direction that jumps is continuity) and note (what the marker says, in their words, or null). Leave every other argument null.',
 		[
 			'Rules:',
 			'- The words are transcribed speech, with fillers, repairs and earlier chat. Act on what they ask for now, at the end.',
@@ -78,6 +79,7 @@ export function intentSystem(): string {
 			'- Several moves go in the order asked: "isolate entries 4 to 6 and loop it without sound" is select_entries, loop, mute. Add play only when they ask for it to play.',
 			'- Real work is for the Agent (agent true, no moves): writing or changing story, scenes or prompts; pitching loglines or ideas; judging whether something works ("let me watch it", "does this sequence work?"); looking at what\'s in a picture ("what\'s in this shot?"); a better cut point; questions about the story, the app or anything else; small talk.',
 			'- A move and real work in the same breath goes to the Agent whole (agent true, no moves).',
+			'- "Put a marker here", "mark this frame", "flag this: the cup jumps" is put_marker, at the playhead of the open cut.',
 			'- When unsure, it goes to the Agent.'
 		].join('\n')
 	].join('\n\n');
@@ -99,7 +101,7 @@ export const INTENT_SCHEMA = {
 			items: {
 				type: 'object',
 				additionalProperties: false,
-				required: ['name', 'code', 'stage', 'take', 'to_s', 'by_s', 'from', 'to', 'on', 'query', 'codes'],
+				required: ['name', 'code', 'stage', 'take', 'to_s', 'by_s', 'from', 'to', 'on', 'query', 'codes', 'kind', 'note'],
 				properties: {
 					name: { type: 'string', enum: NAMES },
 					code: nullable('string'),
@@ -111,7 +113,9 @@ export const INTENT_SCHEMA = {
 					to: nullable('integer'),
 					on: nullable('boolean'),
 					query: nullable('string'),
-					codes: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 2 }
+					codes: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 2 },
+					kind: { type: ['string', 'null'], enum: [...MARKER_KINDS, null] },
+					note: nullable('string')
 				}
 			}
 		}
@@ -122,7 +126,8 @@ const moveSchema = z.object({
 	name: z.enum(NAMES),
 	code: z.string().nullish(), stage: z.string().nullish(), take: z.union([z.string(), z.number()]).nullish(),
 	to_s: z.number().nullish(), by_s: z.number().nullish(), from: z.number().nullish(), to: z.number().nullish(),
-	on: z.boolean().nullish(), query: z.string().nullish(), codes: z.array(z.string()).nullish()
+	on: z.boolean().nullish(), query: z.string().nullish(), codes: z.array(z.string()).nullish(),
+	kind: z.enum(MARKER_KINDS).nullish(), note: z.string().nullish()
 });
 const answerSchema = z.object({ agent: z.boolean(), moves: z.array(moveSchema).max(6) });
 

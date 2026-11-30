@@ -6,6 +6,8 @@ import { shotCode, shortName } from './shot-card';
 import { projectCodes, sceneCodeOfGroup } from './story-levels';
 import { pickFor, takesFor } from './takes';
 import { cutsOf } from './cuts';
+import { frameAt } from './markers';
+import { MARKER_KINDS, type MarkerKind } from './schemas';
 
 /**
  * Live chat 8 (#95 / V1S-573, ADR 0014): the voice steers the app. Play, pause, seek, go to a stage, open a shot or
@@ -22,7 +24,7 @@ import { cutsOf } from './cuts';
  * ("I can't find DRP_0041 in TR130"). The client applies the action (ui/live-steering).
  */
 
-export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'next_take' | 'previous_take' | 'next_shot' | 'previous_shot' | 'mark_pick' | 'find_shot' | 'select_entries' | 'loop' | 'mute' | 'latest_cut' | 'undo';
+export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'next_take' | 'previous_take' | 'next_shot' | 'previous_shot' | 'mark_pick' | 'find_shot' | 'select_entries' | 'loop' | 'mute' | 'latest_cut' | 'put_marker' | 'undo';
 export type SteeringCall = { name: SteeringName; arguments: Record<string, unknown> };
 
 const stageEnum = STAGES.map((stage) => stage.id);
@@ -46,6 +48,7 @@ export const STEERING_TOOLS: (FunctionTool & { name: SteeringName })[] = [
 	{ type: 'function', name: 'loop', description: 'Loop the selected entries (or the entry under the playhead), or stop looping.', parameters: { type: 'object', properties: { on: { type: 'boolean' } }, additionalProperties: false } },
 	{ type: 'function', name: 'mute', description: 'Mute the playback, or unmute it.', parameters: { type: 'object', properties: { on: { type: 'boolean' } }, additionalProperties: false } },
 	{ type: 'function', name: 'latest_cut', description: 'Open the latest cut on the Cut stage.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
+	{ type: 'function', name: 'put_marker', description: 'Put a marker on the open cut at the playhead, with its kind (note, change, technical or continuity) and what it says.', parameters: { type: 'object', properties: { kind: { type: 'string', enum: [...MARKER_KINDS] }, note: { type: 'string' } }, additionalProperties: false } },
 	{ type: 'function', name: 'undo', description: 'Undo the last move.', parameters: { type: 'object', properties: {}, additionalProperties: false } }
 ];
 
@@ -73,6 +76,8 @@ export type SteerPlayback = {
 	length_s: number;
 	looping?: boolean;
 	muted?: boolean;
+	/** The cut's frame rate, where the player knows it (markers land on its frames). */
+	fps?: number;
 	entries?: SteerEntry[];
 	picked?: string[];
 };
@@ -97,6 +102,8 @@ export type SteerState = {
 	/** The project's cuts, and the one open on the Cut stage. */
 	cuts: SteerCut[];
 	cut_id: string | null;
+	/** The open cut's version on screen (markers go on it). */
+	cut_version?: number | null;
 };
 
 export type SteerAction =
@@ -118,7 +125,10 @@ export type SteerAction =
 	| { type: 'loop'; on: boolean }
 	| { type: 'mute'; on: boolean }
 	/** Open the cut on the Cut stage's Picture step; null leaves the cut as it is. */
-	| { type: 'cut'; cut_id: string | null };
+	| { type: 'cut'; cut_id: string | null }
+	/** A marker on a cut version at a frame (Editor 2), and taking it off again. */
+	| { type: 'add_marker'; cut_id: string; version: number; marker_id: string; frame: number; fps: number; kind: MarkerKind; note: string }
+	| { type: 'remove_marker'; cut_id: string; marker_id: string };
 
 export type SteerResult =
 	| { ok: true; action: SteerAction[]; undo: SteerUndo | null; say: string; undoing?: true }
@@ -127,7 +137,7 @@ export type SteerResult =
 /** The state from the project and what's on screen. Cards in board order; takes numbered as the viewer numbers them. */
 export function steerStateOf(
 	project: Project,
-	screen: { stage: StageId | null; shot_id: string | null; scene_id: string | null; take_id: string | null; viewer: boolean; cut_id?: string | null },
+	screen: { stage: StageId | null; shot_id: string | null; scene_id: string | null; take_id: string | null; viewer: boolean; cut_id?: string | null; cut_version?: number | null },
 	playback: SteerPlayback | null,
 	undo: SteerUndo | null
 ): SteerState {
@@ -161,8 +171,8 @@ export function steerStateOf(
 		return code ? [{ group_id: group.group_id, code, title: group.name }] : [];
 	});
 	const cuts = cutsOf(production).map((cut) => ({ cut_id: cut.cut_id, name: cut.name, created_at: cut.created_at }));
-	const { cut_id = null, ...rest } = screen;
-	return { where: projectCodes(project).project ?? project.title, ...rest, shots, scenes, playback, undo, cuts, cut_id };
+	const { cut_id = null, cut_version = null, ...rest } = screen;
+	return { where: projectCodes(project).project ?? project.title, ...rest, shots, scenes, playback, undo, cuts, cut_id, cut_version };
 }
 
 // --- Steering ---------------------------------------------------------------------------------------------------
@@ -510,6 +520,21 @@ export function steer(call: SteeringCall, state: SteerState): SteerResult {
 			if (state.stage && state.stage !== 'cut') back.push({ type: 'stage', stage: state.stage });
 			return done([{ type: 'cut', cut_id: latest.cut_id }], back.length ? { actions: back, what: `opening ${latest.name}` } : null, `${latest.name}, the latest cut, is open on Cut.`);
 		}
+		case 'put_marker': {
+			const playback = state.playback;
+			const cut = state.cuts.find((entry) => entry.cut_id === state.cut_id);
+			if (!cut || playback?.surface !== 'cut' || !state.cut_version) return refuse('Markers go on a cut. Open one on the Cut stage first.');
+			const fps = playback.fps ?? 24;
+			const kind = (MARKER_KINDS as readonly string[]).includes(String(args.kind)) ? (args.kind as MarkerKind) : 'note';
+			const note = String(args.note ?? '').trim().slice(0, 400);
+			const marker_id = crypto.randomUUID();
+			const label = kind === 'note' ? 'Marker' : `${kind[0].toUpperCase()}${kind.slice(1)} marker`;
+			return done(
+				[{ type: 'add_marker', cut_id: cut.cut_id, version: state.cut_version, marker_id, frame: frameAt(playback.time_s, fps), fps, kind, note }],
+				{ actions: [{ type: 'remove_marker', cut_id: cut.cut_id, marker_id }], what: `the marker at ${clockOf(playback.time_s)}` },
+				`${label} at ${clockOf(playback.time_s)}${note ? `: "${note}"` : ''}.`
+			);
+		}
 		case 'undo': {
 			if (!state.undo) return refuse('There is nothing to undo.');
 			return { ok: true, action: state.undo.actions, undo: null, say: `Undone: ${state.undo.what}.`, undoing: true };
@@ -683,6 +708,13 @@ function clauseCall(clause: string): SteeringCall[] | null {
 	if (new RegExp(`^(?:mute(?: (?:it|that|this|the sound|the audio|sound|audio|playback))?|(?:turn|switch) (?:the )?(?:sound|audio) off|(?:turn|switch) off the (?:sound|audio)|kill the (?:sound|audio)|silence(?: it)?|${SOUNDLESS})$`).test(clause)) return [{ name: 'mute', arguments: { on: true } }];
 	if (/^(?:(?:go to|open|show(?: me)?|pull up|bring up|take me to|switch to|back to|load|see|play)(?: up)?(?: the| our| my)? )?(?:the |our |my )?(?:latest|newest|most recent) cut$/.test(clause)) return [{ name: 'latest_cut', arguments: {} }];
 
+	// Editor 2: "put a marker here", "drop a continuity marker", "marker here saying the cup jumps".
+	if ((m = /^(?:(?:put|drop|add|place|set|leave|make|stick)(?: (?:a|an|the))? )?(?:(note|change|technical|continuity) )?marker(?: (?:here|there|on (?:this|that|it)(?: frame)?|at the playhead|on (?:this|the) frame))?(?:(?::? (?:saying|that says|says|for|about)|:) ?(.+))?$/.exec(clause)) || (m = /^mark (?:this|the|that) frame()(?::? (?:saying|for|about) (.+))?$/.exec(clause))) {
+		const args: Record<string, unknown> = {};
+		if (m[1]) args.kind = m[1];
+		if (m[2]?.trim()) args.note = m[2].trim();
+		return [{ name: 'put_marker', arguments: args }];
+	}
 	const take = (word: string): number | 'last' | null => (word === 'last' ? 'last' : word in ORDINALS ? ORDINALS[word] : amountOf(word));
 	// "mark that one", "make that the pick", "that's the pick", "pick take two", "make take 2 the pick".
 	if (new RegExp(`^(?:mark|pick|choose|use)(?: ${ONE})?(?: as)?(?: the)?(?: pick)?$`).test(clause)

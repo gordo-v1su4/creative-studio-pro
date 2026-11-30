@@ -2,6 +2,7 @@ import type { Cut, CutEntry, CutMusic, ProductionState, SoundPlan } from './sche
 import type { TakeResult } from './takes';
 import { programElapsed } from '../media/speed-curve';
 import { isSlateId, slateCardId } from './slate';
+import { carryMarkers } from './markers';
 
 /**
  * Cuts (CONTEXT.md: Cut, Push, Trim, Speed ramp). A push snapshots a selection
@@ -123,13 +124,13 @@ export function applyLockCut(production: ProductionState, cutId: string, now: st
 	return { ok: true, production: withCuts(production, cutsOf(production).map((entry) => (entry.cut_id === cutId ? locked : entry))) };
 }
 
-/** Unlock: the next version starts as a copy of the locked one; the locked version stays as it was. */
-export function applyUnlockCut(production: ProductionState, cutId: string, now: string): TakeResult {
+/** Unlock: the next version starts as a copy of the locked one, its markers too; the locked version stays as it was. */
+export function applyUnlockCut(production: ProductionState, cutId: string, now: string, newId: () => string = () => crypto.randomUUID()): TakeResult {
 	const cut = cutsOf(production).find((entry) => entry.cut_id === cutId);
 	if (!cut) return { ok: false, message: `Cut ${cutId} not found` };
 	if (!cut.locked) return { ok: false, message: `${cut.name} is not locked` };
 	const { locked_at: _was, ...rest } = cut;
-	const next: Cut = { ...rest, locked: false, version: cut.version + 1, entries: cut.entries.map(copyEntry), updated_at: now };
+	const next: Cut = carryMarkers({ ...rest, locked: false, version: cut.version + 1, entries: cut.entries.map(copyEntry), updated_at: now }, cut.version, cut.version + 1, newId, now);
 	return { ok: true, production: withCuts(production, cutsOf(production).map((entry) => (entry.cut_id === cutId ? next : entry))) };
 }
 

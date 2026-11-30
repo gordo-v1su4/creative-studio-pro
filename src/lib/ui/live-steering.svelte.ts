@@ -30,6 +30,8 @@ export type SteerPlayer = {
 	entries?: () => SteerEntry[];
 	picked?: () => string[];
 	pick?: (ids: string[]) => void;
+	/** The cut's frame rate (Editor 2: a marker lands on a frame). */
+	fps?: () => number;
 };
 
 type Handlers = {
@@ -48,6 +50,8 @@ type Handlers = {
 	trim: (takeId: string, inS: number | null, outS: number | null) => Promise<boolean>;
 	/** Opens the cut on the Cut stage's Picture step (Live chat 14). */
 	cut: (cutId: string) => void;
+	/** Adds or takes off a marker on the open cut (Editor 2, the cut's marker lane); false when it was not saved. */
+	marker: (action: Extract<SteerAction, { type: 'add_marker' | 'remove_marker' }>) => Promise<boolean>;
 };
 
 /** How many moves can be undone in a row. */
@@ -88,6 +92,7 @@ class LiveSteering {
 			surface: player.surface, playing: player.playing(), time_s: player.time(), length_s: player.length(),
 			...(player.looping ? { looping: player.looping() } : {}),
 			...(player.muted ? { muted: player.muted() } : {}),
+			...(player.fps ? { fps: player.fps() } : {}),
 			...(player.entries ? { entries: player.entries(), picked: player.picked?.() ?? [] } : {})
 		};
 	}
@@ -97,7 +102,7 @@ class LiveSteering {
 		const project = this.handlers.project?.() ?? null;
 		if (!project) return null;
 		const viewer = this.handlers.viewer?.() ?? false;
-		return steerStateOf(project, { stage: screenNow.stage, shot_id: screenNow.shotId, scene_id: screenNow.sceneId, take_id: viewer ? screenNow.takeId : null, viewer, cut_id: screenNow.cut?.cut_id ?? null }, this.playback(), this.undos.at(-1) ?? null);
+		return steerStateOf(project, { stage: screenNow.stage, shot_id: screenNow.shotId, scene_id: screenNow.sceneId, take_id: viewer ? screenNow.takeId : null, viewer, cut_id: screenNow.cut?.cut_id ?? null, cut_version: screenNow.cut?.version ?? null }, this.playback(), this.undos.at(-1) ?? null);
 	}
 
 	/** What can be acted on, for the fast model (Live chat 14), or null with no project open. */
@@ -212,6 +217,10 @@ class LiveSteering {
 					mute(action.on);
 					break;
 				}
+				case 'add_marker': case 'remove_marker':
+					if (!h.marker) return 'The cut\'s timeline is not on screen, so the marker was not set.';
+					if (!(await h.marker(action))) return action.type === 'add_marker' ? 'The marker did not save.' : 'The marker did not come off.';
+					break;
 				case 'cut':
 					if (action.cut_id === null) break;
 					if (!h.cut) return 'The Cut stage is not on screen.';

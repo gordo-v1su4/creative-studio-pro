@@ -51,7 +51,8 @@ import { applyLevelApproval, keepFixedNames, LevelRefusal, lockViolations, planN
 import { z } from 'zod';
 import { applyPitchPick, applyTrailerHouse } from '$lib/domain/trailer-house';
 import type { Project, ProjectSummary, CanvasLayout, Voice, LedgerEvent } from '$lib/domain/schemas';
-import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setSoundPlanCommandSchema, groupCommandSchema } from '$lib/domain/schemas';
+import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setSoundPlanCommandSchema, groupCommandSchema, addMarkerCommandSchema, editMarkerCommandSchema, removeMarkerCommandSchema } from '$lib/domain/schemas';
+import { applyAddMarker, applyEditMarker, applyRemoveMarker } from '$lib/domain/markers';
 import { applyCreateAssembly, applyCreateGroup, applyMoveBeats, applyRemoveAssembly, applyRemoveGroup, applyRenameGroup, applySplitIntoShots, applyUpdateAssembly, MAIN_GROUP } from '$lib/domain/groups';
 import { applyPushCut, applyEditCut, applyRenameCut, applyLockCut, applyUnlockCut, applySetCutMusic, applySetScore, applySetSoundPlan, keepStoredCuts } from '$lib/domain/cuts';
 
@@ -221,6 +222,10 @@ export class ProjectCommandGateway {
 				return this.setCutMusic(raw);
 			case 'set_sound_plan':
 				return this.setSoundPlan(raw);
+			case 'add_marker':
+			case 'edit_marker':
+			case 'remove_marker':
+				return this.changeMarker(raw);
 			default:
 				return invalid(`Unknown command: ${String(command)}`);
 		}
@@ -1104,7 +1109,7 @@ export class ProjectCommandGateway {
 		const { cut_id, command } = parsed.data;
 		return command === 'lock_cut'
 			? this.updateCuts(parsed.data, (production, now) => applyLockCut(production, cut_id, now), 'project.cut_locked.v1')
-			: this.updateCuts(parsed.data, (production, now) => applyUnlockCut(production, cut_id, now), 'project.cut_unlocked.v1');
+			: this.updateCuts(parsed.data, (production, now) => applyUnlockCut(production, cut_id, now, uuid7ish), 'project.cut_unlocked.v1');
 	}
 
 	/** Attach a song to a cut, or remove it (V1S-126). */
@@ -1121,6 +1126,28 @@ export class ProjectCommandGateway {
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
 		const { cut_id, version, plan } = parsed.data;
 		return this.updateCuts(parsed.data, (production, now) => applySetSoundPlan(production, cut_id, version, plan, now), 'project.cut_sound_set.v1');
+	}
+
+	/** Markers on a cut version (Editor 2): add one at a frame, change it, or remove it. */
+	async changeMarker(raw: unknown): Promise<CommandOutcome<Project>> {
+		const command = (raw as Record<string, unknown>).command;
+		if (command === 'add_marker') {
+			const parsed = addMarkerCommandSchema.safeParse(raw);
+			if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
+			const { cut_id, marker_id, version, frame, fps, kind, author, note } = parsed.data;
+			const input = { marker_id: marker_id ?? uuid7ish(), version, frame, fps, kind, author, note };
+			return this.updateCuts(parsed.data, (production, now) => applyAddMarker(production, cut_id, input, now), 'project.cut_marker_added.v1');
+		}
+		if (command === 'edit_marker') {
+			const parsed = editMarkerCommandSchema.safeParse(raw);
+			if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
+			const { cut_id, marker_id, frame, kind, note, state } = parsed.data;
+			const patch = Object.fromEntries(Object.entries({ frame, kind, note, state }).filter(([, value]) => value !== undefined));
+			return this.updateCuts(parsed.data, (production, now) => applyEditMarker(production, cut_id, marker_id, patch, now), 'project.cut_marker_edited.v1');
+		}
+		const parsed = removeMarkerCommandSchema.safeParse(raw);
+		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
+		return this.updateCuts(parsed.data, (production, now) => applyRemoveMarker(production, parsed.data.cut_id, parsed.data.marker_id, now), 'project.cut_marker_removed.v1');
 	}
 
 	/** A pure change to the project's cuts, refused as INVALID_COMMAND when it doesn't apply. */
