@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { screenNow } from '$lib/ui/screen-now.svelte';
+	import { liveSteering } from '$lib/ui/live-steering.svelte';
 	import { boxesOf, bringIntoView, slideFrom } from './grow-in-place';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { loadClipMetadata, proxyUrl } from '$lib/media/gpu/clipBanks';
@@ -418,11 +419,12 @@
 	// Selecting a shot fetches its pick's proxy, so the viewer has it by the time Space is pressed.
 	$effect(() => { if (selectedPick?.kind === 'video') void fetch(proxyUrl(selectedPick.url)).catch(() => null); });
 
-	async function makePick(cardId: string, takeId: string) {
-		if (pickBusy) return;
+	/** True once the pick is saved. */
+	async function makePick(cardId: string, takeId: string): Promise<boolean> {
+		if (pickBusy) return false;
 		pickBusy = true; error = null;
-		try { await boardCommand({ command: 'set_pick', card_id: cardId, take_id: takeId }); }
-		catch (cause) { error = cause instanceof Error ? cause.message : 'Could not change the pick'; }
+		try { await boardCommand({ command: 'set_pick', card_id: cardId, take_id: takeId }); return true; }
+		catch (cause) { error = cause instanceof Error ? cause.message : 'Could not change the pick'; return false; }
 		finally { pickBusy = false; }
 	}
 
@@ -520,6 +522,16 @@
 		const body = (await response.json().catch(() => null)) as { ok?: boolean; notes?: import('$lib/domain/review-notes').ReviewNote[] } | null;
 		return body?.ok ? (body.notes ?? []) : [];
 	}
+
+	// Live chat 8: the voice opens a shot in the viewer (or closes it) and sets a pick through here.
+	$effect(() => {
+		const off = [
+			liveSteering.provide('shot', (cardId) => { if (cardId) openViewer(cardId); else viewerOpen = false; }),
+			liveSteering.provide('viewer', () => viewerOpen && tab === 'beats'),
+			liveSteering.provide('pick', (cardId, takeId) => makePick(cardId, takeId))
+		];
+		return () => off.forEach((undo) => undo());
+	});
 
 	function openViewer(cardId?: string) {
 		const target = cardId ?? selectedShotId ?? draft.cards[0]?.card_id;

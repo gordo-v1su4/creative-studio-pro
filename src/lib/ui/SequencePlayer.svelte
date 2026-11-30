@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { liveSteering } from '$lib/ui/live-steering.svelte';
 	import type { SpeedPoint } from '$lib/media/speed-curve';
 	/**
 	 * What the player plays and where its edits go. A selection (the shift-clicked beats)
@@ -523,6 +524,13 @@
 		if (source.kind === 'selection') reviewSequence.playing = false;
 		onclose?.();
 	}
+
+	// Live chat 8: the voice plays, pauses and seeks the cut or selection playing here.
+	$effect(() => liveSteering.player({
+		surface: source.kind === 'cut' ? 'cut' : 'selection', playing: () => !paused, time: () => programTime, length: () => total,
+		play: () => { if (paused) togglePause(); }, pause: () => { if (!paused) togglePause(); },
+		seek: (seconds) => { seekProgram(Math.max(0, Math.min(total, seconds))); lastTick = performance.now(); }
+	}));
 
 	function seekProgram(seconds: number) {
 		const i = Math.max(0, starts.findLastIndex((start) => start <= seconds + 1e-9));

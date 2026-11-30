@@ -1,0 +1,153 @@
+import { tick } from 'svelte';
+import type { Project } from '$lib/domain/schemas';
+import type { StageId, WorkspaceTab } from '$lib/domain/stages';
+import { steer, steerStateOf, steeringCommentary, type SteerAction, type SteerPlayback, type SteerResult, type SteerUndo, type SteeringCall } from '$lib/domain/live-steering';
+import { screenNow } from '$lib/ui/screen-now.svelte';
+
+/**
+ * Live chat 8 (#95 / V1S-573): the client end of steering. The screens that hold what a move changes register
+ * here while they are mounted (the project page: stage, view, scene; the Shots work area: the viewer's shot and
+ * the pick; the viewer: its take; a player: playback). `run` checks each move with the pure `steer` against the
+ * state read from them, applies it, keeps its undo, and answers what the voice is told.
+ */
+
+/** A player on screen: the viewer's take, a selection or the cut. The newest one registered is the one steered. */
+export type SteerPlayer = {
+	surface: SteerPlayback['surface'];
+	playing: () => boolean;
+	time: () => number;
+	length: () => number;
+	play: () => void;
+	pause: () => void;
+	seek: (seconds: number) => void;
+};
+
+type Handlers = {
+	project: () => Project | null;
+	stage: (stage: StageId) => void;
+	view: (tab: WorkspaceTab) => void;
+	scene: (groupId: string | null) => void;
+	/** Opens the shot in the viewer; null closes it. */
+	shot: (cardId: string | null) => void;
+	/** Whether the viewer is open. */
+	viewer: () => boolean;
+	take: (cardId: string, takeId: string | null) => void;
+	/** Sets the pick; false when it was not saved. */
+	pick: (cardId: string, takeId: string) => Promise<boolean>;
+};
+
+/** How many moves can be undone in a row. */
+const UNDO_DEPTH = 20;
+/** How long the last move's words stay in the Live chat bar. */
+const SHOWN_MS = 6000;
+
+class LiveSteering {
+	private handlers: Partial<Handlers> = {};
+	private players: SteerPlayer[] = [];
+	private undos: SteerUndo[] = [];
+	/** The last moves' words for the screen ("Paused at 0:42."), for a few seconds. */
+	last = $state<string | null>(null);
+	private lastTimer: ReturnType<typeof setTimeout> | null = null;
+
+	/** Registers one handler while its screen is mounted; the returned function unregisters it (if still its own). */
+	provide<K extends keyof Handlers>(key: K, handler: Handlers[K]): () => void {
+		this.handlers[key] = handler;
+		return () => { if (this.handlers[key] === handler) delete this.handlers[key]; };
+	}
+
+	player(player: SteerPlayer): () => void {
+		this.players.push(player);
+		return () => { this.players = this.players.filter((entry) => entry !== player); };
+	}
+
+	/** Forgets the undo history (a new call, another project). */
+	reset() { this.undos = []; this.last = null; }
+
+	private playback(): SteerPlayback | null {
+		const player = this.players.at(-1);
+		return player ? { surface: player.surface, playing: player.playing(), time_s: player.time(), length_s: player.length() } : null;
+	}
+
+	/** The state a move is checked against, or null with no project open. */
+	state() {
+		const project = this.handlers.project?.() ?? null;
+		if (!project) return null;
+		const viewer = this.handlers.viewer?.() ?? false;
+		return steerStateOf(project, { stage: screenNow.stage, shot_id: screenNow.shotId, scene_id: screenNow.sceneId, take_id: viewer ? screenNow.takeId : null, viewer }, this.playback(), this.undos.at(-1) ?? null);
+	}
+
+	/** The moves in order, each checked against the state the one before it left; stops at the first refusal. */
+	async run(calls: SteeringCall[]): Promise<string> {
+		const results: SteerResult[] = [];
+		for (const call of calls) {
+			const state = this.state();
+			const result: SteerResult = state ? steer(call, state) : { ok: false, reason: 'No project is open.' };
+			if (result.ok) {
+				const applied = await this.apply(result.action);
+				if (applied !== true) { results.push({ ok: false, reason: applied }); break; }
+				if (result.undoing) this.undos.pop();
+				else if (result.undo) this.undos = [...this.undos, result.undo].slice(-UNDO_DEPTH);
+			}
+			results.push(result);
+			if (!result.ok) break;
+		}
+		this.last = results.map((result) => (result.ok ? result.say : result.reason)).join(' ');
+		if (this.lastTimer) clearTimeout(this.lastTimer);
+		this.lastTimer = setTimeout(() => { this.last = null; }, SHOWN_MS);
+		return steeringCommentary(results);
+	}
+
+	/** True, or why the screen could not do it. */
+	private async apply(actions: SteerAction[]): Promise<true | string> {
+		const h = this.handlers;
+		for (const action of actions) {
+			switch (action.type) {
+				case 'play': case 'pause': case 'seek': {
+					const player = this.players.at(-1);
+					if (!player) return 'Nothing is open to play any more.';
+					if (action.type === 'play') player.play();
+					else if (action.type === 'pause') player.pause();
+					else player.seek(action.to_s);
+					break;
+				}
+				case 'stage':
+					if (!h.stage) return 'The stages are not on screen.';
+					h.stage(action.stage);
+					break;
+				case 'scene':
+					if (!h.scene) return 'The canvas is not on screen.';
+					h.scene(action.group_id);
+					break;
+				case 'shot':
+					if (action.card_id === null) { h.shot?.(null); break; }
+					if (!(await this.openShot(action.card_id))) return 'The Shots grid did not open.';
+					break;
+				case 'take':
+					if (!(await this.openShot(action.card_id))) return 'The Shots grid did not open.';
+					await tick();
+					if (!h.take) return 'The viewer did not open.';
+					h.take(action.card_id, action.take_id);
+					break;
+				case 'pick':
+					if (!h.pick) return 'The Shots work area is not on screen, so the pick was not set.';
+					if (!(await h.pick(action.card_id, action.take_id))) return 'The pick did not save.';
+					break;
+			}
+			await tick();
+		}
+		return true;
+	}
+
+	/** The Shots grid, with the shot in the viewer. */
+	private async openShot(cardId: string): Promise<boolean> {
+		if (this.handlers.viewer?.() && screenNow.shotId === cardId) return true;
+		this.handlers.view?.('beats');
+		await tick();
+		if (!this.handlers.shot) return false;
+		this.handlers.shot(cardId);
+		await tick();
+		return true;
+	}
+}
+
+export const liveSteering = new LiveSteering();

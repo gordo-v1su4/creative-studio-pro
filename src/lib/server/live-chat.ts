@@ -5,6 +5,7 @@ import type { LiveCreateParams, LiveCreateResponse } from 'openai/resources/live
 import { idSchema, type Project } from '$lib/domain/schemas';
 import { readScreenState, screenContext } from '$lib/domain/screen-context';
 import { STAGES } from '$lib/domain/stages';
+import { steeringBrief } from '$lib/domain/live-steering';
 import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import type { ConversationStore, Turn } from './conversation-store';
 
@@ -23,11 +24,17 @@ import type { ConversationStore, Turn } from './conversation-store';
 export const LIVE_MODEL = 'gpt-live-1.1';
 export const LIVE_VOICE = 'gleam';
 
-/** The part of `prompts/live-chat.md` below its first `---`, with the `{{…}}` fields filled. */
-export function liveInstructions(promptFile: string, fields: { show: string; project: string; stage: string; screen_context: string }): string {
+type LiveFields = { show: string; project: string; stage: string; screen_context: string; steering?: string };
+
+/**
+ * The part of `prompts/live-chat.md` below its first `---`, with the `{{…}}` fields filled. `{{steering}}` is the
+ * voice's moves (Live chat 8): the only things it may do itself, each handed to the app.
+ */
+export function liveInstructions(promptFile: string, fields: LiveFields): string {
 	const at = promptFile.indexOf('\n---\n');
 	const body = at >= 0 ? promptFile.slice(at + 5) : promptFile;
-	return body.replace(/\{\{(show|project|stage|screen_context)\}\}/g, (_, key: keyof typeof fields) => fields[key]).trim() + '\n';
+	const filled: Required<LiveFields> = { steering: steeringBrief(), ...fields };
+	return body.replace(/\{\{(show|project|stage|screen_context|steering)\}\}/g, (_, key: keyof LiveFields) => filled[key]).trim() + '\n';
 }
 
 /** The fields for one project: its show (with code once there is one), its project code or title, and what's on screen. */

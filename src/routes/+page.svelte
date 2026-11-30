@@ -25,6 +25,7 @@
 	import type { DoorStart } from '$lib/domain/front-door';
 	import AgentChat from '$lib/ui/chat/AgentChat.svelte';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
+	import { liveSteering } from '$lib/ui/live-steering.svelte';
 	import ProjectMenu from '$lib/ui/shell/ProjectMenu.svelte';
 	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
 	import { projectCrumb, type SeriesName } from '$lib/domain/crumb';
@@ -802,6 +803,16 @@
 		const open = groupsOf(activeProject.production).some((group) => group.group_id === activeGroup) && activeGroup !== MAIN_GROUP ? activeGroup : null;
 		screenNow.shotId = shot;
 		screenNow.sceneId = scenes.length === 1 ? scenes[0].id.slice(SCENE_NODE.length) : shot ? null : open;
+	});
+	// Live chat 8: the voice's moves reach the stage bar, the views and the canvas's scenes through here.
+	$effect(() => {
+		const off = [
+			liveSteering.provide('project', () => (doorShown ? null : activeProject)),
+			liveSteering.provide('stage', (stage) => { viewsOpen = false; openStage(stage); }),
+			liveSteering.provide('view', (tab) => openWorkspace(tab)),
+			liveSteering.provide('scene', (groupId) => { openWorkspace('canvas'); showGroup(groupId ?? MAIN_GROUP); })
+		];
+		return () => off.forEach((undo) => undo());
 	});
 	const beatTitle = (cardId: string) => activeProject?.production.cards.find((card) => card.card_id === cardId)?.title ?? 'the shot';
 	const groupName = (groupId: string) => (activeProject ? groupsOf(activeProject.production).find((g) => g.group_id === groupId)?.name : null) ?? 'that group';

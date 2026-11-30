@@ -1,6 +1,8 @@
 import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
+import { parseSteering } from '$lib/domain/live-steering';
 import { screenNow } from '$lib/ui/screen-now.svelte';
+import { liveSteering } from '$lib/ui/live-steering.svelte';
 
 /**
  * Live chat in the browser (ADR 0014, ticket 6 #93 / V1S-571). One call at a time:
@@ -20,6 +22,10 @@ import { screenNow } from '$lib/ui/screen-now.svelte';
  * meanwhile (GPT-Live acknowledges by itself, and a running job keeps the call from counting as quiet). The answer
  * goes back with `session.commentary.append` only once the Story chat has the turn on screen, so the voice says
  * "up" only when it is.
+ *
+ * Steering (ticket 8 #95 / V1S-573): GPT-Live has no tools of its own, so a move is handed over the same way. When
+ * the operator's words are a move (`parseSteering`), the app does it at once (ui/live-steering) and the commentary
+ * says what happened; the Agent is not called.
  */
 export type LiveState = 'off' | 'connecting' | 'on' | 'closing';
 
@@ -107,6 +113,7 @@ class LiveChat {
 		this.chatUsd = 0;
 		this.projectId = projectId;
 		this.delegatedAt = 0;
+		liveSteering.reset();
 		let mic: MediaStream | null = null;
 		let pc: RTCPeerConnection | null = null;
 		const dropOwn = () => { mic?.getTracks().forEach((track) => track.stop()); pc?.close(); };
@@ -265,6 +272,9 @@ class LiveChat {
 			await this.saveTurns();
 			const { task, turn_ids } = delegationTask(this.transcript?.all() ?? [], since);
 			if (!task) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
+			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
+			const moves = parseSteering(task);
+			if (moves) return answer(await liveSteering.run(moves));
 			const response = await fetch(`/api/projects/${projectId}/live-chat/delegate`, {
 				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(DELEGATION_WAIT_MS),
 				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen: screenNow.payload() })
