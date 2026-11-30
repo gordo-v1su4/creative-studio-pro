@@ -8,6 +8,7 @@ import { commandStatus } from '$lib/server/http';
 import { describeModelChoice, matchesPinnedChoice, modelChoiceSchema } from '$lib/domain/model-provider';
 import type { ModelChoice } from '$lib/domain/model-provider';
 import { AgentRuleBreakError } from '$lib/server/model-provider';
+import { readScreenState, screenContext } from '$lib/domain/screen-context';
 
 export type StageAgentResolution =
 	| { ok: true; agent: StageAgent }
@@ -23,9 +24,11 @@ function agentChoice(agent: StageAgent): ModelChoice | null {
 }
 
 export const stageAgentRequestSchema = z.discriminatedUnion('mode', [
-	z.object({ mode: z.literal('start') }),
+	z.object({ mode: z.literal('start'), screen: z.unknown().optional() }),
 	z.object({
 		mode: z.literal('answer'),
+		/** What's on screen (Live chat 3): read leniently, so a stale or malformed one never blocks a turn. */
+		screen: z.unknown().optional(),
 		expected_version: z.number().int().nonnegative(),
 		question: z.string().trim().min(1).max(1000),
 		answer: z.string().trim().min(1).max(10_000)
@@ -96,7 +99,7 @@ export async function handleStageAgent(projectId: string, raw: unknown, dependen
 			return { status: 200, body: { ok: true, data: { project, ...turn, provider: agent.provider, model: agent.model } } };
 		}
 
-		const evaluation = await agent.evaluate(project, parsed.data.question, parsed.data.answer);
+		const evaluation = await agent.evaluate(project, parsed.data.question, parsed.data.answer, screenContext(project, readScreenState(parsed.data.screen)));
 		// First real model run pins the model into the project (logged).
 		let expectedVersion = parsed.data.expected_version;
 		if (choice && !project.agent_model.locked_at) {

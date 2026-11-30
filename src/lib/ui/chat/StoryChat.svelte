@@ -2,6 +2,7 @@
 	import { Chat } from '@ai-sdk/svelte';
 	import { DefaultChatTransport } from 'ai';
 	import { isDriftQuestion } from '$lib/domain/drift';
+	import { screenNow } from '$lib/ui/screen-now.svelte';
 
 	/**
 	 * The Agent's Story mode (V1S-282): a streamed chat on the Vercel AI SDK that runs the story-interview
@@ -14,7 +15,7 @@
 	let { projectId, onDrift, onDriftWords }: { projectId: string; onDrift?: () => void; onDriftWords?: (text: string) => boolean } = $props();
 	// Live chat 2 (#89): the project's saved conversation loads into the chat, and each send names its thread.
 	let threadId = $state<string | null>(null);
-	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat`, body: () => ({ thread_id: threadId }) }) }));
+	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat`, body: () => ({ thread_id: threadId, screen: screenNow.payload() }) }) }));
 	let input = $state('');
 	let loadError = $state<string | null>(null);
 

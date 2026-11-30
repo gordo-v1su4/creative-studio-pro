@@ -16,6 +16,7 @@
 	import ExportStep from './ExportStep.svelte';
 	import CutOutline from './CutOutline.svelte';
 	import { cutView } from './cut-view.svelte';
+	import { screenNow } from '$lib/ui/screen-now.svelte';
 
 	let { project, tab = $bindable(), detailsHost = null, onUpdated, onAgent, onManifest, notice = null, score }: {
 		project: Project;
@@ -46,6 +47,10 @@
 	let scoring = $state(false);
 	/** Below 768px the shell hides its outline: the Cuts key opens the same list over the work area. */
 	let phoneCuts = $state(false);
+	/** The playhead in program seconds, for what's on screen (Live chat 3). */
+	let playTime = $state(0);
+	$effect(() => { screenNow.cut = cut ? { cut_id: cut.cut_id, version, time_s: playTime } : null; });
+	$effect(() => () => { screenNow.cut = null; });
 	$effect(() => { void cutView.cutId; void cutView.version; void tab; phoneCuts = false; });
 
 	/** Lock freezes the current version's picture so sound can be laid against it; unlock opens the next version from it. */
@@ -110,7 +115,7 @@
 		</div>
 	{:else if step === 'picture'}
 		{#key `${project.project_id}:${cut.cut_id}:${version}`}
-			<SequencePlayer bind:this={player} {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version: version === cut.version ? undefined : version }} inline lanes="edit" {facts} actions={lockKey} {detailsHost} bind:entry={cutView.entry} onscore={() => (scoring = true)} />
+			<SequencePlayer bind:this={player} {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version: version === cut.version ? undefined : version }} inline lanes="edit" {facts} actions={lockKey} {detailsHost} bind:entry={cutView.entry} bind:time={playTime} onscore={() => (scoring = true)} />
 		{/key}
 	{:else if step === 'sound'}
 		<SoundStep {project} {cut} {version} {facts} {detailsHost} {onUpdated} {onAgent} />

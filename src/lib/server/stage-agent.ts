@@ -43,7 +43,8 @@ export interface StageAgent {
 	/** The exact model that runs; locked into the project on first run. */
 	readonly choice?: ModelChoice;
 	start(project: Project): Promise<StageAgentStart>;
-	evaluate(project: Project, question: string, answer: string): Promise<StageAgentEvaluation>;
+	/** `screen`: what's on screen (domain/screen-context), added to the system prompt when there is any. */
+	evaluate(project: Project, question: string, answer: string, screen?: string): Promise<StageAgentEvaluation>;
 }
 
 export interface StageAgentConfig {
@@ -151,8 +152,8 @@ export function createStageAgent(config: StageAgentConfig): StageAgent {
 				next_question: fallbackQuestion(dimension, '')
 			};
 		},
-		async evaluate(project, question, answer) {
-			const parsed = await generateStructured(client, { system: SYSTEM, maxOutputTokens: 1800, timeoutMs: 60_000, prompt: `Evaluate the owner's latest answer against all evidence. Return JSON with exactly: message, scores (all eight dimensions with dimension, integer score, and evidence/gap notes), overall, resolutions, and next_question (one unresolved owner decision or null only if the evidence truly supports passing).\n\nCURRENT QUESTION:\n${question}\n\nOWNER ANSWER:\n${answer}\n\nPROJECT EVIDENCE:\n${buildStageAgentProjectEvidence(project)}` }, (value) => stageAgentEvaluationSchema.parse(value));
+		async evaluate(project, question, answer, screen = '') {
+			const parsed = await generateStructured(client, { system: screen ? `${SYSTEM}\n\n${screen}` : SYSTEM, maxOutputTokens: 1800, timeoutMs: 60_000, prompt: `Evaluate the owner's latest answer against all evidence. Return JSON with exactly: message, scores (all eight dimensions with dimension, integer score, and evidence/gap notes), overall, resolutions, and next_question (one unresolved owner decision or null only if the evidence truly supports passing).\n\nCURRENT QUESTION:\n${question}\n\nOWNER ANSWER:\n${answer}\n\nPROJECT EVIDENCE:\n${buildStageAgentProjectEvidence(project)}` }, (value) => stageAgentEvaluationSchema.parse(value));
 			return { ...parsed, next_question: parsed.next_question ? structuredQuestion(project, parsed.next_question) : null };
 		}
 	};

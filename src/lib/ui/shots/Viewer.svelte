@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { screenNow } from '$lib/ui/screen-now.svelte';
 	/**
 	 * The viewer (CONTEXT.md: Viewer): the full-size player that opens over the work from any shot or take.
 	 * One take plays straight from its 480p proxy in a plain video element, so nothing has to be decoded
@@ -45,6 +46,8 @@
 	/** The take on screen; it follows the pick until another take is chosen for this shot. */
 	let chosen = $state<{ shot: string; take: string } | null>(null);
 	const shown = $derived<Take | null>((chosen?.shot === shotId ? takes.find((take) => take.asset_id === chosen!.take) : null) ?? pick ?? takes[0] ?? null);
+	$effect(() => { screenNow.takeId = shown?.asset_id ?? null; });
+	$effect(() => () => { screenNow.takeId = null; });
 	const shownMark = $derived(facts?.takes.find((mark) => mark.id === shown?.asset_id) ?? null);
 	const reviewStatus = $derived<ReviewStatus>(facts?.status === 'approved' ? 'approved' : facts?.status === 'changes' ? 'needs_changes' : facts?.status === 'progress' ? 'in_progress' : 'awaiting_review');
 

@@ -5,6 +5,7 @@
 	import type { UIMessage } from '@ai-sdk/svelte';
 	import type { Project } from '$lib/domain/schemas';
 	import { ui } from '$lib/ui/app-state.svelte';
+	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { getSpeechRecognitionConstructor, mergeTranscript } from './speech-recognition';
 	import type { SpeechRecognitionLike } from './speech-recognition';
 	import ProjectModelPanel from './ProjectModelPanel.svelte';
@@ -102,7 +103,8 @@
 		const response = await fetch(`/api/projects/${project.project_id}/agent`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(body)
+			// What's on screen goes with every turn (Live chat 3), so "this shot" is the one selected.
+			body: JSON.stringify({ ...body, screen: screenNow.payload() })
 		});
 		const payload = await response.json() as { ok: true; data: AgentData } | { ok: false; error: { message: string } };
 		if (!payload.ok) throw new Error(payload.error.message);
