@@ -10,6 +10,7 @@
 	import type { SpeechRecognitionLike } from './speech-recognition';
 	import ProjectModelPanel from './ProjectModelPanel.svelte';
 	import StoryChat from './StoryChat.svelte';
+	import LiveChatButton from './LiveChatButton.svelte';
 	import AgentActions from '$lib/ui/story/AgentActions.svelte';
 	import DriftMessage from './DriftMessage.svelte';
 	import { agentWork } from '$lib/ui/story/agent-work.svelte';
@@ -243,6 +244,8 @@
 		aria-label="Agent conversation"
 	>
 		<header class="agent-header">
+			<!-- Live chat (#93): spoken turns land in the Story chat's conversation, so turning it on shows that chat. -->
+			{#if project}<LiveChatButton projectId={project.project_id} onStart={() => (mode = 'story')} />{/if}
 			<span class="grow"></span>
 			<button type="button" class="tg" aria-expanded={more} onclick={() => (more = !more)} title="The Agent's mode, model and other actions">{more ? 'Less' : 'More'}</button>
 		</header>
@@ -357,7 +360,7 @@
 			var(--agent-drop-tone);
 	}
 
-	.agent-header { display: flex; flex: none; align-items: center; padding: 6px 6px 0; }
+	.agent-header { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; padding: 6px 6px 0; }
 	.agent-more { display: flex; flex: none; flex-direction: column; gap: 6px; padding: 4px 10px 6px; }
 	.modes { display: flex; align-items: center; gap: 1px; margin: 0 -4px; }
 	.modes .tg[aria-pressed='true'] { background: var(--color-control); color: var(--color-ink); }

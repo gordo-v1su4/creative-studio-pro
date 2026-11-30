@@ -5,6 +5,7 @@
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { isStoryCard, writeInOrder, type StoryCard, type StoryCardWrite } from '$lib/domain/story-card';
 	import NotionWriteCard from './NotionWriteCard.svelte';
+	import { liveChat } from './live-chat.svelte';
 
 	/**
 	 * The Agent's Story mode (V1S-282): a streamed chat on the Vercel AI SDK that runs the story-interview
@@ -35,6 +36,9 @@
 	}
 	$effect(() => { void chat; threadId = null; void loadThread('GET'); });
 	function newChat() { if (!busy) void loadThread('POST'); }
+	// Live chat (#93): spoken turns are saved on the server as they're said; reload the thread to show them
+	// (not mid-reply, so a streaming answer isn't replaced; the next save after it catches up).
+	$effect(() => { if (liveChat.savedTurns && liveChat.projectId === projectId && !busy) void loadThread('GET'); });
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
 
 	function send() {
@@ -93,7 +97,7 @@
 			<p class="hint">Tell me the idea in a sentence or two. I'll offer three directions, fill the season (Save the Cat) and the episode acts, and only ask about real gaps — three rounds at most.</p>
 		{/if}
 		{#each chat.messages as message (message.id)}
-			<div class={['msg', message.role]}>
+			<div class={['msg', message.role, (message.metadata as { spoken?: boolean } | undefined)?.spoken && 'spoken']}>
 				{#each message.parts as part, i (i)}
 					{#if part.type === 'text'}
 						<p class="text">{part.text}</p>
@@ -146,6 +150,7 @@
 	.msg { display: grid; min-width: 0; gap: 6px; }
 	.msg.user .text { justify-self: end; max-width: 85%; border-radius: 9px; background: var(--color-control); padding: 4px 9px; color: var(--color-ink); }
 	.msg.assistant .text { color: oklch(.835 .004 70); }
+	.msg.spoken .text::before { content: 'Said · '; color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
 	.text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 	.tool { color: var(--color-ink-3); font-size: 11px; }
 	.tool summary { cursor: pointer; font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }

@@ -17,6 +17,19 @@ export type ThreadSummary = { thread_id: string; started_at: string; turns: numb
 export type Thread = { thread_id: string; started_at: string; turns: Turn[] };
 type Index = { current: string; threads: { thread_id: string; started_at: string }[] };
 
+/**
+ * Saves to one thread file run one at a time, across every store instance (routes make a store per request): Live
+ * chat saves spoken turns while a typed reply may be saving into the same thread.
+ */
+const saving = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(file: string, run: () => Promise<T>): Promise<T> {
+	const next = (saving.get(file) ?? Promise.resolve()).then(run);
+	const settled = next.catch(() => undefined);
+	saving.set(file, settled);
+	void settled.then(() => { if (saving.get(file) === settled) saving.delete(file); });
+	return next;
+}
+
 export class ConversationStore {
 	constructor(private readonly projectRoot: string, private readonly now: () => Date = () => new Date()) {}
 
@@ -76,7 +89,11 @@ export class ConversationStore {
 	 * a new one goes on the end. Turns never sent again are kept, so a spoken turn saved by Live chat survives a
 	 * typed chat that didn't have it yet. Each new turn is stamped with the time it was first saved.
 	 */
-	async saveTurns(projectId: string, threadId: string, turns: Turn[]): Promise<Thread> {
+	saveTurns(projectId: string, threadId: string, turns: Turn[]): Promise<Thread> {
+		return oneAtATime(join(this.dir(projectId), 'threads', `${threadId}.json`), () => this.saveNow(projectId, threadId, turns));
+	}
+
+	private async saveNow(projectId: string, threadId: string, turns: Turn[]): Promise<Thread> {
 		const thread = await this.read(projectId, threadId);
 		if (!thread) throw new Error(`No conversation thread ${threadId} in project ${projectId}`);
 		const at = this.now().toISOString();

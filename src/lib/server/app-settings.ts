@@ -26,7 +26,9 @@ export const appSettingsSchema = z.object({
 	 * Notion (decision 23, ADR 0010): the operator's one key, entered in Settings and never shown again, and the
 	 * address of the public series template. Both optional: a project can be made with no Notion at all.
 	 */
-	notion: z.object({ api_key: key, template_url: z.string().trim().max(500).nullable().default(null) }).default({ api_key: null, template_url: null })
+	notion: z.object({ api_key: key, template_url: z.string().trim().max(500).nullable().default(null) }).default({ api_key: null, template_url: null }),
+	/** Live chat (ADR 0014): past this many dollars of Live chat in a day the Agent bar shows a warning. Null = the default. */
+	live_chat: z.object({ daily_warn_usd: z.number().min(0).max(1000).nullable().default(null) }).default({ daily_warn_usd: null })
 });
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 
