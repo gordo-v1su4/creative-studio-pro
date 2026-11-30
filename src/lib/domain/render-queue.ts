@@ -105,6 +105,8 @@ export interface QueueRerenderInput {
 	requested_change?: string;
 	unchanged?: boolean;
 	notes?: NonNullable<Render['notes']>;
+	/** The problems marked on the take (Editor 9): each goes into the prompt change as a fix. */
+	fixes?: NonNullable<Render['fixes']>;
 	/** The request read back from Higgsfield, when the take keeps no record of its own. */
 	readback?: { prompt: string; model?: string; duration_s?: number; generate_audio?: boolean };
 	now: string;
@@ -125,7 +127,7 @@ export function queueRerender(renders: readonly Render[], input: QueueRerenderIn
 	const source = requestSource(input.take, renders);
 	if (source.kind === 'none') return { ok: false, message: source.reason };
 	const requested = input.requested_change?.trim() ?? '';
-	if (!requested && !input.unchanged && !input.notes?.length) return { ok: false, message: 'Type what should change, or choose "Render again unchanged"' };
+	if (!requested && !input.unchanged && !input.notes?.length && !input.fixes?.length) return { ok: false, message: 'Type what should change, or choose "Render again unchanged"' };
 	const made = source.kind === 'record' ? source.render : undefined;
 	const was = input.take.generation;
 	const prompt = made?.prompt ?? was?.prompt ?? input.readback?.prompt ?? '';
@@ -153,6 +155,7 @@ export function queueRerender(renders: readonly Render[], input: QueueRerenderIn
 		...(requested ? { requested_change: requested } : {}),
 		...(input.unchanged ? { unchanged: true, check: [] } : {}),
 		...(input.notes?.length ? { notes: input.notes } : {}),
+		...(input.fixes?.length && !input.unchanged ? { fixes: input.fixes } : {}),
 		...(made?.still ? { still: made.still } : {}),
 		...(made?.references ? { references: made.references } : {}),
 		...(source.kind === 'job' ? { reuse_job_id: source.job_id } : made?.job_id ? { reuse_job_id: made.job_id } : {})

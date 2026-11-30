@@ -49,6 +49,7 @@
 	import Viewer from '$lib/ui/shots/Viewer.svelte';
 	import { step, type ReviewStatus } from '$lib/domain/viewer-keys';
 	import { shotCardFacts, shotCode } from '$lib/domain/shot-card';
+	import { fixesForTake, needsNewTake } from '$lib/domain/new-take';
 	import { takesFor } from '$lib/domain/takes';
 
 	export type ProductionTab = 'story' | 'prep' | 'beats' | 'cuts' | 'editor' | 'sound' | 'deliver';
@@ -374,6 +375,8 @@
 	let selectedShotId = $state('');
 	let pickBusy = $state(false);
 	const selectedShot = $derived(draft.cards.find((card) => card.card_id === selectedShotId) ?? null);
+	/** Editor 9: shots whose pick has a technical or continuity marker on it, with the reasons (markers live on the saved cuts). */
+	const newTakes = $derived(needsNewTake({ ...draft, cuts: project.production.cuts }));
 	// What's on screen (Live chat 3): the grid's selected shot, while the grid is the view.
 	$effect(() => { if (tab === 'beats') { screenNow.shotId = selectedShot?.card_id ?? null; screenNow.sceneId = null; } });
 	const selectedPick = $derived(selectedShot ? pickFor(draft, selectedShot) : null);
@@ -820,7 +823,7 @@
 		{#if higgsfieldOpen && onImportRenders}<HiggsfieldImport have={importedJobs} onImport={onImportRenders} onclose={() => (higgsfieldOpen = false)} />{/if}
 		{#snippet shotCard(card: StoryCard)}
 			{@const pick = pickFor(draft, card)}
-			<ShotCard {card} {pick} facts={shotCardFacts(card, draft.assets, pick?.asset_id ?? null, shotCode(project, card))} selected={card.card_id === selectedShotId} grown={card.card_id === grownId} span={card.card_id === grownId ? { columns: growSpan, rows: growRows } : null} {playerWidth} bind:playing bind:muted ongrow={() => toggleGrown(card.card_id)} dropTarget={card.card_id === dropCard} position={reviewSequence.position(card.card_id)} tag={roomState.waiting(card.card_id) ? { text: 'Not sent', tone: 'bad', title: `This review has not reached Review Room yet (${roomState.waiting(card.card_id)}); it is tried again every few seconds` } : roomState.marked(card.card_id) ? { text: 'Review Room', tone: 'warn', title: 'Changed in Review Room a moment ago' } : null} onselect={(gather) => { selectedShotId = card.card_id; if (gather) toggleInSelection(card); }} onopen={() => openViewer(card.card_id)} />
+			<ShotCard {card} {pick} newTake={newTakes.get(card.card_id)?.map((fix) => fix.reason) ?? []} facts={shotCardFacts(card, draft.assets, pick?.asset_id ?? null, shotCode(project, card))} selected={card.card_id === selectedShotId} grown={card.card_id === grownId} span={card.card_id === grownId ? { columns: growSpan, rows: growRows } : null} {playerWidth} bind:playing bind:muted ongrow={() => toggleGrown(card.card_id)} dropTarget={card.card_id === dropCard} position={reviewSequence.position(card.card_id)} tag={roomState.waiting(card.card_id) ? { text: 'Not sent', tone: 'bad', title: `This review has not reached Review Room yet (${roomState.waiting(card.card_id)}); it is tried again every few seconds` } : roomState.marked(card.card_id) ? { text: 'Review Room', tone: 'warn', title: 'Changed in Review Room a moment ago' } : null} onselect={(gather) => { selectedShotId = card.card_id; if (gather) toggleInSelection(card); }} onopen={() => openViewer(card.card_id)} />
 		{/snippet}
 		<!-- Each scene's cards are one grid of their own, so a grown shot's neighbours fill in around it (dense) without crossing a heading. -->
 		<!-- Grown, the grid keeps room past its last row for the frame shown under the lanes, so the card can always scroll clear of the bands. -->
@@ -855,8 +858,9 @@
 			{#snippet rerender(take: ProductionAsset)}
 				{@const entry = openRerenderFor(project.production.generations ?? [], take.asset_id) ?? null}
 				{@const source = requestSource(take, project.production.generations ?? [])}
-				{#if entry || take.review_status === 'needs_changes'}
-					<Rerender render={entry} blocked={source.kind === 'none' ? source.reason : null} providers={renderProviders} busy={renderBusy || unsaved}
+				{@const fixes = fixesForTake(project.production, take.asset_id).map((fix) => fix.reason)}
+				{#if entry || take.review_status === 'needs_changes' || fixes.length}
+					<Rerender render={entry} {fixes} blocked={source.kind === 'none' ? source.reason : null} providers={renderProviders} busy={renderBusy || unsaved}
 						onqueue={(input) => void askRerender({ action: 'queue', take_id: take.asset_id, ...input })}
 						onask={(words) => entry && void askRerender(words ? { action: 'redraft', render_id: entry.request_id, requested_change: words } : { action: 'draft', render_id: entry.request_id })}
 						onedit={(prompt) => entry && void renderAction({ action: 'edit', render_id: entry.request_id, prompt })}

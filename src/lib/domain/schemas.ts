@@ -565,6 +565,8 @@ export const generationSchema = z.object({
 	unchanged: z.boolean().optional(),
 	/** The reviewers' open notes it answered, as read from Review Room when it was queued. */
 	notes: z.array(z.object({ text: z.string().max(4000), at_s: z.number().nonnegative().optional(), author: z.string().max(200).optional() })).max(100).optional(),
+	/** Editor 9: the technical and continuity problems marked on the take (markers), each with its take frame, for the prompt to fix. */
+	fixes: z.array(z.object({ reason: z.string().max(500), frame: z.number().int().positive(), at_s: z.number().nonnegative(), kind: z.enum(['technical', 'continuity']), by: z.enum(MARKER_AUTHORS) })).max(100).optional(),
 	/** The prompt of the take it answers; `prompt` is the prompt as it will be (or was) sent. */
 	prompt_before: z.string().max(10_000).optional(),
 	/** What the skill's check still finds in `prompt` (empty = clean; absent = not checked). */

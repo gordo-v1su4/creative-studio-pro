@@ -2,6 +2,7 @@ import type { ProjectStore } from '$lib/adapters/project-store';
 import type { Project, ProductionAsset, RenderProviderId } from '$lib/domain/schemas';
 import { moveRender, openRerenderFor, queueRerender, removable, renderState, requestSource, withPrompt, withSettings, type Render, type RenderResult } from '$lib/domain/render-queue';
 import type { ReviewNote } from '$lib/domain/review-notes';
+import { fixesForTake } from '$lib/domain/new-take';
 import type { AgentModelClient } from './model-provider';
 import { draftPromptChange, promptChangeCheck } from './prompt-change';
 import type { RenderProviders } from './render-providers';
@@ -78,7 +79,9 @@ export async function queueRerenderFor(deps: RerenderDeps, projectId: string, in
 	const renders = rendersOf(project);
 	const existing = openRerenderFor(renders, take.asset_id);
 	if (existing) return { ok: true, project, render: existing };
-	if (take.review_status !== 'needs_changes') return fail(400, 'A re-render is queued from a take marked Needs changes');
+	// Editor 9: the technical and continuity problems marked on the take go in as fixes, and let it be queued too.
+	const fixes = fixesForTake(project.production, take.asset_id).map((fix) => ({ reason: fix.reason, frame: fix.frame, at_s: fix.at_s, kind: fix.kind, by: fix.author }));
+	if (take.review_status !== 'needs_changes' && !fixes.length) return fail(400, 'A re-render is queued from a take marked Needs changes or needing a new take');
 	const source = requestSource(take, renders);
 	if (source.kind === 'none') return fail(400, source.reason);
 
@@ -97,7 +100,7 @@ export async function queueRerenderFor(deps: RerenderDeps, projectId: string, in
 			return fail(502, `This take's request could not be read back from Higgsfield: ${cause instanceof Error ? cause.message : 'no answer'}`);
 		}
 	}
-	const queued = queueRerender(renders, { id: deps.id(), take, requested_change: input.requested_change, unchanged: input.unchanged, notes, readback, now: deps.now() });
+	const queued = queueRerender(renders, { id: deps.id(), take, requested_change: input.requested_change, unchanged: input.unchanged, notes, fixes, readback, now: deps.now() });
 	if (!queued.ok) return fail(400, queued.message);
 	return save(deps, project, queued.render.request_id, queued.render, true);
 }
@@ -121,7 +124,7 @@ export async function draftRerender(deps: RerenderDeps, projectId: string, input
 		const card = project.production.cards.find((entry) => entry.card_id === render.card_id);
 		const drafted = await draftPromptChange(model.client, {
 			skill: await deps.skill(), prompt: before, duration_s: render.duration_s, requested_change: render.requested_change,
-			notes: render.notes, spec: card?.fit?.spec, banned: await deps.banned(project.project_id)
+			notes: render.notes, fixes: render.fixes, spec: card?.fit?.spec, banned: await deps.banned(project.project_id)
 		});
 		const result = withPrompt(render, drafted.prompt, drafted.check);
 		if (!result.ok) return fail(400, result.message);

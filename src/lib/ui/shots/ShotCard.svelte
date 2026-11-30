@@ -14,10 +14,12 @@
 	import { SHOT_DRAG } from '$lib/ui/shots/SelectionStrip.svelte';
 	import ShotPlayer from '$lib/ui/shots/ShotPlayer.svelte';
 
-	let { card, facts, pick, selected = false, dropTarget = false, position = 0, draggable = true, tag = null, takes = [], pickBusy = false, grown = false, span = null, playerWidth = 0, playing: grownPlaying = $bindable(true), muted = $bindable(false), onpick, onselect, onopen, ongrow }: {
+	let { card, facts, pick, newTake = [], selected = false, dropTarget = false, position = 0, draggable = true, tag = null, takes = [], pickBusy = false, grown = false, span = null, playerWidth = 0, playing: grownPlaying = $bindable(true), muted = $bindable(false), onpick, onselect, onopen, ongrow }: {
 		card: StoryCard;
 		facts: ShotCardFacts;
 		pick: Take | null;
+		/** Editor 9: why the pick needs a new take (its technical or continuity markers), e.g. "Hand morphs at frame 140". */
+		newTake?: string[];
 		selected?: boolean;
 		/** Files are held over this card: letting go adds them as takes of this shot. */
 		dropTarget?: boolean;
@@ -98,7 +100,7 @@
 	style:grid-row={span && span.rows > 1 ? `span ${span.rows}` : undefined}
 	data-status={facts.status}
 	role="button"
-	aria-label={`Shot ${facts.code}, ${card.title}, ${facts.statusLabel}`}
+	aria-label={`Shot ${facts.code}, ${card.title}, ${newTake.length ? `needs a new take: ${newTake.join('; ')}` : facts.statusLabel}`}
 	aria-pressed={selected}
 	tabindex="0"
 	draggable={draggable && !grown ? 'true' : 'false'}
@@ -154,7 +156,11 @@
 	<div class="meta">
 		<p class="l1"><span class="code" title={facts.code}>{facts.short}</span>{#if facts.version}<span class="ver">{facts.version}</span>{/if}</p>
 		<p class="l2" title={card.title}>{card.title}</p>
+		{#if newTake.length}
+			<p class="l3 cp newtake" title={`Needs a new take:\n${newTake.join('\n')}`}><span class="status">New take</span><span class="why">{` · ${newTake[0]}`}</span>{#if newTake.length > 1}<span class="more">{` +${newTake.length - 1}`}</span>{/if}</p>
+		{:else}
 		<p class="l3 cp"><span class="status">{facts.statusLabel}</span>{#if card.benched}<span class="bench">{' · Benched'}</span>{/if}{#if facts.takesLabel}<span>{` · ${facts.takesLabel}`}</span>{/if}</p>
+		{/if}
 	</div>
 </div>
 
@@ -208,4 +214,9 @@
 	.shot[data-status='changes'] .status { color: #ff7a6b; }
 	.shot[data-status='progress'] .status { color: var(--color-amber); }
 	.bench { color: var(--color-amber); }
+	/* Editor 9: the reason sits on the status line and ends in an ellipsis; the whole list is in the title. */
+	.newtake { display: flex; min-width: 0; align-items: baseline; }
+	.shot .l3.newtake .status { flex: none; color: #ff7a6b; }
+	.newtake .why { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-2); font: 11.5px var(--font-sans); letter-spacing: 0; text-transform: none; white-space: pre; }
+	.newtake .more { flex: none; color: var(--color-ink-3); }
 </style>

@@ -48,6 +48,7 @@
 	import { stageName } from '$lib/domain/gates';
 	import { voiceStatusColor, voiceSurfaceStatus } from '$lib/ui/voice-display';
 	import { pickFor, takesFor } from '$lib/domain/takes';
+	import { needsNewTake } from '$lib/domain/new-take';
 	import { isMissingShot, playItemFor, slateAssetId, slateUrl } from '$lib/domain/slate';
 	import { benchedBeats } from '$lib/domain/bench';
 	import { mediaKind } from '$lib/domain/media';
@@ -351,6 +352,7 @@
 			: Array.from({ length: 6 }, (_, order) => ({ id: `story-placeholder-${order}`, card: null }));
 		const chain = spineOf(project.production).chain.map((card) => card.card_id);
 		const lined = linedShots(project);
+		const newTakes = needsNewTake(project.production);
 		const storyNodes: Node[] = cardRecords.map(({ id, card }, index) => {
 			const savedNode = asm ? asmPlace(id) : cutView ? undefined : saved?.nodes.find((n) => n.node_id === id);
 			const takes = card ? takesFor(project.production, card.card_id, true) : [];
@@ -362,6 +364,7 @@
 				position: lined.includes(id) ? linedPlace(lined.indexOf(id)) : { x: savedNode?.x ?? 760 + (index % 5) * 260, y: savedNode?.y ?? Math.floor(index / 5) * 300 },
 				data: {
 					card, order: index, spineIndex: spineIndex < 0 ? null : spineIndex, takes, pickId: pick?.asset_id ?? null,
+					newTake: card ? (newTakes.get(card.card_id)?.map((fix) => fix.reason) ?? []) : [],
 					flip: lined.includes(id) && Math.floor(lined.indexOf(id) / LINED_COLUMNS) % 2 === 1,
 					code: card ? shotCodeOf(project, card) : null,
 					slate: card && isMissingShot(project.production, card) ? { src: slateUrl(project.project_id, card.card_id), assetId: slateAssetId(card.card_id) } : null,
