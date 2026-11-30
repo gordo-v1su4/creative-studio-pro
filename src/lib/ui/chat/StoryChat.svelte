@@ -1,12 +1,16 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { Chat } from '@ai-sdk/svelte';
 	import { DefaultChatTransport } from 'ai';
 	import { isDriftQuestion } from '$lib/domain/drift';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { SERIES_MADE_FOLLOW_UP, seriesUsedFollowUp, isStoryCard, writeInOrder, type StoryCard, type StoryCardWrite } from '$lib/domain/story-card';
+	import { isLoglinesCard, type LoglinesCard as Loglines } from '$lib/domain/logline-card';
 	import type { Project } from '$lib/domain/schemas';
 	import { ui } from '$lib/ui/app-state.svelte';
 	import NotionWriteCard from './NotionWriteCard.svelte';
+	import LoglinesCard from './LoglinesCard.svelte';
+	import { liveChat } from './live-chat.svelte';
 
 	/**
 	 * The Agent's Story mode (V1S-282): a streamed chat on the Vercel AI SDK that runs the story-interview
@@ -24,16 +28,22 @@
 	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat`, body: () => ({ thread_id: threadId, screen: screenNow.payload() }) }) }));
 	let input = $state('');
 	let loadError = $state<string | null>(null);
+	/** Only the newest load may replace the messages: an older reply arriving late would drop newer turns. */
+	let loads = 0;
 
 	async function loadThread(method: 'GET' | 'POST') {
 		const target = chat;
+		const load = ++loads;
 		const response = await fetch(`/api/projects/${projectId}/agent/chat/thread`, { method }).catch(() => null);
 		const result = (await response?.json().catch(() => null)) as { ok: boolean; data?: { thread: { thread_id: string; turns: typeof target.messages } }; error?: { message: string } } | null;
-		if (target !== chat) return;
+		if (target !== chat || load !== loads) return;
 		if (!result?.ok || !result.data) { loadError = result?.error?.message ?? 'The saved chat could not be loaded'; return; }
 		loadError = null;
 		threadId = result.data.thread.thread_id;
 		target.messages = result.data.thread.turns;
+		// Live chat 7 (#94): once the turns are on screen, the voice may say a delegated result is up.
+		await tick();
+		liveChat.shown(projectId, target.messages.map((message) => message.id));
 		loaded = true;
 	}
 	let loaded = $state(false);
@@ -45,7 +55,12 @@
 		void chat.sendMessage({ text: ask.text });
 	});
 	$effect(() => { void chat; threadId = null; loaded = false; void loadThread('GET'); });
+	// Live chat 7: which thread is on screen, so a delegated turn goes where the operator can see it.
+	$effect(() => { liveChat.showing(projectId, threadId); return () => liveChat.showing(projectId, null); });
 	function newChat() { if (!busy) void loadThread('POST'); }
+	// Live chat (#93): spoken turns are saved on the server as they're said; reload the thread to show them
+	// (not mid-reply, so a streaming answer isn't replaced; the next save after it catches up).
+	$effect(() => { if (liveChat.savedTurns && liveChat.projectId === projectId && !busy) void loadThread('GET'); });
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
 
 	function send() {
@@ -61,6 +76,7 @@
 	type Written = Extract<StoryCardWrite, { ok: true }>;
 	type CardOutput = StoryCard & { written?: Written };
 	type CardPart = { type: string; toolCallId: string; input?: unknown; output: CardOutput };
+	const isLoglinesPart = (part: { type: string }): part is { type: string; output: Loglines } => isLoglinesCard((part as { output?: unknown }).output);
 	const isCardPart = (part: { type: string }): part is CardPart & typeof part => isWrite(part.type) && isStoryCard((part as { output?: unknown }).output);
 	const cards = $derived(chat.messages.flatMap((message) => message.parts).filter(isCardPart) as CardPart[]);
 	const unwritten = $derived(cards.filter((part) => !part.output.written));
@@ -115,10 +131,14 @@
 			<p class="hint">Tell me the idea in a sentence or two. I'll offer three directions, fill the season (Save the Cat) and the episode acts, and only ask about real gaps — three rounds at most.</p>
 		{/if}
 		{#each chat.messages as message (message.id)}
-			<div class={['msg', message.role]}>
+			<div class={['msg', message.role, (message.metadata as { spoken?: boolean } | undefined)?.spoken && 'spoken']}>
 				{#each message.parts as part, i (i)}
 					{#if part.type === 'text'}
 						<p class="text">{part.text}</p>
+					{:else if isLoglinesPart(part)}
+						<LoglinesCard card={part.output} />
+					{:else if part.type === 'tool-pitch_loglines'}
+						<p class="write"><span>Pitching loglines…</span></p>
 					{:else if isCardPart(part)}
 						<NotionWriteCard card={part.output} written={part.output.written} error={failures[part.toolCallId]} writing={!!writing[part.toolCallId]} disabled={busy || writingAll} onWrite={(choice) => void writeCard(part, choice)} />
 					{:else if isWrite(part.type)}
@@ -168,6 +188,7 @@
 	.msg { display: grid; min-width: 0; gap: 6px; }
 	.msg.user .text { justify-self: end; max-width: 85%; border-radius: 9px; background: var(--color-control); padding: 4px 9px; color: var(--color-ink); }
 	.msg.assistant .text { color: oklch(.835 .004 70); }
+	.msg.spoken .text::before { content: 'Said · '; color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
 	.text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 	.tool { color: var(--color-ink-3); font-size: 11px; }
 	.tool summary { cursor: pointer; font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }

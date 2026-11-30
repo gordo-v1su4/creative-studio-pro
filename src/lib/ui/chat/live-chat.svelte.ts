@@ -1,0 +1,321 @@
+import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
+import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
+import { screenNow } from '$lib/ui/screen-now.svelte';
+
+/**
+ * Live chat in the browser (ADR 0014, ticket 6 #93 / V1S-571). One call at a time:
+ *
+ * on → microphone, RTCPeerConnection with the mic track and the `oai-events` data channel, the offer (after ICE
+ * gathering) to our session route, OpenAI's answer back, then `session.started`. Audio goes straight between this
+ * browser and OpenAI; the key stays on the server.
+ *
+ * off → `session.close`, wait for `session.closed` (up to 15 s), then the microphone and the connection are released.
+ * The button, two quiet minutes, a failed connection or leaving the page all turn it off.
+ *
+ * While on: both sides' speech is saved into the project's conversation as spoken turns, and GPT-Live's usage goes
+ * to the server's cost ledger, which answers "this chat" and "today".
+ *
+ * Delegation (ticket 7 #94 / V1S-572): `session.delegation.created` hands a job to the Agent. The task is what the
+ * operator said since the last hand-over; the server runs it as an ordinary Agent turn. The voice keeps talking
+ * meanwhile (GPT-Live acknowledges by itself, and a running job keeps the call from counting as quiet). The answer
+ * goes back with `session.commentary.append` only once the Story chat has the turn on screen, so the voice says
+ * "up" only when it is.
+ */
+export type LiveState = 'off' | 'connecting' | 'on' | 'closing';
+
+const CLOSE_WAIT_MS = 15_000;
+const SAVE_AFTER_MS = 1500;
+const QUIET_CHECK_MS = 5000;
+/** How long after the answer we wait for `session.started` before giving up. */
+const START_WAIT_MS = 20_000;
+/** How long a delegated result may take to show before the voice is told it isn't on screen: short when no Story chat
+ * is open, longer when one is (a typed reply streaming there holds the reload until it ends). */
+const LAND_WAIT_MS = 5000;
+const LAND_WAIT_OPEN_MS = 60_000;
+/** The browser stops waiting for a delegated job a little after the server would give up on it. */
+const DELEGATION_WAIT_MS = 200_000;
+
+class LiveChat {
+	available = $state(false);
+	state = $state<LiveState>('off');
+	chatUsd = $state(0);
+	todayUsd = $state(0);
+	warnUsd = $state(LIVE_DEFAULT_DAILY_WARN_USD);
+	error = $state<string | null>(null);
+	/** Why the last call ended, shown until the next one starts. */
+	ended = $state<string | null>(null);
+	/** Goes up each time spoken turns are saved, so the open chat reloads its thread. */
+	savedTurns = $state(0);
+	/** Delegated jobs the Agent is working on right now. */
+	working = $state(0);
+	projectId = $state<string | null>(null);
+
+	private pc: RTCPeerConnection | null = null;
+	private channel: RTCDataChannel | null = null;
+	private mic: MediaStream | null = null;
+	private audio: HTMLAudioElement | null = null;
+	private sessionId: string | null = null;
+	private threadId: string | null = null;
+	private transcript: LiveTranscript | null = null;
+	private lastSpeechAt = 0;
+	private quietTimer: ReturnType<typeof setInterval> | null = null;
+	private saveTimer: ReturnType<typeof setTimeout> | null = null;
+	/** Set while `stop` waits for `session.closed`; calling it ends the wait. */
+	private resolveClosed: (() => void) | null = null;
+	private loaded = false;
+	/** Which start is current; see `start`. */
+	private attempt = 0;
+	/** Where the last hand-over was in the call (ms); the next task is what was said after it. */
+	private delegatedAt = 0;
+	/** Turn ids the Story chat has on screen, and those waiting to land. */
+	private onScreen = new Set<string>();
+	private landing = new Map<string, () => void>();
+	/** The thread the open Story chat shows (null when none is open). */
+	private shownThread: string | null = null;
+
+	get warning() { return this.todayUsd >= this.warnUsd && this.warnUsd > 0; }
+
+	/** Whether Live chat is offered (the server has the key) and today's total. Read once; cheap. */
+	async load(force = false) {
+		if (this.loaded && !force) return;
+		this.loaded = true;
+		const result = await fetch('/api/live-chat').then((r) => r.json()).catch(() => null) as { ok: boolean; data?: LiveStatus } | null;
+		if (!result?.ok || !result.data) return;
+		this.available = result.data.available;
+		this.todayUsd = result.data.today_usd;
+		this.warnUsd = result.data.daily_warn_usd;
+	}
+
+	toggle(projectId: string) {
+		if (this.state === 'off') void this.start(projectId);
+		else if (this.state === 'on' || this.state === 'connecting') void this.stop('Turned off');
+	}
+
+	/**
+	 * Turns a call on. Each attempt has its own number: `stop` (or a newer attempt) moves the number on, and an attempt
+	 * that wakes from an await to find itself stale releases only what it made itself (its microphone, its connection)
+	 * and leaves the rest alone. So "off" while the microphone prompt or the session request is pending still releases
+	 * the microphone, and off-then-on can't tear down the newer call.
+	 */
+	async start(projectId: string) {
+		if (this.state !== 'off') return;
+		const attempt = ++this.attempt;
+		const stale = () => attempt !== this.attempt;
+		this.state = 'connecting';
+		this.error = null;
+		this.ended = null;
+		this.chatUsd = 0;
+		this.projectId = projectId;
+		this.delegatedAt = 0;
+		let mic: MediaStream | null = null;
+		let pc: RTCPeerConnection | null = null;
+		const dropOwn = () => { mic?.getTracks().forEach((track) => track.stop()); pc?.close(); };
+		try {
+			mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+			if (stale()) return dropOwn();
+			const peer = (pc = new RTCPeerConnection());
+			const audio = new Audio();
+			audio.autoplay = true;
+			peer.addEventListener('track', (event) => { if (!stale()) { audio.srcObject = new MediaStream([event.track]); void audio.play().catch(() => {}); } });
+			// "disconnected" is often a passing blip that WebRTC recovers from; only "failed" ends the call.
+			peer.addEventListener('connectionstatechange', () => { if (!stale() && peer.connectionState === 'failed') void this.stop('The connection dropped'); });
+			for (const track of mic.getAudioTracks()) peer.addTrack(track, mic);
+			const channel = peer.createDataChannel('oai-events');
+			channel.addEventListener('message', (message) => { if (!stale()) this.onEvent(message.data); });
+			channel.addEventListener('close', () => { if (!stale() && this.state === 'on') void this.stop('The call ended'); });
+			this.mic = mic; this.pc = peer; this.channel = channel; this.audio = audio;
+
+			await peer.setLocalDescription(await peer.createOffer());
+			await iceGathered(peer);
+			if (stale()) return dropOwn();
+			const response = await fetch(`/api/projects/${projectId}/live-chat`, {
+				method: 'POST', headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ sdp: peer.localDescription?.sdp, screen: screenNow.payload() })
+			});
+			const result = await response.json().catch(() => null) as { ok: boolean; data?: { session_id: string; sdp: string; thread_id: string; today_usd: number }; error?: { message: string } } | null;
+			// Turned off while the session was opening: the session was never connected, so OpenAI ends it; the
+			// ledger already holds its 15 s start.
+			if (stale()) return dropOwn();
+			if (!result?.ok || !result.data) throw new Error(result?.error?.message ?? `Live chat could not start (${response.status})`);
+			this.sessionId = result.data.session_id;
+			this.threadId = result.data.thread_id;
+			this.todayUsd = result.data.today_usd;
+			this.transcript = new LiveTranscript(`live-${result.data.session_id}`);
+			await peer.setRemoteDescription({ type: 'answer', sdp: result.data.sdp });
+			setTimeout(() => {
+				if (stale() || this.state !== 'connecting') return;
+				this.error = 'GPT-Live did not start the call';
+				void this.stop('No answer');
+			}, START_WAIT_MS);
+		} catch (cause) {
+			if (stale()) return dropOwn();
+			const message = cause instanceof Error ? cause.message : String(cause);
+			this.error = (cause as { name?: string })?.name === 'NotAllowedError' ? 'Microphone permission was denied' : message;
+			dropOwn();
+			this.release();
+		}
+	}
+
+	/** Ends the call: `session.close`, then up to 15 s for `session.closed`, then everything is released. */
+	async stop(reason: string) {
+		if (this.state === 'off' || this.state === 'closing') return;
+		const wasOn = this.state === 'on';
+		if (!wasOn) this.attempt++; // a start still on its way finds itself stale and drops what it made
+		this.state = 'closing';
+		this.ended = reason;
+		if (wasOn && this.channel?.readyState === 'open') {
+			await new Promise<void>((resolve) => {
+				const timer = setTimeout(resolve, CLOSE_WAIT_MS);
+				this.resolveClosed = () => { clearTimeout(timer); resolve(); };
+				this.send({ type: 'session.close', event_id: `csp_close_${Date.now()}` });
+			});
+		}
+		await this.saveTurns();
+		this.attempt++;
+		this.release();
+	}
+
+	private release() {
+		if (this.quietTimer) clearInterval(this.quietTimer);
+		if (this.saveTimer) clearTimeout(this.saveTimer);
+		this.quietTimer = this.saveTimer = null;
+		this.resolveClosed = null;
+		this.mic?.getTracks().forEach((track) => track.stop());
+		this.channel?.close();
+		this.pc?.close();
+		if (this.audio) this.audio.srcObject = null;
+		this.mic = this.pc = this.channel = this.audio = null;
+		for (const resolve of this.landing.values()) resolve();
+		this.landing.clear();
+		this.sessionId = this.threadId = null;
+		this.transcript = null;
+		this.state = 'off';
+	}
+
+	private send(event: Record<string, unknown>) {
+		if (this.channel?.readyState === 'open') this.channel.send(JSON.stringify(event));
+	}
+
+	private onEvent(data: unknown) {
+		let event: { type?: string; delegation?: { id?: string } };
+		try { event = JSON.parse(String(data)); } catch { return; }
+		switch (event.type) {
+			case 'session.started':
+				this.state = 'on';
+				this.lastSpeechAt = Date.now();
+				// A job the Agent is still on isn't quiet: the call stays up however long it takes.
+				this.quietTimer = setInterval(() => { if (!this.working && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
+				return;
+			case 'session.delegation.created':
+				if (event.delegation?.id) void this.delegate(event.delegation.id, (event as { offset_ms?: unknown }).offset_ms);
+				return;
+			case 'session.usage.updated':
+				void this.reportUsage(usageOf(event), false);
+				return;
+			case 'session.closed':
+				void this.reportUsage(usageOf(event), true);
+				this.resolveClosed?.();
+				if (this.state === 'on') void this.stop('The call ended');
+				return;
+			case 'error':
+				this.error = (event as { error?: { message?: string } }).error?.message ?? 'GPT-Live reported an error';
+				return;
+		}
+		if (this.transcript?.add(event)) {
+			this.lastSpeechAt = Date.now();
+			if (!this.saveTimer) this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.saveTurns(); }, SAVE_AFTER_MS);
+		}
+	}
+
+	/** The Story chat reports what it shows; a delegated turn among them has landed. */
+	shown(projectId: string, ids: string[]) {
+		if (projectId !== this.projectId) return;
+		this.onScreen = new Set(ids);
+		for (const [id, resolve] of this.landing) if (this.onScreen.has(id)) { this.landing.delete(id); resolve(); }
+	}
+
+	/** The Story chat says which thread it shows, or null when it closes (then nothing waiting can land). */
+	showing(projectId: string, threadId: string | null) {
+		if (projectId !== this.projectId && threadId) this.onScreen.clear();
+		this.shownThread = threadId;
+		if (!threadId) { this.onScreen.clear(); for (const resolve of this.landing.values()) resolve(); this.landing.clear(); }
+	}
+
+	/** True once the open Story chat shows the turn; false if it doesn't in time (the panel is closed). */
+	private landed(turnId: string): Promise<boolean> {
+		if (this.onScreen.has(turnId)) return Promise.resolve(true);
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => { this.landing.delete(turnId); resolve(false); }, this.shownThread ? LAND_WAIT_OPEN_MS : LAND_WAIT_MS);
+			this.landing.set(turnId, () => { clearTimeout(timer); resolve(this.onScreen.has(turnId)); });
+		});
+	}
+
+	/** One hand-over: the task from the transcript, the Agent's turn on the server, then the voice's commentary. */
+	private async delegate(delegationId: string, offsetMs: unknown) {
+		const attempt = this.attempt;
+		const projectId = this.projectId;
+		const since = this.delegatedAt;
+		if (typeof offsetMs === 'number') this.delegatedAt = offsetMs;
+		const answer = (content: string) => { if (attempt === this.attempt) this.send({ type: 'session.commentary.append', event_id: `csp_${Date.now()}`, delegation_id: delegationId, content }); };
+		if (!projectId) return;
+		this.working += 1;
+		try {
+			// The spoken words go into the conversation first, so the Agent's turn comes after them; by then the last
+			// words of the ask (deltas still arriving with the hand-over) are in the transcript too.
+			await this.saveTurns();
+			const { task, turn_ids } = delegationTask(this.transcript?.all() ?? [], since);
+			if (!task) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
+			const response = await fetch(`/api/projects/${projectId}/live-chat/delegate`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(DELEGATION_WAIT_MS),
+				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen: screenNow.payload() })
+			});
+			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number }; error?: { message: string } } | null;
+			if (attempt !== this.attempt) return;
+			if (!result?.ok || !result.data) return answer(commentaryFor({ ok: false, error: result?.error?.message ?? `the request failed (${response.status})` }));
+			const landing = this.landed(result.data.turn.id);
+			this.savedTurns += 1; // the open Story chat reloads its thread, then reports what it shows
+			answer(commentaryFor({ ok: true, summary: result.data.summary, cards: result.data.cards, landed: await landing }));
+		} catch (cause) {
+			answer(commentaryFor({ ok: false, error: (cause as { name?: string })?.name === 'TimeoutError' ? 'it took too long' : cause instanceof Error ? cause.message : String(cause) }));
+		} finally {
+			this.working = Math.max(0, this.working - 1);
+			this.lastSpeechAt = Date.now();
+		}
+	}
+
+	private async reportUsage(usage: LiveUsage | null, closed: boolean) {
+		if (!usage || !this.sessionId) return;
+		const result = await fetch('/api/live-chat/usage', {
+			method: 'POST', headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ session_id: this.sessionId, usage, closed })
+		}).then((r) => r.json()).catch(() => null) as { ok: boolean; data?: { chat_usd: number; today_usd: number } } | null;
+		if (!result?.ok || !result.data) return;
+		this.chatUsd = result.data.chat_usd;
+		this.todayUsd = result.data.today_usd;
+	}
+
+	private async saveTurns() {
+		const turns = this.transcript?.takeChanged() ?? [];
+		if (!turns.length || !this.threadId || !this.projectId) return;
+		const response = await fetch(`/api/projects/${this.projectId}/live-chat/turns`, {
+			method: 'POST', headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ thread_id: this.threadId, turns: turns.map(({ id, role, text }) => ({ id, role, text })) })
+		}).catch(() => null);
+		if (response?.ok) this.savedTurns += 1;
+		else this.error = 'Spoken turns could not be saved';
+	}
+}
+
+/** Waits for ICE gathering to finish (the offer then carries every candidate), at most 10 s. */
+function iceGathered(pc: RTCPeerConnection) {
+	return new Promise<void>((resolve) => {
+		if (pc.iceGatheringState === 'complete') return resolve();
+		const done = () => { if (pc.iceGatheringState === 'complete') { pc.removeEventListener('icegatheringstatechange', done); resolve(); } };
+		pc.addEventListener('icegatheringstatechange', done);
+		setTimeout(resolve, 10_000);
+	});
+}
+
+export const liveChat = new LiveChat();
+
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { void liveChat.stop('Left the page'); });

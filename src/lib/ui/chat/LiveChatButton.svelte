@@ -1,0 +1,58 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { LIVE_PRICE_TEXT, formatUsd } from '$lib/domain/live-chat';
+	import { liveChat } from './live-chat.svelte';
+
+	/**
+	 * Live chat in the Agent bar (ADR 0014, #93): one button that turns the spoken chat on and off, and while it runs,
+	 * "this chat $… · today $…", with a warning past the daily amount (a setting). Absent when the server has no
+	 * OpenAI key. While the Agent works on a job the voice handed over (ticket 7), "Agent working" leads it.
+	 * `onStart` lets the Agent panel show the conversation the spoken turns go into.
+	 */
+	let { projectId, onStart }: { projectId: string; onStart?: () => void } = $props();
+	onMount(() => void liveChat.load());
+
+	const busy = $derived(liveChat.state === 'connecting' || liveChat.state === 'closing');
+	const live = $derived(liveChat.state !== 'off' && liveChat.projectId === projectId);
+	function toggle() {
+		if (liveChat.state === 'off') onStart?.();
+		liveChat.toggle(projectId);
+	}
+</script>
+
+{#snippet today()}<span class={[liveChat.warning && 'warn']}>today {formatUsd(liveChat.todayUsd)}{liveChat.warning ? ` over ${formatUsd(liveChat.warnUsd)}` : ''}</span>{/snippet}
+
+{#if liveChat.available}
+	<div class="live" aria-live="polite">
+		<!-- The label never changes (nothing reflows on click): the fill and the dot say it's on. -->
+		<button type="button" class={['tg', 'live-key', live && 'is-live']} onclick={toggle} disabled={liveChat.state === 'closing' || (liveChat.state !== 'off' && !live)} aria-pressed={live}
+			title={live ? 'End the spoken chat and release the microphone' : 'Talk with the Agent out loud. Ends itself after two quiet minutes.'}>
+			<span class={['dot', live && liveChat.state === 'on' && 'on', busy && 'wait']} aria-hidden="true"></span>Live chat
+		</button>
+		{#if live && busy}
+			<span class="meta">{liveChat.state === 'connecting' ? 'Connecting…' : 'Ending…'}</span>
+		{:else if live}
+			<span class="meta" title={`${liveChat.working ? 'The Agent is working on what you asked. ' : ''}This chat ${formatUsd(liveChat.chatUsd)}. ${LIVE_PRICE_TEXT}.`}>{#if liveChat.working}<span class="work">Agent working · </span>{/if}<span class="words">this chat&nbsp;</span>{formatUsd(liveChat.chatUsd)} · {@render today()}</span>
+		{:else if liveChat.error}
+			<span class="meta warn" role="alert" title={liveChat.error}>{liveChat.error}</span>
+		{:else if liveChat.ended && liveChat.projectId === projectId}
+			<span class="meta" title={liveChat.ended}>{@render today()}</span>
+		{/if}
+	</div>
+{/if}
+
+<style>
+	.live { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 8px; overflow: hidden; }
+	.live-key { display: inline-flex; flex: none; align-items: center; gap: 6px; white-space: nowrap; }
+	.live-key.is-live { background: var(--color-agent-purple-deep); color: #d8cffc; }
+	.dot { width: 6px; height: 6px; flex: none; border-radius: 2px; background: var(--color-ink-3); }
+	.dot.on { background: var(--color-agent-purple); animation: live-pulse 1.6s ease-in-out infinite; }
+	.dot.wait { background: var(--color-ink-2); animation: live-pulse 0.8s ease-in-out infinite; }
+	.meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font: 10px var(--font-mono); letter-spacing: 0.04em; }
+	.warn { color: #ffb36b; }
+	.work { color: #b9a8f5; }
+	/* On a phone the words "this chat" go (both amounts and the warning stay); the title still says it. */
+	@media (max-width: 480px) { .words { display: none; } }
+	@keyframes live-pulse { 50% { opacity: 0.35; } }
+	@media (prefers-reduced-motion: reduce) { .dot.on, .dot.wait { animation: none; } }
+</style>

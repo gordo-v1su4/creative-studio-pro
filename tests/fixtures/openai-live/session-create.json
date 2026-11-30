@@ -1,0 +1,35 @@
+{
+  "_source": "live, 2026-11-30T04:08:16.582Z",
+  "_call": "POST /v1/live/sessions (client.live.create)",
+  "request": {
+    "session": {
+      "model": "gpt-live-1.1",
+      "instructions": "<prompts/live-chat.md>",
+      "audio": {
+        "output": {
+          "voice": "gleam"
+        }
+      },
+      "delegation": {
+        "type": "client"
+      },
+      "wake_policy": {
+        "type": "speech"
+      },
+      "idle_timeout_s": 20
+    },
+    "transport": {
+      "type": "webrtc",
+      "sdp": "v=0\r\no=- 8596438411302616992 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1\r\na=extmap-allow-mixed\r\na=msid-semantic: WMS c9680bd6-d1ac-4ea4-8e17-05d3ceb88e38\r\nm=audio 59121 UDP/TLS/RTP/SAVPF 111 63 9 0 8 13 110 126\r\nc=IN IP4 192.168.8.120\r\na=rtcp:9 IN IP4 0.0.0.0\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=ice-ufrag:SCRUBBED\r\na=ice-pwd:SCRUBBED\r\na=ice-options:trickle\r\na=fingerprint:SCRUBBED\r\na=setup:actpass\r\na=mid:0\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=sendrecv\r\na=msid:c9680bd6-d1ac-4ea4-8e17-05d3ceb88e38 33912b8c-1dc7-429c-b70a-f0b6e99852d8\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=rtcp-xr:rcvr-rtt=all\r\na=rtpmap:111 opus/48000/2\r\na=rtcp-fb:111 transport-cc\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=rtpmap:63 red/48000/2\r\na=fmtp:63 111/111\r\na=rtpmap:9 G722/8000\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\na=rtpmap:13 CN/8000\r\na=rtpmap:110 telephone-event/48000\r\na=rtpmap:126 telephone-event/8000\r\na=ssrc:2726624854 cname:yITiTHR3g9l14gc5\r\na=ssrc:2726624854 msid:c9680bd6-d1ac-4ea4-8e17-05d3ceb88e38 33912b8c-1dc7-429c-b70a-f0b6e99852d8\r\nm=application 61191 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 192.168.8.120\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=ice-ufrag:SCRUBBED\r\na=ice-pwd:SCRUBBED\r\na=ice-options:trickle\r\na=fingerprint:SCRUBBED\r\na=setup:actpass\r\na=mid:1\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n"
+    }
+  },
+  "reply": {
+    "session": {
+      "id": "live_u1_EpmyWp3oMkeIgRqOnmPiv19K6fr2Spyd"
+    },
+    "transport": {
+      "type": "webrtc",
+      "sdp": "v=0\r\no=- 3294357918859703061 1796011696 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=msid-semantic:WMS *\r\na=fingerprint:SCRUBBED\r\na=ice-lite\r\na=extmap-allow-mixed\r\na=group:BUNDLE 0 1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\nc=IN IP4 0.0.0.0\r\na=setup:passive\r\na=mid:0\r\na=ice-ufrag:SCRUBBED\r\na=ice-pwd:SCRUBBED\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=rtcp-fb:111 transport-cc\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=ssrc:1593414091 cname:realtimeapi\r\na=ssrc:1593414091 msid:realtimeapi audio\r\na=ssrc:1593414091 mslabel:realtimeapi\r\na=ssrc:1593414091 label:audio\r\na=msid:realtimeapi audio\r\na=sendrecv\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\na=candidate:SCRUBBED\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=setup:passive\r\na=mid:1\r\na=sendrecv\r\na=sctp-port:5000\r\na=max-message-size:1073741823\r\na=ice-ufrag:SCRUBBED\r\na=ice-pwd:SCRUBBED\r\n"
+    }
+  }
+}

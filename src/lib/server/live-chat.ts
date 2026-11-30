@@ -1,0 +1,220 @@
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { z } from 'zod';
+import type { LiveCreateParams, LiveCreateResponse } from 'openai/resources/live/live';
+import { idSchema, type Project } from '$lib/domain/schemas';
+import { readScreenState, screenContext } from '$lib/domain/screen-context';
+import { STAGES } from '$lib/domain/stages';
+import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
+import type { ConversationStore, Turn } from './conversation-store';
+
+/**
+ * Live chat (ADR 0014, ticket 6 #93 / V1S-571): the server side of turning a Live chat on and off.
+ *
+ * - **Session.** The browser sends its WebRTC offer; the server opens the GPT-Live session with the project key
+ *   (`POST /v1/live/sessions` through the `openai` SDK) and hands back only the session id and the SDP answer.
+ *   Audio then goes straight between the browser and OpenAI. The key never leaves the server.
+ * - **Ledger.** Every session opened is written to a per-day cost ledger beside the app settings (never inside a
+ *   project). The browser reports the usage GPT-Live gives it; the ledger keeps the highest it has heard for that
+ *   session, and prices it with `liveSessionCost` (so a session never costs less than its 15 s start).
+ * - **Spoken turns** go into the project's one conversation (ticket 2) as ordinary text with `metadata.spoken`.
+ */
+
+export const LIVE_MODEL = 'gpt-live-1.1';
+export const LIVE_VOICE = 'gleam';
+
+/** The part of `prompts/live-chat.md` below its first `---`, with the `{{…}}` fields filled. */
+export function liveInstructions(promptFile: string, fields: { show: string; project: string; stage: string; screen_context: string }): string {
+	const at = promptFile.indexOf('\n---\n');
+	const body = at >= 0 ? promptFile.slice(at + 5) : promptFile;
+	return body.replace(/\{\{(show|project|stage|screen_context)\}\}/g, (_, key: keyof typeof fields) => fields[key]).trim() + '\n';
+}
+
+/** The fields for one project: its show (with code once there is one), its project code or title, and what's on screen. */
+export function liveFields(project: Project, screen: unknown) {
+	const levels = project.production.story_levels;
+	const showCode = levels?.show_code ?? project.review_room?.show_code ?? null;
+	const show = showCode ?? 'not coded yet';
+	const code = levels?.project_code ?? project.review_room?.code ?? null;
+	const state = readScreenState(screen);
+	const stage = state?.stage ? (STAGES.find((entry) => entry.id === state.stage)?.label ?? 'none') : 'none';
+	return { show, project: code ? `${code} (${project.title})` : project.title, stage, screen_context: screenContext(project, state) };
+}
+
+/** The `client.live.create` request: GPT-Live, the house voice, client delegation and Standby. */
+export function liveSessionRequest(instructions: string, sdp: string): LiveCreateParams {
+	return {
+		session: {
+			model: LIVE_MODEL,
+			instructions,
+			audio: { output: { voice: LIVE_VOICE } },
+			delegation: { type: 'client' },
+			wake_policy: { type: 'speech' },
+			idle_timeout_s: LIVE_IDLE_TIMEOUT_S
+		},
+		transport: { type: 'webrtc', sdp }
+	};
+}
+
+// --- The cost ledger ------------------------------------------------------------------------------------------
+
+const usageSchema = z.object({ active_seconds: z.number().nonnegative().default(0), paused_seconds: z.number().nonnegative().default(0) });
+const entrySchema = z.object({ project_id: z.string(), started_at: z.string(), closed_at: z.string().nullable().default(null) }).merge(usageSchema);
+const ledgerSchema = z.object({ schema_version: z.literal(1).default(1), days: z.record(z.string(), z.record(z.string(), entrySchema)).default({}) });
+type LedgerFile = z.infer<typeof ledgerSchema>;
+export type LedgerEntry = z.infer<typeof entrySchema>;
+export type LiveDay = { day: string; usd: number; sessions: number };
+
+/** The local calendar day, `YYYY-MM-DD`. */
+export const dayOf = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+/** One session's entry, on whichever day it started. */
+const entryOf = (file: LedgerFile, sessionId: string) => Object.values(file.days).find((day) => day[sessionId])?.[sessionId];
+
+/** Live chat cost per day: each session on the day it started, priced from the usage heard for it. */
+export class LiveChatLedger {
+	private queue: Promise<unknown> = Promise.resolve();
+
+	constructor(readonly path: string, private readonly now: () => Date = () => new Date()) {}
+
+	private async read(): Promise<LedgerFile> {
+		const text = await readFile(this.path, 'utf8').catch((cause) => {
+			if ((cause as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+			throw cause;
+		});
+		return ledgerSchema.parse(text ? JSON.parse(text) : {});
+	}
+
+	private update<T>(mutate: (file: LedgerFile) => T): Promise<T> {
+		const run = this.queue.then(async () => {
+			const file = await this.read();
+			const result = mutate(file);
+			await mkdir(dirname(this.path), { recursive: true });
+			await writeFile(`${this.path}.tmp`, JSON.stringify(file, null, '\t') + '\n');
+			await rename(`${this.path}.tmp`, this.path);
+			return result;
+		});
+		this.queue = run.catch(() => undefined);
+		return run;
+	}
+
+	/** A session was opened: it costs its 15 s start from now on, even if the browser never reports again. */
+	open(sessionId: string, projectId: string): Promise<void> {
+		const now = this.now();
+		return this.update((file) => {
+			const day = (file.days[dayOf(now)] ??= {});
+			day[sessionId] ??= { project_id: projectId, started_at: now.toISOString(), closed_at: null, active_seconds: 0, paused_seconds: 0 };
+		});
+	}
+
+	/**
+	 * Usage heard for a session (`session.usage.updated`, or `session.closed` with `closed`). Counts only grow, so a
+	 * late or repeated report can't lower the total. False when the ledger never opened that session.
+	 */
+	record(sessionId: string, usage: LiveUsage, closed = false): Promise<boolean> {
+		const now = this.now();
+		return this.update((file) => {
+			const entry = entryOf(file, sessionId);
+			if (!entry) return false;
+			entry.active_seconds = Math.max(entry.active_seconds, usage.active_seconds);
+			entry.paused_seconds = Math.max(entry.paused_seconds, usage.paused_seconds);
+			if (closed) entry.closed_at ??= now.toISOString();
+			return true;
+		});
+	}
+
+	/** One session's entry and cost, or null. */
+	async session(sessionId: string): Promise<(LedgerEntry & { usd: number }) | null> {
+		const entry = entryOf(await this.read(), sessionId);
+		return entry ? { ...entry, usd: liveSessionCost(entry) } : null;
+	}
+
+	/** Today's total (or another day's). */
+	async day(day = dayOf(this.now())): Promise<LiveDay> {
+		const sessions = Object.values((await this.read()).days[day] ?? {});
+		return { day, usd: sessions.reduce((sum, entry) => sum + liveSessionCost(entry), 0), sessions: sessions.length };
+	}
+}
+
+// --- Route handlers -------------------------------------------------------------------------------------------
+
+type Result = { status: number; body: unknown };
+const fail = (status: number, message: string): Result => ({ status, body: { ok: false, error: { message } } });
+
+/** GET `/api/live-chat`: whether Live chat is offered (the key is set), today's total and the warning amount. */
+export async function handleLiveStatus(deps: { apiKey: string | null; ledger: LiveChatLedger | null; dailyWarnUsd: number | null }): Promise<Result> {
+	const today = deps.apiKey && deps.ledger ? (await deps.ledger.day()).usd : 0;
+	const data: LiveStatus = { available: Boolean(deps.apiKey), today_usd: today, daily_warn_usd: deps.dailyWarnUsd ?? LIVE_DEFAULT_DAILY_WARN_USD };
+	return { status: 200, body: { ok: true, data } };
+}
+
+export type LiveSessionDeps = {
+	apiKey: string | null;
+	/** `client.live.create` from the `openai` SDK, or a fake in tests. */
+	createSession: (request: LiveCreateParams) => Promise<LiveCreateResponse>;
+	ledger: LiveChatLedger;
+	readProject: (projectId: string) => Promise<Project | null>;
+	readPrompt: () => Promise<string>;
+	store: ConversationStore;
+};
+
+const sessionBody = z.object({ sdp: z.string().min(10).max(100_000), screen: z.unknown().optional() });
+
+/**
+ * POST `/api/projects/[projectId]/live-chat`: opens one GPT-Live session for the browser's offer. Answers the
+ * session id, the SDP answer, the conversation thread spoken turns go into, and today's total.
+ */
+export async function handleLiveSession(deps: LiveSessionDeps, projectId: string, raw: unknown): Promise<Result> {
+	if (!deps.apiKey) return fail(404, 'Live chat is off: CSP_OPENAI_API_KEY is not set');
+	if (!idSchema.safeParse(projectId).success) return fail(400, 'Invalid project id');
+	const body = sessionBody.safeParse(raw);
+	if (!body.success) return fail(400, 'Send the WebRTC offer as { sdp }');
+	const project = await deps.readProject(projectId);
+	if (!project) return fail(404, 'Project not found');
+
+	const instructions = liveInstructions(await deps.readPrompt(), liveFields(project, body.data.screen));
+	let reply: LiveCreateResponse;
+	try {
+		reply = await deps.createSession(liveSessionRequest(instructions, body.data.sdp));
+	} catch (cause) {
+		const status = (cause as { status?: number })?.status;
+		const message = cause instanceof Error ? cause.message : String(cause);
+		// The SDK's message never holds the key, but strip anything key-shaped all the same.
+		return fail(502, `GPT-Live would not open the session${status ? ` (${status})` : ''}: ${message.replace(/sk-[A-Za-z0-9_-]+/g, 'sk-…')}`);
+	}
+	if (!reply?.session?.id || !reply?.transport?.sdp) return fail(502, 'GPT-Live answered without a session or an SDP answer');
+	await deps.ledger.open(reply.session.id, projectId);
+	const thread = await deps.store.current(projectId);
+	const today = await deps.ledger.day();
+	return { status: 201, body: { ok: true, data: { session_id: reply.session.id, sdp: reply.transport.sdp, thread_id: thread.thread_id, today_usd: today.usd } } };
+}
+
+const usageBody = z.object({ session_id: z.string().min(1).max(200), usage: usageSchema, closed: z.boolean().default(false) });
+
+/** POST `/api/live-chat/usage`: the usage GPT-Live reported to the browser. Answers this chat's and today's totals. */
+export async function handleLiveUsage(deps: { ledger: LiveChatLedger }, raw: unknown): Promise<Result> {
+	const body = usageBody.safeParse(raw);
+	if (!body.success) return fail(400, 'Send { session_id, usage: { active_seconds, paused_seconds } }');
+	if (!(await deps.ledger.record(body.data.session_id, body.data.usage, body.data.closed))) return fail(404, 'No such Live chat session');
+	const session = await deps.ledger.session(body.data.session_id);
+	return { status: 200, body: { ok: true, data: { chat_usd: session?.usd ?? 0, today_usd: (await deps.ledger.day()).usd } } };
+}
+
+const turnsBody = z.object({
+	thread_id: z.string().min(1),
+	turns: z.array(z.object({ id: z.string().regex(/^live-[\w-]+$/).max(200), role: z.enum(['user', 'assistant']), text: z.string().max(20_000) })).max(200)
+});
+
+/** POST `/api/projects/[projectId]/live-chat/turns`: spoken turns saved (or grown in place) in the thread. */
+export async function handleSpokenTurns(deps: { store: ConversationStore; exists: (projectId: string) => Promise<boolean> }, projectId: string, raw: unknown): Promise<Result> {
+	if (!idSchema.safeParse(projectId).success) return fail(400, 'Invalid project id');
+	const body = turnsBody.safeParse(raw);
+	if (!body.success) return fail(400, 'Send { thread_id, turns: [{ id, role, text }] }');
+	if (!(await deps.exists(projectId))) return fail(404, 'Project not found');
+	if (!(await deps.store.read(projectId, body.data.thread_id))) return fail(404, 'No such conversation thread');
+	const turns: Turn[] = body.data.turns.filter((turn) => turn.text.trim()).map((turn) => ({
+		id: turn.id, role: turn.role, parts: [{ type: 'text', text: turn.text.trim() }], metadata: { spoken: true }
+	}));
+	const thread = await deps.store.saveTurns(projectId, body.data.thread_id, turns);
+	return { status: 200, body: { ok: true, data: { saved: turns.length, turns: thread.turns.length } } };
+}

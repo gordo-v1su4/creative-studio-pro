@@ -235,3 +235,22 @@ describe('a show already in Notion (V1S-570): look first, then Use it or Make a 
 		expect(fake.writes()).toHaveLength(writes);
 	});
 });
+
+describe('the shared Agent turn offers the series card (typed or spoken, V1S-570)', () => {
+	test('only for a project in no series, with Notion and the parent page set', async () => {
+		const { agentChatTurn } = await import('../../src/lib/server/agent-chat');
+		const root = await mkdtemp(join(tmpdir(), 'csp-turn-series-')); roots.push(root);
+		const gateway = new ProjectCommandGateway(new ProjectStore({ root: join(root, 'projects') }));
+		const created = await gateway.createProject({ command: 'create_project', title: 'Quiet Heist', brief: 'A heist.', creative_focus: 'full room', created_by: 'test' });
+		if (!created.ok) throw new Error(created.error.message);
+		const notion = createNotionApi('test-token', { fetch: notionTemplateFake().fetch });
+		const deps = { skill: '', readSeries: async () => null, notion, series: { list: async () => [], parent: PARENT } };
+		const typed = await agentChatTurn(created.data, null, deps);
+		const spoken = await agentChatTurn(created.data, null, deps, { delegated: true });
+		expect(Object.keys(typed.tools)).toContain('write_series');
+		expect(Object.keys(spoken.tools)).toContain('write_series');
+		expect(typed.system).toContain('call write_series once');
+		expect(Object.keys((await agentChatTurn(created.data, null, { ...deps, series: { list: async () => [], parent: null } })).tools)).not.toContain('write_series');
+		expect(Object.keys((await agentChatTurn(created.data, null, { ...deps, notion: null })).tools)).not.toContain('write_series');
+	});
+});

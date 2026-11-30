@@ -180,7 +180,7 @@ export async function makeSeriesForProject(deps: MakeSeriesDeps, projectId: stri
  * directly under the Creative Studio Pro page. Names match when only case, spacing or punctuation differ.
  * `note` says when Notion couldn't be looked in, so the card doesn't claim there is nothing there.
  */
-export async function findExistingSeries(deps: { store: SeriesStore; notion: NotionApi | null; parent: string | null }, title: string): Promise<{ existing: ExistingSeries | null; note?: string }> {
+export async function findExistingSeries(deps: { store: Pick<SeriesStore, 'list'>; notion: NotionApi | null; parent: string | null }, title: string): Promise<{ existing: ExistingSeries | null; note?: string }> {
 	const known = (await deps.store.list()).find((record) => sameShow(record.title, title));
 	if (known) return { existing: { root_id: bareId(known.notion_root_id), title: known.title, url: notionUrl(known.notion_root_id), found_in: 'app' } };
 	const parent = deps.parent ? pageIdOf(deps.parent) : null;
