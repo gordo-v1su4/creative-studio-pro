@@ -6,6 +6,7 @@ import shots from '../fixtures/notion/template-v3/shots.json';
 import storyBeats from '../fixtures/notion/template-v3/story-beats.json';
 import pageScene from '../fixtures/notion/page-scene.json';
 import notFound from '../fixtures/notion/error-not-found.json';
+import capturedChildren from '../fixtures/notion/children.json';
 
 /**
  * A fake Notion HTTP API for making a series (series-create.ts), behind the real client (`createNotionApi(token, { fetch })`).
@@ -32,6 +33,8 @@ export function notionTemplateFake(options: {
 	ownSyncedNames?: boolean;
 	/** A made database's data source comes back with no title. */
 	untitledSources?: boolean;
+	/** Pages already under a page (the Creative Studio Pro page's series), in the captured child-page block shape. */
+	pagesUnder?: Record<string, string[]>;
 } = {}) {
 	const calls: NotionCall[] = [];
 	let made = 0;
@@ -42,6 +45,11 @@ export function notionTemplateFake(options: {
 	const databases = new Map<string, string>();
 	const rows = new Map<string, Array<Record<string, unknown>>>();
 	const childOf = (parent: string) => children.get(bare(parent)) ?? children.set(bare(parent), []).get(bare(parent))!;
+	const [paragraph, childPage] = capturedChildren.reply.results;
+	for (const [parent, titles] of Object.entries(options.pagesUnder ?? {})) {
+		childOf(parent).push(clone(paragraph) as never);
+		for (const title of titles) childOf(parent).push({ ...clone(childPage), id: `00000000-0000-4000-8000-${String(700 + ++made).padStart(12, '0')}`, child_page: { title } } as never);
+	}
 	const sourceOf = (key: string) => sources.get(bare(key));
 
 	const readSource = (source: Source) => {

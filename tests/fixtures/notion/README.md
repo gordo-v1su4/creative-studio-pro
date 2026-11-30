@@ -25,3 +25,6 @@ The blank Series Template's five data sources and its Episodes database, read on
 `src/lib/domain/notion-template-v3.ts` was copied from, and `tests/helpers/notion-template-fake.ts` answers with
 them when the app makes a series (Live chat 5, V1S-570). `databases.create` answers with the same database object
 as `databases.retrieve`; nobody has captured a create yet. The first live series (one, watched) replaces that guess.
+- `children.json`: `blocks.children.list` on the Creative Studio Pro page (its child pages are the series), captured
+  read-only 2026-11-30 and cut to one paragraph and one child page. The "is this show already in Notion?" check
+  reads it (V1S-570); tests set the page titles.

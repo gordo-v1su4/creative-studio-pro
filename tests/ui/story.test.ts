@@ -136,3 +136,13 @@ test('the "No" path goes on after the pick: Build the story opens the Story chat
 	// Once the series card is written the page takes the linked project and the chat asks for the cards.
 	expect(story).toMatch(/part\.output\.tool === 'write_series'[\s\S]{0,160}ui\.adoptIfOpen\(project\)[\s\S]{0,80}SERIES_MADE_FOLLOW_UP/);
 });
+
+test('a series card for a show already in Notion asks Use it or Make a new one, and Write all never picks (V1S-570)', () => {
+	const card = read('src/lib/ui/chat/NotionWriteCard.svelte');
+	expect(card).toContain('{#if card.existing}');
+	expect(card).toContain("onclick={() => choose('use')}");
+	expect(card).toContain("onclick={() => choose('new')}");
+	const story = read('src/lib/ui/chat/StoryChat.svelte');
+	expect(story).toContain('!part.output.existing), (part) => writeCard(part))');
+	expect(story).toMatch(/if \(existing && !choice\) return \{ ok: false/);
+});

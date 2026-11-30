@@ -13,7 +13,7 @@ import { createNotionApi } from '$lib/server/notion';
 import { createStoryWriter, notionUrl } from '$lib/server/story-writer';
 import { readScreenState, screenContext } from '$lib/domain/screen-context';
 import { episodeOutlineInput, sceneInput, storyBeatInput } from '$lib/server/story-cards';
-import { seriesInput } from '$lib/server/series-create';
+import { findExistingSeries, seriesInput } from '$lib/server/series-create';
 import { seriesCard } from '$lib/domain/story-card';
 
 /**
@@ -54,7 +54,11 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		tools.write_series = tool({
 			description: 'Propose making this show\'s series in Notion from the template: the show title, the season story (Markdown: # Logline, # World, # Characters, # The rules, # The truth, # Episodes with each episode\'s acts, twist and cliffhanger) and Episode 1\'s title and summary. Shows as a card; clicking it makes the series and makes this project Episode 1.',
 			inputSchema: seriesInput,
-			execute: async (input) => seriesCard(input)
+			// Read-only: a series already there for this show turns the card into "Use it / Make a new one".
+			execute: async (input) => {
+				const { existing, note } = await findExistingSeries({ store: getSeriesStore(), notion: token ? createNotionApi(token) : null, parent: getSeriesParent() }, input.title);
+				return seriesCard(input, existing, note);
+			}
 		});
 	}
 	if (record) {

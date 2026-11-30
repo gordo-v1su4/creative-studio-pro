@@ -12,14 +12,17 @@
 		error?: string;
 		writing: boolean;
 		disabled: boolean;
-		onWrite: () => void;
+		/** A series card for a show already in Notion: 'use' links that series, 'new' makes a fresh one. */
+		onWrite: (choice?: 'use' | 'new') => void;
 	} = $props();
+	let picked = $state<'use' | 'new' | null>(null);
+	const choose = (choice: 'use' | 'new') => { picked = choice; onWrite(choice); };
 	const verb = $derived(card.action === 'create' ? 'New' : 'Update');
 </script>
 
 <article class={['card', written && 'done', error && 'failed']}>
 	<header>
-		<span class="chrome">Notion · {verb} {card.kind}</span>
+		<span class="chrome">Notion · {card.existing ? "Series found" : `${verb} ${card.kind}`}</span>
 		<span class="where">{card.where}</span>
 	</header>
 	<h4>{card.title}</h4>
@@ -32,11 +35,16 @@
 	<footer>
 		{#if written}
 			{#if written.warning}<p class="error" role="alert">{written.warning}</p>{/if}
-			<span class="chrome">{written.action === 'created' ? 'Created' : 'Updated'}</span>
+			<span class="chrome">{card.kind === 'series' && written.action === 'updated' ? 'Linked' : written.action === 'created' ? 'Created' : 'Updated'}</span>
 			<a href={written.url} target="_blank" rel="noreferrer">Open in Notion</a>
 		{:else}
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<button type="button" class="key go" disabled={disabled || writing} onclick={onWrite}>{writing ? (card.kind === 'series' ? 'Making…' : 'Writing…') : error ? 'Try again' : card.kind === 'series' ? 'Make the series' : 'Write to Notion'}</button>
+			{#if card.existing}
+				<button type="button" class="key" disabled={disabled || writing} onclick={() => choose('new')} title="Make a fresh series from the template anyway">{writing && picked === 'new' ? 'Making…' : 'Make a new one'}</button>
+				<button type="button" class="key go" disabled={disabled || writing} onclick={() => choose('use')} title="Make this project an episode of the series already in Notion">{writing && picked === 'use' ? 'Linking…' : 'Use it'}</button>
+			{:else}
+			<button type="button" class="key go" disabled={disabled || writing} onclick={() => onWrite()}>{writing ? (card.kind === 'series' ? 'Making…' : 'Writing…') : error ? 'Try again' : card.kind === 'series' ? 'Make the series' : 'Write to Notion'}</button>
+			{/if}
 		{/if}
 	</footer>
 </article>

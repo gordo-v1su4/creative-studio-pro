@@ -6,7 +6,9 @@ import { ProjectStore } from '../../src/lib/adapters/project-store';
 import { ProjectCommandGateway } from '../../src/lib/application/gateway';
 import { createNotionApi } from '../../src/lib/server/notion';
 import { SeriesStore } from '../../src/lib/server/series';
-import { SeriesCreateError, createSeriesFromTemplate, makeSeriesForProject, storyBlocks } from '../../src/lib/server/series-create';
+import { SeriesCreateError, createSeriesFromTemplate, findExistingSeries, makeSeriesForProject, storyBlocks, useSeriesForProject } from '../../src/lib/server/series-create';
+import { sameShow, seriesCard } from '../../src/lib/domain/story-card';
+import type { NotionApi } from '../../src/lib/server/notion';
 import { TEMPLATE_V3, TEMPLATE_V3_ORDER, createProperties, templateGaps } from '../../src/lib/domain/notion-template-v3';
 import { notionTemplateFake } from '../helpers/notion-template-fake';
 import episodesCaptured from '../fixtures/notion/template-v3/episodes.json';
@@ -147,5 +149,89 @@ describe('the "Make the series" card', () => {
 		expect(result).toMatchObject({ ok: false, status: 502 });
 		if (!result.ok) expect(result.error).toContain('Stopped at the References database');
 		expect((await projects.readProject(projectId))?.series).toBeNull();
+	});
+});
+
+describe('a show already in Notion (V1S-570): look first, then Use it or Make a new one', () => {
+	const setup = async (options: Parameters<typeof notionTemplateFake>[0] = {}) => {
+		const root = await mkdtemp(join(tmpdir(), 'csp-use-series-')); roots.push(root);
+		const projects = new ProjectStore({ root: join(root, 'projects') });
+		const gateway = new ProjectCommandGateway(projects);
+		const store = new SeriesStore(join(root, 'series'));
+		const fake = notionTemplateFake(options);
+		const deps = { notion: createNotionApi('test-token', { fetch: fake.fetch }), parent: PARENT, readProject: (id: string) => projects.readProject(id), store, gateway };
+		const project = async (title: string) => {
+			const created = await gateway.createProject({ command: 'create_project', title, brief: 'A heist.', creative_focus: 'full room', created_by: 'test' });
+			if (!created.ok) throw new Error(created.error.message);
+			return created.data.project_id;
+		};
+		return { deps, fake, projects, store, project };
+	};
+
+	test('names match when only case, spacing or punctuation differ; different names never do', () => {
+		expect(sameShow('Quiet Heist', '  quiet   HEIST! ')).toBe(true);
+		expect(sameShow('Neon Aftermath ', 'Neon Aftermath')).toBe(true);
+		expect(sameShow('Quiet Heist', 'Quiet Heists')).toBe(false);
+		expect(sameShow('Quiet Heist', 'The Quiet Heist')).toBe(false);
+		expect(sameShow('', '')).toBe(false);
+	});
+
+	test('found in Notion: a page under the Creative Studio Pro page, read-only', async () => {
+		const { deps, fake } = await setup({ pagesUnder: { [PARENT]: ['Blood Rush', 'Archive', 'quiet  heist'] } });
+		const { existing } = await findExistingSeries(deps, 'Quiet Heist');
+		expect(existing).toMatchObject({ title: 'quiet  heist', found_in: 'notion' });
+		expect(existing?.url).toBe(`https://www.notion.so/${existing?.root_id}`);
+		expect(fake.writes()).toHaveLength(0);
+		expect((await findExistingSeries(deps, 'Quiet Heists')).existing).toBeNull();
+	});
+
+	test('found in the app\'s series list before Notion is asked', async () => {
+		const { deps, fake, project } = await setup();
+		const made = await makeSeriesForProject(deps, await project('Quiet Heist'), INPUT);
+		if (!made.ok) throw new Error(made.error);
+		const before = fake.calls.length;
+		const { existing } = await findExistingSeries(deps, 'QUIET HEIST');
+		expect(existing).toMatchObject({ root_id: made.page_id, found_in: 'app' });
+		expect(fake.calls.length).toBe(before);
+	});
+
+	test('when Notion can\'t be read the card says so instead of claiming nothing is there', async () => {
+		const { deps } = await setup();
+		const refusing = { children: async () => { throw new Error('rate limited'); } } as unknown as NotionApi;
+		const found = await findExistingSeries({ ...deps, notion: refusing }, 'Quiet Heist');
+		expect(found.existing).toBeNull();
+		const card = seriesCard(INPUT, found.existing, found.note);
+		expect(card.fields[0]).toEqual({ label: 'Note', text: expect.stringContaining('rate limited') });
+	});
+
+	test('the card asks "Use it?" for a show already there', () => {
+		const card = seriesCard(INPUT, { root_id: 'abc', title: 'Quiet Heist', url: 'https://www.notion.so/abc', found_in: 'notion' });
+		expect(card.existing?.root_id).toBe('abc');
+		expect(card.fields[0].text).toBe('Quiet Heist is already in Notion. Use it?');
+	});
+
+	test('Use it links this project to that series\' free episode, writing nothing in Notion', async () => {
+		const { deps, fake, projects, store, project } = await setup();
+		// The series exists in Notion (made earlier) but nothing in the app knows it.
+		const made = await createSeriesFromTemplate(deps.notion, PARENT, INPUT);
+		const id = await project('Quiet Heist');
+		const writes = fake.writes().length;
+		const used = await useSeriesForProject(deps, id, made.root_id, 'Quiet Heist');
+		if (!used.ok) throw new Error(used.error);
+		expect(fake.writes()).toHaveLength(writes);
+		const linked = await projects.readProject(id);
+		expect(linked?.series?.episode_page_id.replace(/-/g, '')).toBe(made.episode_page_id);
+		expect((await store.read(used.record.series_id))?.episode_projects).toEqual({ [used.record.episodes[0].page_id]: id });
+	});
+
+	test('Use it refuses, writing nothing, when every episode already has a project', async () => {
+		const { deps, fake, project } = await setup();
+		const made = await makeSeriesForProject(deps, await project('Quiet Heist'), INPUT);
+		if (!made.ok) throw new Error(made.error);
+		const writes = fake.writes().length;
+		const used = await useSeriesForProject(deps, await project('Quiet Heist 2'), made.page_id, 'Quiet Heist');
+		expect(used).toMatchObject({ ok: false, status: 409 });
+		if (!used.ok) expect(used.error).toContain('Every episode of Quiet Heist already has a project');
+		expect(fake.writes()).toHaveLength(writes);
 	});
 });

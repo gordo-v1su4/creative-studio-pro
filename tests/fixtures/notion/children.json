@@ -1,0 +1,84 @@
+{
+	"_source": "live, 2026-11-30",
+	"_call": "blocks.children.list (NotionApi.children: the Creative Studio Pro page, whose child pages are the series; read-only)",
+	"reply": {
+		"object": "list",
+		"results": [
+			{
+				"object": "block",
+				"id": "00000000-0000-4000-8000-000000000601",
+				"parent": {
+					"type": "page_id",
+					"page_id": "00000000-0000-4000-8000-000000000602"
+				},
+				"created_time": "2026-10-02T17:18:00.000Z",
+				"last_edited_time": "2026-10-17T20:12:00.000Z",
+				"created_by": {
+					"object": "user",
+					"id": "00000000-0000-4000-8000-000000000603"
+				},
+				"last_edited_by": {
+					"object": "user",
+					"id": "00000000-0000-4000-8000-000000000603"
+				},
+				"has_children": false,
+				"in_trash": false,
+				"type": "paragraph",
+				"paragraph": {
+					"rich_text": [
+						{
+							"type": "text",
+							"text": {
+								"content": "Placeholder text",
+								"link": null
+							},
+							"annotations": {
+								"bold": false,
+								"italic": false,
+								"strikethrough": false,
+								"underline": false,
+								"code": false,
+								"color": "default"
+							},
+							"plain_text": "Placeholder text",
+							"href": null
+						}
+					],
+					"icon": null,
+					"color": "default"
+				},
+				"archived": false
+			},
+			{
+				"object": "block",
+				"id": "00000000-0000-4000-8000-000000000604",
+				"parent": {
+					"type": "page_id",
+					"page_id": "00000000-0000-4000-8000-000000000602"
+				},
+				"created_time": "2026-10-17T19:06:00.000Z",
+				"last_edited_time": "2026-11-21T21:14:00.000Z",
+				"created_by": {
+					"object": "user",
+					"id": "00000000-0000-4000-8000-000000000603"
+				},
+				"last_edited_by": {
+					"object": "user",
+					"id": "00000000-0000-4000-8000-000000000603"
+				},
+				"has_children": true,
+				"in_trash": false,
+				"type": "child_page",
+				"child_page": {
+					"title": "Placeholder text"
+				},
+				"archived": false
+			}
+		],
+		"next_cursor": null,
+		"has_more": false,
+		"type": "block",
+		"block": {},
+		"request_id": "00000000-0000-4000-8000-000000000009"
+	}
+}
