@@ -21,6 +21,8 @@
 	import SequencePlayer from '$lib/ui/SequencePlayer.svelte';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import ProductionWorkspace from '$lib/ui/ProductionWorkspace.svelte';
+	import AgentDock from '$lib/ui/chat/AgentDock.svelte';
+	import { storyLive } from '$lib/ui/chat/story-live.svelte';
 	import FrontDoor, { type DoorFiles } from '$lib/ui/story/FrontDoor.svelte';
 	import type { DoorStart } from '$lib/domain/front-door';
 	import AgentChat from '$lib/ui/chat/AgentChat.svelte';
@@ -294,6 +296,8 @@
 		if (want && activeProject?.project_id === want) { agentWork.openPrep = null; openWorkspace('prep'); }
 	});
 
+	// Live chat 11 (V1S-576): the chat's "Show" on an on-the-page line opens the Story stage.
+	$effect(() => { ui.openStory = () => openWorkspace('story'); return () => { ui.openStory = null; }; });
 	function openWorkspace(tab: WorkspaceTab) {
 		canvasOpen = tab === 'canvas';
 		if (tab !== 'canvas') productionTab = tab;
@@ -1591,7 +1595,7 @@
 		<span class="flex-1"></span>
 		<!-- The Agent (Shots look 3): a glass bar; the chat drops out of it, joined to the bar. -->
 		<button type="button" class={['agentbar', ui.chatOpen && 'open']} bind:this={agentButton} aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label="Agent" title="The Agent: ask, or hold V to talk" onclick={() => (ui.chatOpen = !ui.chatOpen)}>
-			<span class={['agent-mark', agentNews && 'news', (agentWork.busy || ui.chatWorking) && 'working']} aria-hidden="true"></span><span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>
+			<span class={['agent-mark', agentNews && 'news', (agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'working']} aria-hidden="true"></span><span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>
 		</button>
 		<span class="flex-1 max-sm:hidden"></span>
 		<span class="cp hidden shrink-0 text-ink-3 sm:inline" title={roomState.error ?? (roomState.outbox[0]?.error ? `Not sent: ${roomState.outbox[0].error}` : "Every take's media is stored in Review Room. Its changes are read every ten seconds; yours are sent at once.")} aria-live="polite">Review Room <b class={['font-normal', roomStatus.tone === 'ok' ? 'text-teal' : roomStatus.tone === 'bad' ? 'text-[#ff7a6b]' : 'text-ink-3']} style="display: inline-block; min-width: 9ch;">{roomStatus.text}</b></span>
@@ -1606,6 +1610,8 @@
 		<JoinedDropdown bind:open={ui.chatOpen} trigger={agentButton} width={460} align="center" label="Agent" role="dialog">
 			<AgentChat bind:open={ui.chatOpen} place="drop" talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} />
 		</JoinedDropdown>
+		<!-- Live chat 11 (V1S-576): the chat folded to a dock; the Agent keeps going while the page fills in. -->
+		{#if storyLive.folded && !ui.chatOpen && activeProject}<AgentDock projectId={activeProject.project_id} />{/if}
 		<JoinedDropdown bind:open={menuOpen} trigger={crumbButton} width={260} label="Project menu">
 			<ProjectMenu
 				bind:open={menuOpen}
@@ -2110,8 +2116,11 @@
 	.agentbar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.agent-mark { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: .4; transition: opacity 200ms ease; }
 	.agent-mark.news { opacity: .7; }
-	/* Live chat 5: lit while the Agent works (a pitch, a brief, a teaser, the Story chat); dim at rest. No pulse. */
-	.agent-mark.working { opacity: 1; }
+	/* Live chat 5: lit while the Agent works (a pitch, a brief, a teaser, the Story chat); dim at rest. */
+	/* Live chat 11 (V1S-576): it pulses while the Agent works or talks, and stops when she's done. */
+	.agent-mark.working { opacity: 1; animation: agent-pulse 1.2s ease-in-out infinite; }
+	@keyframes agent-pulse { 50% { opacity: .35; } }
+	@media (prefers-reduced-motion: reduce) { .agent-mark.working { animation: none; } }
 	/* On a phone the bar shrinks to its mark (the name is in its title and label). */
 	@media (max-width: 640px) { .agentbar { flex: 0 0 26px; justify-content: center; padding: 0; } .agentbar .who, .agentbar .hint { display: none; } }
 	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }

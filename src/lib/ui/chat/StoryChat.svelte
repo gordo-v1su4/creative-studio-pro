@@ -13,6 +13,9 @@
 	import ReviewNotes from './ReviewNotes.svelte';
 	import { answerNote, isStoryReview, takeNoteAsk, type ReviewNote, type StoryReview } from '$lib/domain/story-review';
 	import VerdictCard from './VerdictCard.svelte';
+	import { storyLive } from './story-live.svelte';
+	import { onPage, pageNote } from '$lib/domain/story-live';
+	import { chatMarkdown } from '$lib/domain/chat-markdown';
 	import { isVerdictCard } from '$lib/domain/live-watch';
 	import ThinkingLine from './ThinkingLine.svelte';
 	import { agentActivity } from '$lib/domain/agent-activity';
@@ -161,6 +164,33 @@
 		writingAll = false;
 	}
 
+	// Live chat 11 (V1S-576): proposals go on the Story page; the chat keeps one line per reply. The page and the
+	// folded chat's dock borrow this chat's writes and sends.
+	const onPagePart = (part: { type: string }) => isCardPart(part) && onPage(part.output);
+	/** The reply's one line, drawn at its first page card; the rest of its page cards draw nothing here. */
+	const noteFor = (message: { parts: Array<{ type: string }> }, index: number) => {
+		const first = message.parts.findIndex(onPagePart);
+		return first === index ? pageNote(message.parts.filter(onPagePart).map((part) => (part as CardPart).output)) : null;
+	};
+	$effect(() => {
+		storyLive.projectId = projectId;
+		storyLive.items = cards.filter((part) => onPage(part.output)).map((part) => ({ id: part.toolCallId, card: part.output, writing: !!writing[part.toolCallId], error: failures[part.toolCallId] }));
+		const last = chat.messages.findLast((message) => message.role === 'assistant');
+		const landed = last?.parts.filter(onPagePart) ?? [];
+		const said = last?.parts.findLast((part) => part.type === 'text') as { text?: string } | undefined;
+		storyLive.lineKind = landed.length ? 'page' : 'said';
+		storyLive.line = landed.length ? pageNote(landed.map((part) => (part as CardPart).output)) : said?.text?.replace(/[*_`#>]/g, '').split('\n').find((row) => row.trim())?.trim() ?? null;
+		storyLive.activity = activity;
+		storyLive.busy = busy || writingAll;
+	});
+	$effect(() => {
+		storyLive.write = (id) => { const part = cards.find((entry) => entry.toolCallId === id); if (part && !busy) void writeCard(partTarget(part)); };
+		storyLive.writeAll = () => { if (!busy) void writeAll(); };
+		storyLive.send = (text) => { if (!busy) void chat.sendMessage({ text }); };
+		return () => { storyLive.write = storyLive.writeAll = storyLive.send = null; };
+	});
+	function showOnPage() { ui.openStory?.(); storyLive.folded = true; ui.chatOpen = false; }
+
 	// Live chat 12 (V1S-577): the story review. A note's answer and its card's write are kept on the review itself.
 	type ReviewPart = { type: string; toolCallId: string; output: StoryReview };
 	const isReviewPart = (part: { type: string }): part is ReviewPart & typeof part => part.type === 'tool-review_story' && isStoryReview((part as { output?: unknown }).output);
@@ -189,13 +219,21 @@
 			<div class={['msg', message.role, (message.metadata as { spoken?: boolean } | undefined)?.spoken && 'spoken']}>
 				{#each message.parts as part, i (i)}
 					{#if part.type === 'text'}
-						<p class="text">{part.text}</p>
+						{#if message.role === 'assistant'}
+							<!-- eslint-disable-next-line svelte/no-at-html-tags -- escaped first: chatMarkdown never passes HTML through -->
+							<div class="text md">{@html chatMarkdown(part.text)}</div>
+						{:else}
+							<p class="text">{part.text}</p>
+						{/if}
 					{:else if part.type === 'data-verdict' && isVerdictCard((part as { data?: unknown }).data)}
 						<VerdictCard card={(part as { data: import('$lib/domain/live-watch').VerdictCard }).data} />
 					{:else if isLoglinesPart(part)}
 						<LoglinesCard card={part.output} />
 					{:else if part.type === 'tool-pitch_loglines'}
 						<p class="write"><span>Pitching loglines…</span></p>
+					{:else if onPagePart(part)}
+						{@const note = noteFor(message, i)}
+						{#if note}<p class="on-page"><span class="chrome">On the page</span><span class="what">{note}</span><button type="button" class="key" onclick={showOnPage}>Show</button></p>{/if}
 					{:else if isCardPart(part)}
 						<NotionWriteCard card={part.output} written={part.output.written} error={failures[part.toolCallId]} writing={!!writing[part.toolCallId]} disabled={busy || writingAll} onWrite={(choice) => void writeCard(partTarget(part), choice)} />
 					{:else if isReviewPart(part)}
@@ -234,7 +272,7 @@
 		{#if chat.error}<p class="error" role="alert">{chat.error.message}</p>{/if}
 		{#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
 	</div>
-	{#if unwritten.length > 1}
+	{#if unwritten.filter((part) => !onPage(part.output)).length > 1}
 		<div class="write-all">
 			<span>{unwritten.length} cards to write</span>
 			<button type="button" class="key go" disabled={busy || writingAll || anyWriting} onclick={() => void writeAll()}>{writingAll ? 'Writing…' : 'Write all'}</button>
@@ -260,6 +298,15 @@
 	.msg.assistant .text { color: oklch(.835 .004 70); }
 	.msg.spoken .text::before { content: 'Said · '; color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
 	.text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.text.md { display: grid; gap: 6px; white-space: normal; }
+	.md :global(strong), .md :global(.h) { color: var(--color-ink); font-weight: 400; }
+	.md :global(code) { border-radius: 4px; background: var(--color-raised); padding: 0 4px; font: 11.5px var(--font-mono); }
+	.md :global(ul), .md :global(ol) { display: grid; gap: 2px; padding-left: 18px; }
+	.md :global(ul) { list-style: disc; }
+	.md :global(ol) { list-style: decimal; }
+	.on-page { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: 7px; background: oklch(.27 .06 290 / .38); padding: 3px 3px 3px 9px; color: #d8cffc; font-size: 12px; }
+	.on-page .chrome { flex: none; opacity: .75; font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; white-space: nowrap; }
+	.on-page .what { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.tool { color: var(--color-ink-3); font-size: 11px; }
 	.tool summary { cursor: pointer; font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
 	.tool pre { max-height: 220px; margin-top: 6px; overflow: auto; border-radius: 6px; background: var(--color-raised); padding: 6px 8px; color: var(--color-ink-2); font: 10.5px/1.5 var(--font-mono); white-space: pre-wrap; }

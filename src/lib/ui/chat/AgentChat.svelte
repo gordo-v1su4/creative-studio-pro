@@ -10,6 +10,7 @@
 	import type { SpeechRecognitionLike } from './speech-recognition';
 	import ProjectModelPanel from './ProjectModelPanel.svelte';
 	import StoryChat from './StoryChat.svelte';
+	import { storyLive } from './story-live.svelte';
 	import LiveChatButton from './LiveChatButton.svelte';
 	import { liveChat } from './live-chat.svelte';
 	import AgentActions from '$lib/ui/story/AgentActions.svelte';
@@ -66,6 +67,8 @@
 	let dropped = $derived(place === 'drop');
 	/** Docked or dropped, the Agent waits to be asked; only focus starts the interview by itself. */
 	let docked = $derived(dropped || ui.chatMode === 'dock');
+	// Live chat 11: opening the chat again unfolds the dock.
+	$effect(() => { if (open) storyLive.folded = false; });
 	type DecisionOption = { key: string; text: string };
 	function parseDecisionQuestion(value: string | null): { prompt: string; options: DecisionOption[] } {
 		if (!value) return { prompt: '', options: [] };
@@ -263,6 +266,8 @@
 			<!-- Live chat (#93): spoken turns land in the Story chat's conversation, so turning it on shows that chat. -->
 			{#if project}<LiveChatButton projectId={project.project_id} onStart={() => (mode = 'story')} />{/if}
 			<span class="grow"></span>
+			<!-- Live chat 11 (V1S-576): fold the chat to a dock; the Agent keeps going and the Story page has the room. -->
+			{#if dropped && view === 'story' && project}<button type="button" class="tg" onclick={() => { storyLive.folded = true; open = false; }} title="Fold the chat to a small box in the corner; the Agent keeps going">Fold</button>{/if}
 			<button type="button" class="tg" aria-expanded={more} onclick={() => (more = !more)} title="The Agent's mode, model and other actions">{more ? 'Less' : 'More'}</button>
 		</header>
 		{#if more}

@@ -28,6 +28,8 @@ class AppUiState {
 	storyAsk = $state<{ projectId: string; text: string } | null>(null);
 	/** Live chat 5: the Story chat is waiting on the Agent (the top bar's Agent mark is lit while anything is). */
 	chatWorking = $state(false);
+	/** Live chat 11 (V1S-576): opens the Story stage (set by the page), for the chat's "Show" on an on-the-page line. */
+	openStory: (() => void) | null = null;
 	capabilitiesOpen = $state(false);
 	/** Canvas page context surfaced in global chrome (agent drawer). */
 	activeProjectTitle = $state('');
