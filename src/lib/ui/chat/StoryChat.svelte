@@ -2,12 +2,16 @@
 	import { Chat } from '@ai-sdk/svelte';
 	import { DefaultChatTransport } from 'ai';
 	import { isDriftQuestion } from '$lib/domain/drift';
+	import { isStoryCard, writeInOrder, type StoryCard, type StoryCardWrite } from '$lib/domain/story-card';
+	import NotionWriteCard from './NotionWriteCard.svelte';
 
 	/**
 	 * The Agent's Story mode (V1S-282): a streamed chat on the Vercel AI SDK that runs the story-interview
 	 * skill (idea → three directions → Save the Cat season and TV-episode acts, at most three rounds), reading
 	 * the connected Notion series through a tool whose results show inline. V1S-324: it can also write story
-	 * beats, episode outlines and this episode's scenes into Notion; each write shows inline with its link.
+	 * beats, episode outlines and this episode's scenes into Notion. V1S-569 (ADR 0014): each write lands as a card;
+	 * nothing reaches Notion until the operator clicks "Write to Notion" (or "Write all", in order, stopping at the
+	 * first failure). A written card keeps its page link in the message itself.
 	 */
 	/** `onDrift`: "what's out of step?" runs the drift check (Drift 03) instead of going to the model. */
 	/** `onDriftWords`: "add all six" answers the drift message's items (Drift 10); true when the words were that. */
@@ -25,9 +29,42 @@
 		void chat.sendMessage({ text });
 	}
 	const toolLabel = (type: string) => type.replace(/^tool-/, '').replaceAll('_', ' ');
-	type WriteOutput = { ok: true; action: string; kind: string; title: string; url: string } | { ok: false; error: string };
 	const isWrite = (type: string) => type.startsWith('tool-write_');
-	const written = (output: unknown) => output as WriteOutput;
+	type Written = Extract<StoryCardWrite, { ok: true }>;
+	type CardOutput = StoryCard & { written?: Written };
+	type CardPart = { type: string; toolCallId: string; input?: unknown; output: CardOutput };
+	const isCardPart = (part: { type: string }): part is CardPart & typeof part => isWrite(part.type) && isStoryCard((part as { output?: unknown }).output);
+	const cards = $derived(chat.messages.flatMap((message) => message.parts).filter(isCardPart) as CardPart[]);
+	const unwritten = $derived(cards.filter((part) => !part.output.written));
+	let writing = $state<Record<string, boolean>>({});
+	let failures = $state<Record<string, string>>({});
+	let writingAll = $state(false);
+	const anyWriting = $derived(Object.values(writing).some(Boolean));
+
+	/** One card's write, through the write route. The page link is kept on the card's own output. */
+	async function writeCard(part: CardPart): Promise<StoryCardWrite> {
+		const id = part.toolCallId;
+		writing[id] = true;
+		delete failures[id];
+		let result: StoryCardWrite;
+		try {
+			const response = await fetch(`/api/projects/${projectId}/agent/chat/write`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: part.output.tool, input: part.input })
+			});
+			result = (await response.json().catch(() => null)) ?? { ok: false, error: `The write failed (${response.status})` };
+		} catch (error) {
+			result = { ok: false, error: error instanceof Error ? error.message : 'The write failed' };
+		}
+		writing[id] = false;
+		if (result.ok) part.output = { ...part.output, written: result };
+		else failures[id] = result.error;
+		return result;
+	}
+	async function writeAll() {
+		writingAll = true;
+		await writeInOrder(unwritten.filter((part) => !writing[part.toolCallId]), writeCard);
+		writingAll = false;
+	}
 </script>
 
 <div class="story-chat">
@@ -40,16 +77,16 @@
 				{#each message.parts as part, i (i)}
 					{#if part.type === 'text'}
 						<p class="text">{part.text}</p>
+					{:else if isCardPart(part)}
+						<NotionWriteCard card={part.output} written={part.output.written} error={failures[part.toolCallId]} writing={!!writing[part.toolCallId]} disabled={busy || writingAll} onWrite={() => void writeCard(part)} />
 					{:else if isWrite(part.type)}
-						{@const toolPart = part as { type: string; state?: string; output?: unknown }}
-						{@const out = toolPart.output ? written(toolPart.output) : null}
-						<p class={['write', out && !out.ok && 'refused']}>
+						{@const toolPart = part as { type: string; output?: unknown }}
+						{@const out = toolPart.output as { ok?: boolean; error?: string } | undefined}
+						<p class={['write', out && 'refused']}>
 							{#if !out}
-								<span>Writing {toolLabel(toolPart.type).replace(/^write /, '')}…</span>
-							{:else if out.ok}
-								<span>Notion · {out.action} {out.kind}</span> <a href={out.url} target="_blank" rel="noreferrer">{out.title}</a>
+								<span>Drafting {toolLabel(toolPart.type).replace(/^write /, '')}…</span>
 							{:else}
-								<span>Notion refused: {out.error}</span>
+								<span>Can't write that: {out.error ?? 'no card came back'}</span>
 							{/if}
 						</p>
 					{:else if part.type.startsWith('tool-')}
@@ -64,6 +101,12 @@
 		{/each}
 		{#if chat.error}<p class="error" role="alert">{chat.error.message}</p>{/if}
 	</div>
+	{#if unwritten.length > 1}
+		<div class="write-all">
+			<span>{unwritten.length} cards to write</span>
+			<button type="button" class="key go" disabled={busy || writingAll || anyWriting} onclick={() => void writeAll()}>{writingAll ? 'Writing…' : 'Write all'}</button>
+		</div>
+	{/if}
 	<form class="composer" onsubmit={(event) => { event.preventDefault(); send(); }}>
 		<textarea bind:value={input} rows="1" placeholder="Your idea, or an answer…" aria-label="Message the Agent" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }}></textarea>
 		{#if busy}
@@ -75,7 +118,7 @@
 </div>
 
 <style>
-	.story-chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; height: 100%; min-height: 0; }
+	.story-chat { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 8px; height: 100%; min-height: 0; }
 	.log { display: grid; align-content: start; gap: 12px; overflow-y: auto; padding-right: 4px; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.hint { color: var(--color-ink-3); font-size: 12px; line-height: 1.6; }
 	.msg { display: grid; gap: 6px; }
@@ -87,9 +130,10 @@
 	.tool pre { max-height: 220px; margin-top: 6px; overflow: auto; border-radius: 6px; background: var(--color-raised); padding: 6px 8px; color: var(--color-ink-2); font: 10.5px/1.5 var(--font-mono); white-space: pre-wrap; }
 	.write { color: var(--color-ink-2); font-size: 11.5px; }
 	.write span { color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
-	.write a { color: var(--color-ink); text-decoration: underline; text-underline-offset: 2px; }
 	.write.refused span { color: #ff7a6b; letter-spacing: 0; text-transform: none; }
 	.error { color: #ff7a6b; font-size: 12px; }
+	.write-all { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-radius: 9px; background: oklch(.19 .004 70); padding: 4px 4px 4px 10px; }
+	.write-all span { color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; white-space: nowrap; }
 	.composer { display: flex; align-items: center; gap: 4px; border-radius: 9px; background: #ffffff0d; padding: 4px 4px 4px 10px; }
 	textarea { min-width: 0; flex: 1; resize: none; border: 0; background: none; padding: 3px 0; color: var(--color-ink); font: 12.5px/1.5 var(--font-sans); outline: none; caret-color: var(--color-agent-purple); }
 	textarea::placeholder { color: var(--color-ink-3); }

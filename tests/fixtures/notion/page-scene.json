@@ -1,0 +1,261 @@
+{
+	"_source": "live, 2026-11-29 (pages.retrieve; create/update not yet seen live)",
+	"_call": "pages.retrieve of a Scenes page; pages.create and pages.update answer with this same page object",
+	"reply": {
+		"object": "page",
+		"id": "00000000-0000-4000-8000-000000000031",
+		"created_time": "2026-09-11T05:49:00.000Z",
+		"last_edited_time": "2026-11-18T17:23:00.000Z",
+		"created_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"last_edited_by": {
+			"object": "user",
+			"id": "00000000-0000-4000-8000-000000000006"
+		},
+		"cover": null,
+		"icon": null,
+		"parent": {
+			"type": "data_source_id",
+			"data_source_id": "00000000-0000-4000-8000-000000000032",
+			"database_id": "00000000-0000-4000-8000-000000000033"
+		},
+		"in_trash": false,
+		"is_archived": false,
+		"is_locked": false,
+		"properties": {
+			"Scene #": {
+				"id": "%40NUL",
+				"type": "number",
+				"number": 1
+			},
+			"Story Beats": {
+				"id": "B%5Bja",
+				"type": "rich_text",
+				"rich_text": [
+					{
+						"type": "text",
+						"text": {
+							"content": "Placeholder text",
+							"link": null
+						},
+						"annotations": {
+							"bold": false,
+							"italic": false,
+							"strikethrough": false,
+							"underline": false,
+							"code": false,
+							"color": "default"
+						},
+						"plain_text": "Placeholder text",
+						"href": null
+					}
+				]
+			},
+			"Timecode": {
+				"id": "Bm%5BC",
+				"type": "rich_text",
+				"rich_text": [
+					{
+						"type": "text",
+						"text": {
+							"content": "Placeholder text",
+							"link": null
+						},
+						"annotations": {
+							"bold": false,
+							"italic": false,
+							"strikethrough": false,
+							"underline": false,
+							"code": false,
+							"color": "default"
+						},
+						"plain_text": "Placeholder text",
+						"href": null
+					}
+				]
+			},
+			"Total Duration (s)": {
+				"id": "E%60MS",
+				"type": "rollup",
+				"rollup": {
+					"type": "number",
+					"number": 29,
+					"function": "sum"
+				}
+			},
+			"Notes": {
+				"id": "IrDg",
+				"type": "rich_text",
+				"rich_text": [
+					{
+						"type": "text",
+						"text": {
+							"content": "Placeholder text",
+							"link": null
+						},
+						"annotations": {
+							"bold": false,
+							"italic": false,
+							"strikethrough": false,
+							"underline": false,
+							"code": false,
+							"color": "default"
+						},
+						"plain_text": "Placeholder text",
+						"href": null
+					}
+				]
+			},
+			"Time of Day": {
+				"id": "%5DAue",
+				"type": "select",
+				"select": {
+					"id": "00000000-0000-4000-8000-000000000034",
+					"name": "Night",
+					"color": "blue"
+				}
+			},
+			"Shot Count": {
+				"id": "aZHv",
+				"type": "rollup",
+				"rollup": {
+					"type": "number",
+					"number": 9,
+					"function": "count"
+				}
+			},
+			"INT/EXT": {
+				"id": "cmFb",
+				"type": "select",
+				"select": {
+					"id": "00000000-0000-4000-8000-000000000035",
+					"name": "INT",
+					"color": "blue"
+				}
+			},
+			"Characters": {
+				"id": "dIJg",
+				"type": "multi_select",
+				"multi_select": [
+					{
+						"id": "00000000-0000-4000-8000-000000000036",
+						"name": "Kai",
+						"color": "red"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000037",
+						"name": "Mara",
+						"color": "pink"
+					}
+				]
+			},
+			"Episode": {
+				"id": "gWGM",
+				"type": "relation",
+				"relation": [
+					{
+						"id": "00000000-0000-4000-8000-000000000038"
+					}
+				],
+				"has_more": false
+			},
+			"Status": {
+				"id": "lkvY",
+				"type": "select",
+				"select": {
+					"id": "00000000-0000-4000-8000-000000000039",
+					"name": "Outline",
+					"color": "gray"
+				}
+			},
+			"Summary": {
+				"id": "ntSJ",
+				"type": "rich_text",
+				"rich_text": [
+					{
+						"type": "text",
+						"text": {
+							"content": "Placeholder text",
+							"link": null
+						},
+						"annotations": {
+							"bold": false,
+							"italic": false,
+							"strikethrough": false,
+							"underline": false,
+							"code": false,
+							"color": "default"
+						},
+						"plain_text": "Placeholder text",
+						"href": null
+					}
+				]
+			},
+			"Location": {
+				"id": "tvcZ",
+				"type": "rich_text",
+				"rich_text": [
+					{
+						"type": "text",
+						"text": {
+							"content": "Placeholder text",
+							"link": null
+						},
+						"annotations": {
+							"bold": false,
+							"italic": false,
+							"strikethrough": false,
+							"underline": false,
+							"code": false,
+							"color": "default"
+						},
+						"plain_text": "Placeholder text",
+						"href": null
+					}
+				]
+			},
+			"Shots": {
+				"id": "uzQu",
+				"type": "relation",
+				"relation": [
+					{
+						"id": "00000000-0000-4000-8000-000000000040"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000041"
+					}
+				],
+				"has_more": false
+			},
+			"Scene": {
+				"id": "title",
+				"type": "title",
+				"title": [
+					{
+						"type": "text",
+						"text": {
+							"content": "Placeholder text",
+							"link": null
+						},
+						"annotations": {
+							"bold": false,
+							"italic": false,
+							"strikethrough": false,
+							"underline": false,
+							"code": false,
+							"color": "default"
+						},
+						"plain_text": "Placeholder text",
+						"href": null
+					}
+				]
+			}
+		},
+		"url": "https://app.notion.com/p/00000000000040008000000000000031",
+		"public_url": null,
+		"archived": false,
+		"request_id": "00000000-0000-4000-8000-000000000042"
+	}
+}

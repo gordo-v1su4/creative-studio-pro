@@ -10,6 +10,7 @@ import { getNotionToken, getProjectStore, getSeriesStore, resolveProjectModel } 
 import { SAVE_THE_CAT, TV_EPISODE } from '$lib/domain/structures';
 import { createNotionApi } from '$lib/server/notion';
 import { createStoryWriter, notionUrl } from '$lib/server/story-writer';
+import { episodeOutlineInput, sceneInput, storyBeatInput } from '$lib/server/story-cards';
 
 /**
  * The Agent's free chat (V1S-282) on the Vercel AI SDK: streamed replies through the project's model provider
@@ -56,28 +57,21 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		});
 	}
 	if (writer) {
+		// V1S-569 (ADR 0014): these write nothing. Each returns a card the operator clicks to write (agent/chat/write).
 		tools.write_story_beat = tool({
-			description: 'Create a season story beat (omit page_id) or update one (page_id). One Save the Cat section; a one-sentence summary where one thing clearly happens.',
-			inputSchema: z.object({
-				page_id: z.string().optional(), title: z.string().min(1).max(200), section: z.enum(SAVE_THE_CAT.sections as [string, ...string[]]),
-				order: z.number().int().optional(), summary: z.string().max(4000), episode_page_id: z.string().optional()
-			}),
-			execute: async (input) => writer.writeStoryBeat(input)
+			description: 'Propose a season story beat: new (omit page_id) or an update (page_id). One Save the Cat section; a one-sentence summary where one thing clearly happens. Shows as a card the operator writes to Notion.',
+			inputSchema: storyBeatInput,
+			execute: async (input) => writer.card({ tool: 'write_story_beat', input })
 		});
 		tools.write_episode_outline = tool({
-			description: 'Write an episode\'s outline (its main story points in order, section-tagged, flashbacks marked) and optionally its summary, mid-episode twist and cliffhanger.',
-			inputSchema: z.object({ episode_page_id: z.string(), outline: z.string().min(1).max(20_000), summary: z.string().max(4000).optional(), twist: z.string().max(4000).optional(), cliffhanger: z.string().max(4000).optional() }),
-			execute: async (input) => writer.writeEpisodeOutline(input)
+			description: 'Propose an episode\'s outline (its main story points in order, section-tagged, flashbacks marked) and optionally its summary, mid-episode twist and cliffhanger. Shows as a card the operator writes to Notion.',
+			inputSchema: episodeOutlineInput,
+			execute: async (input) => writer.card({ tool: 'write_episode_outline', input })
 		});
 		tools.write_scene = tool({
-			description: 'Create (omit page_id) or update a scene of THIS project\'s episode: name-only title, Scene # in tens, section, summary, Action (what happens, in order), Dialogue (one line each: SPEAKER (delivery): "line"), and links to its story beats and references by page id. Never codes.',
-			inputSchema: z.object({
-				page_id: z.string().optional(), episode_page_id: z.string(), title: z.string().min(1).max(200), number: z.number().int(),
-				section: z.enum(TV_EPISODE.sections as [string, ...string[]]), summary: z.string().max(4000), action: z.string().max(20_000), dialogue: z.string().max(20_000),
-				location: z.string().max(400).optional(), characters: z.array(z.string().max(100)).max(40).optional(),
-				story_beat_page_ids: z.array(z.string()).max(40).optional(), reference_page_ids: z.array(z.string()).max(40).optional()
-			}),
-			execute: async (input) => writer.writeScene(input)
+			description: 'Propose a scene of THIS project\'s episode, new (omit page_id) or an update: name-only title, Scene # in tens, section, summary, Action (what happens, in order), Dialogue (one line each: SPEAKER (delivery): "line"), and links to its story beats and references by page id. Never codes. Shows as a card the operator writes to Notion.',
+			inputSchema: sceneInput,
+			execute: async (input) => writer.card({ tool: 'write_scene', input })
 		});
 	}
 
@@ -87,7 +81,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			'You are the Agent in Creative Studio Pro, running the story-interview skill below. Keep it short: at most three rounds of questions, and decide anything with a sensible default.',
 			`Save the Cat sections: ${SAVE_THE_CAT.sections.join(', ')}. TV episode sections: ${TV_EPISODE.sections.join(', ')}.`,
 			writer
-				? `You can write to Notion with write_story_beat, write_episode_outline and write_scene (only this project's episode gets scenes). Call read_series first. Write only after the user agrees to the structure; then write everything, and end with a short summary listing each page you created or updated with its link. Series page: ${notionUrl(record!.notion_root_id)}.`
+				? `You can propose Notion writes with write_story_beat, write_episode_outline and write_scene (only this project's episode gets scenes). Each call shows the operator a card; nothing is written until they click Write to Notion on it, so never say a page was written. Call read_series first. Propose writes only after the user agrees to the structure; then propose everything, and end with a short line saying the cards are ready to write. Series page: ${notionUrl(record!.notion_root_id)}.`
 				: 'You cannot write to Notion from here (no Notion connection); finish with the filled structure as Markdown (season story beats by section, episode outlines, then this episode\'s scenes with Action and Dialogue) for the writer to put into the Notion template.',
 			record ? 'This project is an episode of a connected series: call read_series before suggesting changes to it.' : 'This project is not connected to a series; work from what the user tells you.',
 			skill

@@ -1,4 +1,4 @@
-import { Client } from '@notionhq/client';
+import { Client, LogLevel } from '@notionhq/client';
 import {
 	bareId, checkDatabase, layoutEpisode, toEpisode, toScene, toShot,
 	type DatabaseKey, type EpisodeLayout, type NotionPage, type NotionSchema, type SeriesEpisode, type SeriesReference, type SeriesStoryBeat, type TemplateCheck, toReference, toStoryBeat
@@ -29,8 +29,9 @@ export interface NotionApi {
 	trashPage(pageId: string): Promise<void>;
 }
 
-export function createNotionApi(token: string): NotionApi {
-	const client = new Client({ auth: token });
+/** `fetch`: tests answer with replies captured from the real API (tests/helpers/notion-fetch-fake.ts). */
+export function createNotionApi(token: string, options: { fetch?: typeof fetch } = {}): NotionApi {
+	const client = new Client({ auth: token, ...(options.fetch ? { fetch: options.fetch, retry: false, logLevel: LogLevel.ERROR } : {}) });
 	return {
 		children: async (blockId, cursor) => (await client.blocks.children.list({ block_id: blockId, start_cursor: cursor, page_size: 100 })) as unknown as Paged<Block>,
 		database: async (databaseId) => (await client.databases.retrieve({ database_id: databaseId })) as unknown as { data_sources?: Array<{ id: string; name?: string }> },

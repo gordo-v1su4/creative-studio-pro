@@ -1,0 +1,10 @@
+{
+	"_source": "live, 2026-11-29",
+	"_call": "any call on a page the integration cannot see: the APIResponseError the client throws (code, status, message, body)",
+	"reply": {
+		"code": "object_not_found",
+		"status": 404,
+		"message": "Could not find page with ID: 00000000-0000-4000-8000-000000000043. Make sure the relevant pages and databases are shared with your integration \"Placeholder\".",
+		"body": "{\"object\":\"error\",\"status\":404,\"code\":\"object_not_found\",\"message\":\"Could not find page with ID: 00000000-0000-4000-8000-000000000043. Make sure the relevant pages and databases are shared with your integration \\\"Placeholder\\\".\",\"additional_data\":{\"integration_id\":\"00000000-0000-4000-8000-000000000044\"},\"request_id\":\"00000000-0000-4000-8000-000000000045\"}"
+	}
+}
