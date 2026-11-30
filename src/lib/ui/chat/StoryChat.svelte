@@ -24,7 +24,8 @@
 	 */
 	/** `onDrift`: "what's out of step?" runs the drift check (Drift 03) instead of going to the model. */
 	/** `onDriftWords`: "add all six" answers the drift message's items (Drift 10); true when the words were that. */
-	let { projectId, onDrift, onDriftWords }: { projectId: string; onDrift?: () => void; onDriftWords?: (text: string) => boolean } = $props();
+	/** `active`: the Agent panel is open, so an empty thread may be opened (the dropped panel stays mounted while closed). */
+	let { projectId, onDrift, onDriftWords, active = true }: { projectId: string; onDrift?: () => void; onDriftWords?: (text: string) => boolean; active?: boolean } = $props();
 	// Live chat 2 (#89): the project's saved conversation loads into the chat, and each send names its thread.
 	let threadId = $state<string | null>(null);
 	const chat = $derived(new Chat({ transport: new DefaultChatTransport({ api: `/api/projects/${projectId}/agent/chat`, body: () => ({ thread_id: threadId, screen: screenNow.payload() }) }) }));
@@ -43,12 +44,36 @@
 		loadError = null;
 		threadId = result.data.thread.thread_id;
 		target.messages = result.data.thread.turns;
+		// An empty thread (a first chat, or New chat) opens with the Agent's summary and "What do you want to work on?".
+		empty = !result.data.thread.turns.length;
 		// Live chat 7 (#94): once the turns are on screen, the voice may say a delegated result is up.
 		await tick();
 		liveChat.shown(projectId, target.messages.map((message) => message.id));
 		loaded = true;
 	}
 	let loaded = $state(false);
+	/** Writing the opening (the model can take a while): shows a thinking line, and keeps sends waiting. */
+	let opening = $state(false);
+	/** The thread on screen has no turns yet; it is opened once the panel is open. */
+	let empty = $state(false);
+	$effect(() => { if (active && empty && loaded && !opening) { empty = false; void openThread(chat, loads); } });
+	async function openThread(target: typeof chat, load: number) {
+		opening = true;
+		const response = await fetch(`/api/projects/${projectId}/agent/chat/opening`, {
+			method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ thread_id: threadId, screen: screenNow.payload() })
+		}).catch(() => null);
+		const result = (await response?.json().catch(() => null)) as { ok: boolean; data?: { thread: { thread_id: string; turns: typeof target.messages } } } | null;
+		opening = false;
+		// Only if nothing newer replaced this thread, and nothing was sent while the opening was written.
+		if (target !== chat || load !== loads || !result?.ok || !result.data || target.messages.length) return;
+		target.messages = result.data.thread.turns;
+	}
+	/** The next things offered on "I don't know" (newest reply only): a click sends that line. */
+	const suggestions = $derived.by(() => {
+		const last = chat.messages.at(-1);
+		return !busy && last?.role === 'assistant' ? ((last.metadata as { suggestions?: string[] } | undefined)?.suggestions ?? []) : [];
+	});
+	function pick(line: string) { if (!busy) void chat.sendMessage({ text: line }); }
 	// Live chat 5 (V1S-570): "Build the story" after a pick sends its first message here, once the saved chat is in.
 	$effect(() => {
 		const ask = ui.storyAsk;
@@ -132,7 +157,9 @@
 		<button type="button" class="key" onclick={newChat} disabled={busy || chat.messages.length === 0} title="Start a fresh thread; this one stays saved">New chat</button>
 	</div>
 	<div class="log" aria-live="polite">
-		{#if chat.messages.length === 0}
+		{#if chat.messages.length === 0 && opening}
+			<ThinkingLine label="Looking over the project" />
+		{:else if chat.messages.length === 0}
 			<p class="hint">Tell me the idea in a sentence or two. I'll offer three directions, fill the season (Save the Cat) and the episode acts, and only ask about real gaps — three rounds at most.</p>
 		{/if}
 		{#each chat.messages as message (message.id)}
@@ -166,6 +193,11 @@
 				{/each}
 			</div>
 		{/each}
+		{#if suggestions.length}
+			<div class="picks" role="group" aria-label="Next things to work on">
+				{#each suggestions as line (line)}<button type="button" onclick={() => pick(line)}>{line}</button>{/each}
+			</div>
+		{/if}
 		{#if activity}<ThinkingLine label={activity} />{/if}
 		{#if chat.error}<p class="error" role="alert">{chat.error.message}</p>{/if}
 		{#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
@@ -203,6 +235,9 @@
 	.write span { color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
 	.write.refused span { color: #ff7a6b; letter-spacing: 0; text-transform: none; }
 	.error { color: #ff7a6b; font-size: 12px; }
+	.picks { display: flex; flex-direction: column; margin-top: -6px; }
+	.picks button { border: 0; border-radius: 5px; background: none; padding: 3px 6px; color: var(--color-ink-2); font: 12.5px/1.45 var(--font-sans); text-align: left; cursor: pointer; }
+	.picks button:hover, .picks button:focus-visible { background: var(--color-raised); color: var(--color-ink); outline: none; }
 	.write-all { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-radius: 9px; background: oklch(.19 .004 70); padding: 4px 4px 4px 10px; }
 	.write-all span { color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; white-space: nowrap; }
 	.composer { display: flex; align-items: center; gap: 4px; border-radius: 9px; background: #ffffff0d; padding: 4px 4px 4px 10px; }

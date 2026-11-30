@@ -18,6 +18,7 @@
 	import { batchAnswer } from '$lib/domain/drift-batch';
 	import EffectsProposal from '$lib/ui/cut/EffectsProposal.svelte';
 	import { soundDesk } from '$lib/ui/cut/sound-desk.svelte';
+	import { hasStory } from '$lib/domain/has-story';
 
 	let { open = $bindable(false), projectTitle = '', project = null, place, talk = false }: {
 		open?: boolean;
@@ -33,6 +34,9 @@
 
 	/** Brief: the scripted S1 interview. Story: the free story-interview chat on the AI SDK (V1S-282). */
 	let mode = $state<'brief' | 'story'>('brief');
+	/** A project that has its story is never re-interviewed: the Agent is the Story chat, and the Brief tab is hidden. */
+	let storyOnly = $derived(Boolean(project && hasStory(project)));
+	let view = $derived(storyOnly ? 'story' : mode);
 	// Live chat 5 (V1S-570): "Build the story" opens the Story chat on this project; the chat sends the first message.
 	$effect(() => {
 		if (ui.storyAsk && ui.storyAsk.projectId === project?.project_id) { mode = 'story'; open = true; }
@@ -159,7 +163,7 @@
 		}
 		// In focus the interview starts by itself, as it always has. Docked, the Agent stays open beside the work,
 		// so it waits to be asked: starting on every project change would call the model without the operator knowing.
-		if (open && !docked && loadedVersion !== project.version && !busy) void start(project);
+		if (open && !docked && !storyOnly && loadedVersion !== project.version && !busy) void start(project);
 	});
 
 	async function submit() {
@@ -261,8 +265,10 @@
 		{#if more}
 			<div class="agent-more">
 				<div class="modes" role="group" aria-label="Agent mode">
-					<button type="button" class="tg" aria-pressed={mode === 'brief'} onclick={() => (mode = 'brief')} title="The brief interview">Brief</button>
-					<button type="button" class="tg" aria-pressed={mode === 'story'} onclick={() => (mode = 'story')} title="Story interview: idea, three directions, then season and episode structure">Story</button>
+					{#if !storyOnly}
+						<button type="button" class="tg" aria-pressed={mode === 'brief'} onclick={() => (mode = 'brief')} title="The brief interview">Brief</button>
+						<button type="button" class="tg" aria-pressed={mode === 'story'} onclick={() => (mode = 'story')} title="Story interview: idea, three directions, then season and episode structure">Story</button>
+					{/if}
 					<span class="grow"></span>
 					{#if !dropped}<button type="button" class="tg" onclick={() => (ui.chatMode = docked ? 'focus' : 'dock')} aria-label={docked ? 'Open Agent in focus mode' : 'Dock Agent on the right'}>{docked ? 'Focus' : 'Dock'}</button>{/if}
 					<button type="button" class="tg" onclick={() => (open = false)} aria-label="Close the Agent">Close</button>
@@ -274,8 +280,8 @@
 
 		{#if project && soundDesk.open}<EffectsProposal />{:else if project && !project.series}<AgentActions {project} buttons={more} />{:else if project}<AgentActions {project} buttons={false} />{/if}
 		{#if project}<DriftMessage {project} />{/if}
-		{#if mode === 'story' && project}
-			<div class="min-h-0 grow px-3 py-3"><div class="mx-auto h-full max-w-2xl"><StoryChat projectId={project.project_id} onDrift={inSeries ? checkDrift : undefined} onDriftWords={inSeries ? (text) => agentWork.answerWords(project!, text) : undefined} /></div></div>
+		{#if view === 'story' && project}
+			<div class="min-h-0 grow px-3 py-3"><div class="mx-auto h-full max-w-2xl"><StoryChat projectId={project.project_id} active={open} onDrift={inSeries ? checkDrift : undefined} onDriftWords={inSeries ? (text) => agentWork.answerWords(project!, text) : undefined} /></div></div>
 		{:else}
 		<div class="agent-transcript min-h-0 grow overflow-y-auto px-3 py-3" aria-live="polite">
 			{#if !project}

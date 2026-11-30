@@ -14,6 +14,7 @@ import { createStoryWriter, notionUrl } from './story-writer';
 import { episodeOutlineInput, sceneInput, storyBeatInput } from './story-cards';
 import { findExistingSeries, seriesInput } from './series-create';
 import { seriesCard } from '$lib/domain/story-card';
+import { readAgentVoice } from './agent-voice';
 
 /**
  * One Agent chat turn's brief and tools (V1S-282, V1S-324, V1S-569), shared by the typed Story chat
@@ -36,11 +37,13 @@ export type AgentChatDeps = {
 	notion: NotionApi | null;
 	/** Live chat 5 (V1S-570): the app's series list and the page new series go under (NOTION_SERIES_PARENT), for "Make the series". */
 	series?: { list: () => Promise<SeriesRecord[]>; parent: string | null };
+	/** The Agent's voice (`prompts/agent-voice.md`, '' when missing): shared with the Brief interview. */
+	voice?: string;
 };
 
 /** The deps both routes give a turn: the skill file, the series store, and Notion when a key is set. */
 export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'], notion: NotionApi | null, series?: AgentChatDeps['series']): Promise<AgentChatDeps> {
-	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion, series };
+	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion, series, voice: await readAgentVoice() };
 }
 
 /** The project's model connection as an AI SDK model (any OpenAI-compatible provider). */
@@ -123,6 +126,7 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 
 	const system = [
 		'You are the Agent in Creative Studio Pro, running the story-interview skill below. Keep it short: at most three rounds of questions, and decide anything with a sensible default.',
+		'The chat opens with a short summary of the project and "What do you want to work on?". Their answer leads: work on that, in names (people, scenes and shots by their titles, a code in brackets at most), and never mention scores, dimensions or stage ids. When they pick one of the next things offered, start on it. Run the skill\'s idea-and-directions steps only when they want a new story or show. When they settle something ("yes", "love it", "lock that"), confirm it in a line and end with one idea of your own, lightly, as the voice below describes.',
 		`Save the Cat sections: ${SAVE_THE_CAT.sections.join(', ')}. TV episode sections: ${TV_EPISODE.sections.join(', ')}.`,
 		'When asked for loglines (or pitches, or ideas for the show), call pitch_loglines with them, so they show as a card; keep your own text to a line.',
 		writer
@@ -137,6 +141,7 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 			? 'This request was said aloud in a Live chat: the voice handed it to you and will speak a short version of your answer. Do the work in this one turn without asking questions back; pick sensible defaults. Your reply and cards land on screen. You never spend credits or write outside the app; anything like that is a card the operator clicks.'
 			: '',
 		deps.skill,
+		deps.voice ?? '',
 		screenContext(project, readScreenState(screen))
 	].filter(Boolean).join('\n\n');
 

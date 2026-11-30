@@ -1,11 +1,12 @@
 import { json } from '@sveltejs/kit';
-import { convertToModelMessages, streamText, type UIMessage } from 'ai';
+import { convertToModelMessages, createUIMessageStreamResponse, streamText, type UIMessage } from 'ai';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { getNotionToken, getProjectRoot, getProjectStore, getSeriesParent, getSeriesStore, resolveProjectModel } from '$lib/server/config';
 import { ConversationStore, beginChatTurn, type Turn } from '$lib/server/conversation-store';
 import { createNotionApi } from '$lib/server/notion';
 import { agentChatTurn, chatModel, readAgentChatDeps } from '$lib/server/agent-chat';
+import { suggestionReply, suggestionStream } from '$lib/server/chat-opening';
 
 /**
  * The Agent's free chat (V1S-282) on the Vercel AI SDK: streamed replies through the project's model provider
@@ -25,6 +26,10 @@ export const POST: RequestHandler = async ({ params, request }) => {
 
 	// Live chat 2 (#89): every turn is saved in the project's conversation, and loads again on reload.
 	const turn = await beginChatTurn(new ConversationStore(getProjectRoot()), projectId.data, body.messages as Turn[], body.thread_id);
+
+	// "I don't know" to the opening: a few named next things from the project itself, no model call.
+	const suggestions = suggestionReply(project, body.messages as Turn[]);
+	if (suggestions) return createUIMessageStreamResponse({ stream: suggestionStream(suggestions, turn.stream) });
 
 	const token = await getNotionToken();
 	const setup = await agentChatTurn(project, body.screen, await readAgentChatDeps((id) => getSeriesStore().read(id), token ? createNotionApi(token) : null, { list: () => getSeriesStore().list(), parent: getSeriesParent() }));

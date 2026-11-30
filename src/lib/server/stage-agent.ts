@@ -250,6 +250,21 @@ export function fallbackQuestion(dimension: ConfidenceDimension): string {
 	return prompts[dimension];
 }
 
+/**
+ * The opening summary (Brief and Story chat): two or three plain sentences in names, written by the model from the
+ * project's facts in the Agent's voice. It never fails on the model: the same facts in plain sentences instead.
+ */
+export async function writeOpeningSummary(client: AgentModelClient, project: Project, context: StageAgentContext & { voice?: () => Promise<string> } = {}): Promise<string> {
+	const facts = openingFacts(project, context.cast ?? null);
+	try {
+		const voice = await (context.voice ?? readAgentVoice)();
+		const system = [OPENING_SYSTEM, context.screen ?? '', voice].filter(Boolean).join('\n\n');
+		return (await generateStructured(client, { system, maxOutputTokens: 600, timeoutMs: 60_000, prompt: `PROJECT FACTS:\n${JSON.stringify(openingBrief(facts), null, 2)}` }, (value) => openingSummarySchema.parse(value))).message;
+	} catch {
+		return plainOpeningSummary(facts);
+	}
+}
+
 export function createStageAgent(config: StageAgentConfig): StageAgent {
 	const baseURL = config.baseURL ?? LEGACY_KIMI_BASE_URL;
 	const client = config.client ?? createOpenAICompatibleClient({
@@ -266,16 +281,7 @@ export function createStageAgent(config: StageAgentConfig): StageAgent {
 		model: client.choice.model,
 		choice: client.choice,
 		async start(project, context = {}) {
-			const facts = openingFacts(project, context.cast ?? null);
-			let message: string;
-			try {
-				const screen = context.screen ? `\n\n${context.screen}` : '';
-				message = (await generateStructured(client, { system: await withVoice(`${OPENING_SYSTEM}${screen}`), maxOutputTokens: 600, timeoutMs: 45_000, prompt: `PROJECT FACTS:\n${JSON.stringify(openingBrief(facts), null, 2)}` }, (value) => openingSummarySchema.parse(value))).message;
-			} catch {
-				// The opening never fails on the model: the same facts, in plain sentences.
-				message = plainOpeningSummary(facts);
-			}
-			return { message, next_question: OPENING_QUESTION };
+			return { message: await writeOpeningSummary(client, project, { ...context, voice }), next_question: OPENING_QUESTION };
 		},
 		async evaluate(project, question, answer, screen = '', context = {}) {
 			const cast = context.cast ? `\n\nTHE SHOW'S PEOPLE AND PLACES:\n${JSON.stringify(context.cast)}` : '';

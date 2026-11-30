@@ -28,8 +28,8 @@ test('the stages come from the domain list, not from a list in the page', () => 
 	expect(page).not.toContain('workspaceTabs');
 });
 
-test('the docked Agent waits to be asked before it calls the model', () => {
-	expect(chat).toContain('if (open && !docked && loadedVersion !== project.version && !busy) void start(project);');
+test('the docked Agent waits to be asked before it calls the model, and a project with its story never starts the Brief', () => {
+	expect(chat).toContain('if (open && !docked && !storyOnly && loadedVersion !== project.version && !busy) void start(project);');
 });
 
 // Slice 3 (ADR 0008): Review Room keeps in step without a button.
