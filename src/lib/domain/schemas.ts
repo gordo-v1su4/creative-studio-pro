@@ -890,6 +890,7 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.beat_added.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.beat_removed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.take_tagged.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	z.object({ type: z.literal('project.take_trimmed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	// Agent model provider (V1S-117): override, first-run lock, explicit switch.
 	z.object({
 		type: z.literal('project.agent_model_set.v1'), event_id: idSchema,
@@ -1115,6 +1116,17 @@ export const setTakeTagsCommandSchema = z.object({
 	expected_version: z.number().int().nonnegative(),
 	take_id: idSchema,
 	tags: shotTagsSchema.nullable()
+});
+
+/** Set a video take's own trim (its in and out on the board), or clear either with null (the whole clip). A cut's
+ * entries keep their own trims and are never changed by this (Live chat 13: a spoken trim). */
+export const setTakeTrimCommandSchema = z.object({
+	command: z.literal('set_take_trim'),
+	project_id: idSchema,
+	expected_version: z.number().int().nonnegative(),
+	take_id: idSchema,
+	in_s: z.number().nonnegative().nullable(),
+	out_s: z.number().positive().nullable()
 });
 
 /** Take shots off the project with their takes; a shot a cut uses is refused. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { STEERING_TOOLS, parseSteering, shotsNamed, steer, steerStateOf, steeringBrief, steeringCommentary, type SteerState, type SteeringCall } from '../../src/lib/domain/live-steering';
+import { STEERING_TOOLS, movesHere, parseSteering, scenesNamed, shotsNamed, steer, steerStateOf, steeringBrief, steeringCommentary, type SteerState, type SteeringCall } from '../../src/lib/domain/live-steering';
 import { projectSchema, productionStateSchema, type Project } from '../../src/lib/domain/schemas';
 
 /** Live chat 8 (#95 / V1S-573): the voice's moves, read from the operator's words and checked against the app. */
@@ -32,11 +32,11 @@ const call = (name: SteeringCall['name'], args: Record<string, unknown> = {}): S
 const reason = (result: ReturnType<typeof steer>) => (result.ok ? null : result.reason);
 
 describe('the tool list holds only the moves', () => {
-	test('nine moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
-		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'mark_pick', 'undo']);
+	test('thirteen moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
+		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'undo']);
 		for (const tool of STEERING_TOOLS) expect(tool.type).toBe('function');
 		expect(JSON.stringify(STEERING_TOOLS)).not.toMatch(/render|notion|review room|higgsfield|credit/i);
-		expect(steeringBrief().split('\n')).toHaveLength(9);
+		expect(steeringBrief().split('\n')).toHaveLength(13);
 	});
 });
 
@@ -112,12 +112,77 @@ describe('open a shot', () => {
 
 describe('open a scene', () => {
 	test('by code on the canvas; undone by the board and the stage it was on', () => {
-		expect(steer(call('open_scene', { code: 'drp' }), state())).toEqual({ ok: true, action: [{ type: 'scene', group_id: 'g' }], undo: { actions: [{ type: 'scene', group_id: null }, { type: 'stage', stage: 'shots' }], what: 'opening scene DRP' }, say: 'Scene DRP is open on the canvas.' });
+		expect(steer(call('open_scene', { code: 'drp' }), state())).toEqual({ ok: true, action: [{ type: 'scene', group_id: 'g' }], undo: { actions: [{ type: 'scene', group_id: null }, { type: 'stage', stage: 'shots' }], what: 'opening scene DRP' }, say: 'Scene DRP, "The sealed drop", is open on the canvas.' });
 	});
 	test('refused: no such scene (with the nearest), no code, already open', () => {
 		expect(reason(steer(call('open_scene', { code: 'DRQ' }), state()))).toBe("I can't find a scene DRQ in TR130. The nearest is DRP.");
 		expect(reason(steer(call('open_scene', { code: '' }), state()))).toBe('Which scene? Say its code.');
 		expect(reason(steer(call('open_scene', { code: 'DRP' }), state({ scene_id: 'g' })))).toBe('Scene DRP is already open.');
+	});
+});
+
+describe('a scene named loosely (the call of 2026-11-30)', () => {
+	const scenes = [
+		{ group_id: 'g1', code: 'PCK', title: 'Red and the pickup deadline' },
+		{ group_id: 'g2', code: 'PTY', title: 'Amber at the wrong party' },
+		{ group_id: 'g3', code: 'DRP', title: 'The sealed drop and the hood' },
+		{ group_id: 'g4', code: 'RFS', title: 'The woods into the rainy roofs' }
+	];
+	const ids = (spoken: string) => scenesNamed(scenes, spoken).map((scene) => scene.code);
+	test('"PACK", "P C K", "pick", a stammer and a title word all find PCK', () => {
+		expect(ids('PCK')).toEqual(['PCK']);
+		expect(ids('PACK')).toEqual(['PCK']);
+		expect(ids('PICK')).toEqual(['PCK']);
+		expect(ids('PAPCAAPCK')).toEqual(['PCK']);
+		expect(ids('pickup')).toEqual(['PCK']);
+		expect(ids('party')).toEqual(['PTY']);
+		expect(ids('roofs')).toEqual(['RFS']);
+		expect(ids('drop')).toEqual(['DRP']);
+	});
+	test('nothing like it finds nothing', () => {
+		expect(ids('loglines')).toEqual([]);
+		expect(ids('XYZ')).toEqual([]);
+	});
+	test('steered: "PACK" opens PCK; two matches ask which', () => {
+		const s = state({ scenes });
+		expect(steer(call('open_scene', { code: 'PACK', loose: true }), s)).toMatchObject({ ok: true, action: [{ type: 'scene', group_id: 'g1' }], say: 'Scene PCK, "Red and the pickup deadline", is open on the canvas.' });
+		const both = state({ scenes: [...scenes, { group_id: 'g5', code: 'PKS', title: 'The parks' }] });
+		expect(reason(steer(call('open_scene', { code: 'PACKS' }), both))).toBe('2 scenes could be PACKS: PCK, "Red and the pickup deadline"; PKS, "The parks". Which one?');
+	});
+	test('a bare word that names no scene is not a move (it goes to the Agent)', () => {
+		const s = state({ scenes });
+		expect(movesHere(parseSteering('Open PACK.')!, s)).toBe(true);
+		expect(movesHere(parseSteering('Open loglines.')!, s)).toBe(false);
+		expect(movesHere(parseSteering('Open scene XYZ.')!, s)).toBe(true); // asked for a scene by name: refused, not handed on
+	});
+});
+
+describe('next and previous take', () => {
+	test('from the take on screen, skipping rejected takes, round the ends; undone by the take that was on screen', () => {
+		// Shot a: takes a1, a2 (the pick, on screen), a3, a4 (rejected).
+		expect(steer(call('next_take'), state())).toEqual({ ok: true, action: [{ type: 'take', card_id: 'a', take_id: 'a3' }], undo: { actions: [{ type: 'take', card_id: 'a', take_id: 'a2' }], what: 'showing take 3' }, say: 'Take 3 of 4 of DRP_0040.' });
+		expect(steer(call('previous_take'), state())).toMatchObject({ ok: true, action: [{ type: 'take', card_id: 'a', take_id: 'a1' }], say: 'Take 1 of 4 of DRP_0040.' });
+		expect(steer(call('next_take'), state({ take_id: 'a3' }))).toMatchObject({ action: [{ take_id: 'a1' }], say: 'Back to the first: take 1 of 4 of DRP_0040.' });
+		expect(steer(call('previous_take'), state({ take_id: 'a1' }))).toMatchObject({ action: [{ take_id: 'a3' }], say: 'Round to the last: take 3 of 4 of DRP_0040.' });
+		// The viewer closed: from the pick.
+		expect(steer(call('next_take'), state({ viewer: false, take_id: null }))).toMatchObject({ action: [{ take_id: 'a3' }] });
+		expect(steer(call('previous_take'), state({ take_id: 'a3' }))).toMatchObject({ action: [{ take_id: 'a2' }], say: 'Take 2 of 4 of DRP_0040, the pick.' });
+	});
+	test('refused: no shot open, no takes', () => {
+		expect(reason(steer(call('next_take'), state({ shot_id: null })))).toBe('No shot is open. Open one by its code first.');
+		expect(reason(steer(call('previous_take'), state({ shot_id: 'b', take_id: null })))).toBe('DRP_0050 has no takes yet.');
+	});
+});
+
+describe('next and previous shot', () => {
+	test('along the board; undone by the shot that was open', () => {
+		expect(steer(call('next_shot'), state())).toEqual({ ok: true, action: [{ type: 'shot', card_id: 'b' }], undo: { actions: [{ type: 'shot', card_id: 'a' }], what: 'opening DRP_0050' }, say: 'DRP_0050 is open, "Shot b".' });
+		expect(steer(call('previous_shot'), state({ shot_id: 'c', take_id: null }))).toMatchObject({ action: [{ type: 'shot', card_id: 'b' }] });
+		expect(steer(call('next_shot'), state({ shot_id: null, viewer: false, take_id: null }))).toMatchObject({ action: [{ type: 'shot', card_id: 'a' }] });
+	});
+	test('refused at the ends of the board', () => {
+		expect(reason(steer(call('previous_shot'), state()))).toBe('DRP_0040 is the first shot on the board.');
+		expect(reason(steer(call('next_shot'), state({ shot_id: 'd', take_id: null })))).toBe('VHS_0040 is the last shot on the board.');
 	});
 });
 
@@ -203,6 +268,23 @@ describe('reading the operator\'s words', () => {
 		['Undo that.', [call('undo')]],
 		['Go to Shots and open DRP_0040.', [call('go_to_stage', { stage: 'shots' }), call('open_shot', { code: 'DRP_0040' })]],
 		['Yeah, that looks good. Pause.', [call('pause')]],
+		// The call of 2026-11-30.
+		['Open PACK.', [call('open_scene', { code: 'PACK', loose: true })]],
+		['Open P C K', [call('open_scene', { code: 'PCK', loose: true })]],
+		['open P-C-K', [call('open_scene', { code: 'PCK', loose: true })]],
+		['Um, can we look at the P-C-K sequence', [call('open_scene', { code: 'PCK', loose: true })]],
+		['Go to the pack scene.', [call('open_scene', { code: 'PACK', loose: true })]],
+		['Open the PCK sequence', [call('open_scene', { code: 'PCK', loose: true })]],
+		['Next take.', [call('next_take')]],
+		['Show me the next take', [call('next_take')]],
+		['The other one.', [call('next_take')]],
+		['Previous take', [call('previous_take')]],
+		['Go back a take.', [call('previous_take')]],
+		['the take before', [call('previous_take')]],
+		['Next shot.', [call('next_shot')]],
+		['Go to the previous shot', [call('previous_shot')]],
+		['Next take then mark it', [call('next_take'), call('mark_pick')]],
+		['Open it.', null],
 		// Work for the Agent, not a move.
 		['Write the prompt for DRP_0040.', null],
 		['Open DRP_0040 and write its prompt.', null],

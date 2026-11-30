@@ -22,6 +22,8 @@ export const screenStateSchema = z.object({
 	scene_id: z.string().max(64).nullable().optional(),
 	/** The selected take: its asset id. */
 	take_id: z.string().max(64).nullable().optional(),
+	/** The viewer's playhead in the take on screen, in seconds into the take (Live chat 13: "look at this"). */
+	take_time_s: z.number().nonnegative().nullable().optional(),
 	/** The cut open on the Cut stage, the version shown, and the playhead in program seconds. */
 	cut: z.object({ cut_id: z.string().max(64), version: z.number().int().positive().nullable().optional(), time_s: z.number().nonnegative() }).nullable().optional()
 });

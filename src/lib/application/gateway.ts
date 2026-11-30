@@ -27,6 +27,7 @@ import {
 	addBeatCommandSchema,
 	removeBeatsCommandSchema,
 	setTakeTagsCommandSchema,
+	setTakeTrimCommandSchema,
 	linkDraftJobsCommandSchema
 } from '$lib/domain/schemas';
 import { applyForceAdvance, applyInterviewRound, evaluateInterviewRound, applyBriefLock, isCurrentBriefLocked, isInterviewStage } from '$lib/domain/gates';
@@ -39,6 +40,7 @@ import { applySetShotReferences } from '$lib/domain/shot-references';
 import { applyRewire } from '$lib/domain/spine';
 import { applyAddBeat, applyAddTake, applyRemoveBeats } from '$lib/domain/media';
 import { applySetTakeTags } from '$lib/domain/shot-tags';
+import { applySetTakeTrim } from '$lib/domain/takes';
 import { applyRecordGeneration, applySettleGeneration } from '$lib/domain/animate';
 import { applyLinkJobs } from '$lib/domain/job-links';
 import type { Generation, ProductionAsset, StillSend, StoryCard, TrailerHouse } from '$lib/domain/schemas';
@@ -190,6 +192,8 @@ export class ProjectCommandGateway {
 				return this.removeBeats(raw);
 			case 'set_take_tags':
 				return this.setTakeTags(raw);
+			case 'set_take_trim':
+				return this.setTakeTrim(raw);
 			case 'set_project_model':
 				return this.setProjectModel(raw);
 			case 'lock_project_model':
@@ -417,6 +421,12 @@ export class ProjectCommandGateway {
 		const parsed = setTakeTagsCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
 		return this.updateBoard(parsed.data, (production) => applySetTakeTags(production, parsed.data.take_id, parsed.data.tags), 'project.take_tagged.v1');
+	}
+
+	async setTakeTrim(raw: unknown): Promise<CommandOutcome<Project>> {
+		const parsed = setTakeTrimCommandSchema.safeParse(raw);
+		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
+		return this.updateBoard(parsed.data, (production) => applySetTakeTrim(production, parsed.data.take_id, parsed.data.in_s, parsed.data.out_s), 'project.take_trimmed.v1');
 	}
 
 	async removeBeats(raw: unknown): Promise<CommandOutcome<Project>> {

@@ -2,6 +2,9 @@ import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type Liv
 import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
 import { parseSteering } from '$lib/domain/live-steering';
 import { isWatchAsk, watchRefusal } from '$lib/domain/live-watch';
+import { cutSpoken, isCutAsk, isLookAsk, lookRefusal, type CutCard } from '$lib/domain/live-look';
+import { followScreen, followStart, screenAppend, screenLine, type FollowState } from '$lib/domain/live-screen';
+import type { ScreenState } from '$lib/domain/screen-context';
 import { buildStoryOpener, loglineChoice, loglinePickCommentary } from '$lib/domain/front-door';
 import { isLoglinesCard, type LoglinesCard } from '$lib/domain/logline-card';
 import { ui } from '$lib/ui/app-state.svelte';
@@ -30,6 +33,11 @@ import { liveSteering } from '$lib/ui/live-steering.svelte';
  * Steering (ticket 8 #95 / V1S-573): GPT-Live has no tools of its own, so a move is handed over the same way. When
  * the operator's words are a move (`parseSteering`), the app does it at once (ui/live-steering) and the commentary
  * says what happened; the Agent is not called.
+ *
+ * Following the screen (ticket 13 #101 / V1S-578): while the call is on, what's on screen is read four times a
+ * second, and once it has held still for a second (and nothing plays) its line goes to the session with
+ * `session.instructions.append`. "What's in this shot?" sends the frame on screen to the Agent (the look route), and
+ * "find a better place to cut" the cut point (the cut route), whose trim is applied here as an undoable move.
  */
 export type LiveState = 'off' | 'connecting' | 'on' | 'closing';
 
@@ -46,6 +54,8 @@ const LAND_WAIT_OPEN_MS = 60_000;
 const DELEGATION_WAIT_MS = 200_000;
 /** A watch job (ticket 9) reads stills, which a slow model takes longer over; the server gives up at 240 s. */
 const WATCH_WAIT_MS = 270_000;
+/** How often what's on screen is read during a call. */
+const FOLLOW_TICK_MS = 250;
 
 class LiveChat {
 	available = $state(false);
@@ -84,6 +94,11 @@ class LiveChat {
 	private landing = new Map<string, () => void>();
 	/** The thread the open Story chat shows (null when none is open). */
 	private shownThread: string | null = null;
+	/** Following the screen: the line the session last heard, and the timer that reads the screen. */
+	private follow: FollowState | null = null;
+	private followTimer: ReturnType<typeof setInterval> | null = null;
+	private openedLine: string | null = null;
+	private lines = 0;
 
 	get warning() { return this.todayUsd >= this.warnUsd && this.warnUsd > 0; }
 
@@ -143,13 +158,15 @@ class LiveChat {
 			if (stale()) return dropOwn();
 			const response = await fetch(`/api/projects/${projectId}/live-chat`, {
 				method: 'POST', headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ sdp: peer.localDescription?.sdp, screen: screenNow.payload() })
+				body: JSON.stringify({ sdp: peer.localDescription?.sdp, screen: this.screen() })
 			});
 			const result = await response.json().catch(() => null) as { ok: boolean; data?: { session_id: string; sdp: string; thread_id: string; today_usd: number }; error?: { message: string } } | null;
 			// Turned off while the session was opening: the session was never connected, so OpenAI ends it; the
 			// ledger already holds its 15 s start.
 			if (stale()) return dropOwn();
 			if (!result?.ok || !result.data) throw new Error(result?.error?.message ?? `Live chat could not start (${response.status})`);
+			// The session opened knowing this screen; the follower sends only what changes after it.
+			this.openedLine = this.lineNow();
 			this.sessionId = result.data.session_id;
 			this.threadId = result.data.thread_id;
 			this.todayUsd = result.data.today_usd;
@@ -190,6 +207,9 @@ class LiveChat {
 
 	private release() {
 		if (this.quietTimer) clearInterval(this.quietTimer);
+		if (this.followTimer) clearInterval(this.followTimer);
+		this.followTimer = null;
+		this.follow = null;
 		if (this.saveTimer) clearTimeout(this.saveTimer);
 		this.quietTimer = this.saveTimer = null;
 		this.resolveClosed = null;
@@ -205,7 +225,7 @@ class LiveChat {
 		this.state = 'off';
 	}
 
-	private send(event: Record<string, unknown>) {
+	private send(event: object) {
 		if (this.channel?.readyState === 'open') this.channel.send(JSON.stringify(event));
 	}
 
@@ -218,6 +238,8 @@ class LiveChat {
 				this.lastSpeechAt = Date.now();
 				// A job the Agent is still on isn't quiet: the call stays up however long it takes.
 				this.quietTimer = setInterval(() => { if (!this.working && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
+				this.follow = followStart(this.openedLine, Date.now());
+				this.followTimer = setInterval(() => this.followTick(), FOLLOW_TICK_MS);
 				return;
 			case 'session.delegation.created':
 				if (event.delegation?.id) void this.delegate(event.delegation.id, (event as { offset_ms?: unknown }).offset_ms);
@@ -238,6 +260,26 @@ class LiveChat {
 			this.lastSpeechAt = Date.now();
 			if (!this.saveTimer) this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.saveTurns(); }, SAVE_AFTER_MS);
 		}
+	}
+
+	/** What's on screen, with the viewer's playhead in the take on screen. */
+	private screen(): ScreenState {
+		const payload = screenNow.payload();
+		const playback = liveSteering.playback();
+		return { ...payload, take_time_s: payload.take_id && playback?.surface === 'viewer' ? Math.max(0, playback.time_s) : null };
+	}
+
+	private lineNow(): string | null {
+		const project = liveSteering.project();
+		return project ? screenLine(project, this.screen()) : null;
+	}
+
+	/** One read of the screen; a line that has settled goes to the session. */
+	private followTick() {
+		if (!this.follow || this.state !== 'on') return;
+		const { state, send } = followScreen(this.follow, { line: this.lineNow(), playing: liveSteering.playback()?.playing ?? false, now: Date.now() });
+		this.follow = state;
+		if (send) this.send(screenAppend(send, `csp_screen_${++this.lines}`));
 	}
 
 	/** The Story chat reports what it shows; a delegated turn among them has landed. */
@@ -280,24 +322,33 @@ class LiveChat {
 			if (!task) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
 			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
 			const moves = parseSteering(task);
-			if (moves) return answer(await liveSteering.run(moves));
+			if (moves && liveSteering.knows(moves)) return answer(await liveSteering.run(moves));
 			// "The second one" (ticket 10): a pick from the newest loglines card builds the story, as the typed pick does.
 			const choice = loglineChoice(task);
 			const picked = choice === null ? null : await this.pickLogline(projectId, choice);
 			if (picked) return answer(picked);
-			// "Let me watch it" (ticket 9): the stretch of the cut around the playhead goes to the Agent as stills.
-			const watch = isWatchAsk(task);
-			const response = await fetch(`/api/projects/${projectId}/live-chat/${watch ? 'watch' : 'delegate'}`, {
-				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(watch ? WATCH_WAIT_MS : DELEGATION_WAIT_MS),
-				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen: screenNow.payload() })
+			// Pictures (tickets 9 and 13): a cut point ("find a better place to cut"), the frame on screen ("what's in
+			// this shot?"), or the stretch of the cut around the playhead ("let me watch it") go to the Agent as stills.
+			const screen = this.screen();
+			const route = isCutAsk(task) ? 'cut'
+				: isLookAsk(task) || (isWatchAsk(task) && screen.stage !== 'cut' && !!(screen.shot_id || screen.take_id)) ? 'look'
+					: isWatchAsk(task) ? 'watch' : 'delegate';
+			const response = await fetch(`/api/projects/${projectId}/live-chat/${route}`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(route === 'delegate' ? DELEGATION_WAIT_MS : WATCH_WAIT_MS),
+				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen })
 			});
-			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number }; error?: { message: string; code?: string } } | null;
+			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number; card?: CutCard }; error?: { message: string; code?: string } } | null;
 			if (attempt !== this.attempt) return;
-			if (watch && (result?.error?.code === 'NO_IMAGES' || result?.error?.code === 'NO_CUT')) return answer(watchRefusal(result.error.message));
+			const refused = result?.error?.code;
+			if (route === 'watch' && (refused === 'NO_IMAGES' || refused === 'NO_CUT')) return answer(watchRefusal(result!.error!.message));
+			if ((route === 'look' || route === 'cut') && (refused === 'NO_IMAGES' || refused === 'NO_FRAME' || refused === 'NO_CUT_POINT')) return answer(lookRefusal(result!.error!.message));
 			if (!result?.ok || !result.data) return answer(commentaryFor({ ok: false, error: result?.error?.message ?? `the request failed (${response.status})` }));
 			const landing = this.landed(result.data.turn.id);
 			this.savedTurns += 1; // the open Story chat reloads its thread, then reports what it shows
-			answer(commentaryFor({ ok: true, summary: result.data.summary, cards: result.data.cards, landed: await landing }));
+			// A better cut point is applied at once, as an undoable move on the takes' own trims.
+			const card = result.data.card;
+			const summary = card ? cutSpoken(card, card.trims.length ? await liveSteering.trim(card.trims) : null) : result.data.summary;
+			answer(commentaryFor({ ok: true, summary, cards: result.data.cards, landed: await landing }));
 		} catch (cause) {
 			answer(commentaryFor({ ok: false, error: (cause as { name?: string })?.name === 'TimeoutError' ? 'it took too long' : cause instanceof Error ? cause.message : String(cause) }));
 		} finally {

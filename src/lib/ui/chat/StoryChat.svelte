@@ -13,10 +13,12 @@
 	import ReviewNotes from './ReviewNotes.svelte';
 	import { answerNote, isStoryReview, takeNoteAsk, type ReviewNote, type StoryReview } from '$lib/domain/story-review';
 	import VerdictCard from './VerdictCard.svelte';
+	import CutCard from './CutCard.svelte';
 	import { storyLive } from './story-live.svelte';
 	import { onPage, pageNote } from '$lib/domain/story-live';
 	import { chatMarkdown } from '$lib/domain/chat-markdown';
 	import { isVerdictCard } from '$lib/domain/live-watch';
+	import { isCutCard } from '$lib/domain/live-look';
 	import ThinkingLine from './ThinkingLine.svelte';
 	import { agentActivity } from '$lib/domain/agent-activity';
 	import { liveChat } from './live-chat.svelte';
@@ -227,6 +229,8 @@
 						{/if}
 					{:else if part.type === 'data-verdict' && isVerdictCard((part as { data?: unknown }).data)}
 						<VerdictCard card={(part as { data: import('$lib/domain/live-watch').VerdictCard }).data} />
+					{:else if part.type === 'data-cut' && isCutCard((part as { data?: unknown }).data)}
+						<CutCard card={(part as { data: import('$lib/domain/live-look').CutCard }).data} />
 					{:else if isLoglinesPart(part)}
 						<LoglinesCard card={part.output} />
 					{:else if part.type === 'tool-pitch_loglines'}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EDIT_VOCAB } from './live-look';
 
 /**
  * Live chat 9 (#96 / V1S-574, ADR 0014): "let me watch it". The voice hands over a watch job; the app takes stills
@@ -74,7 +75,7 @@ export function watchPrompt(input: { cut: string; from_s: number; to_s: number; 
 	].filter(Boolean).join('\n');
 }
 
-export const WATCH_SYSTEM = 'You are the Agent of Creative Studio Pro, the director\'s editor. You are watching a stretch of the cut from its stills. Be specific and brief, use the house names (show, episode, scene, shot codes, take, pick, cut), and never invent a shot code.';
+export const WATCH_SYSTEM = `You are the Agent of Creative Studio Pro, the director's editor. You are watching a stretch of the cut from its stills. Be specific and brief, use the house names (show, episode, scene, shot codes, take, pick, cut), and never invent a shot code. ${EDIT_VOCAB}`;
 
 /** What the voice is told when the app can't watch (no cut open, a model that can't see): plainly, no retry offer. */
 export const watchRefusal = (message: string) => `The app can't watch it: ${message.slice(0, 400)}. Tell the operator that plainly, in a sentence.`;
