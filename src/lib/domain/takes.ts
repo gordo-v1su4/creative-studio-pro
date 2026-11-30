@@ -81,3 +81,31 @@ export function applyRestoreTake(production: ProductionState, takeId: string): T
 	if (!take) return { ok: false, message: `Take ${takeId} not found` };
 	return { ok: true, production: withRejected(production, takeId, false) };
 }
+
+/** A trim shorter than this is refused: nothing would be left to play. */
+export const MIN_TRIM_S = 0.2;
+
+/**
+ * Set a video take's own trim (Live chat 13): the in and out the board and a selection play, null for the whole
+ * clip. Held inside the take's length when it is known. A cut keeps its own trims; this never changes one.
+ */
+export function applySetTakeTrim(production: ProductionState, takeId: string, inS: number | null, outS: number | null): TakeResult {
+	const take = production.assets.find((asset) => asset.asset_id === takeId);
+	if (!take) return { ok: false, message: `Take ${takeId} not on this project` };
+	if (take.kind !== 'video') return { ok: false, message: 'Only a video take has a trim' };
+	const length = take.duration_s ?? null;
+	if (length !== null && ((inS ?? 0) >= length || (outS !== null && outS > length + 0.05))) return { ok: false, message: `That trim is outside the take (${length.toFixed(2)} s long)` };
+	const end = outS ?? length;
+	if (end !== null && end - (inS ?? 0) < MIN_TRIM_S) return { ok: false, message: 'That trim leaves almost nothing of the take' };
+	return {
+		ok: true,
+		production: {
+			...production,
+			assets: production.assets.map((asset) => {
+				if (asset.asset_id !== takeId) return asset;
+				const { in_s: _in, out_s: _out, ...rest } = asset;
+				return { ...rest, ...(inS !== null && inS > 0 ? { in_s: inS } : {}), ...(outS !== null && (length === null || outS < length) ? { out_s: outS } : {}) };
+			})
+		}
+	};
+}

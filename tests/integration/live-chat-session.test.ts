@@ -193,5 +193,5 @@ test('the voice is given only the steering moves, each handed to the app (Live c
 	const text = liveInstructions(PROMPT, { show: 'BLR', project: 'TR130', stage: 'Cut', screen_context: '' });
 	expect(text).not.toContain('{{steering}}');
 	const moves = text.split('These are the only moves:\n\n')[1].split('\n\n')[0].split('\n');
-	expect(moves.map((line) => line.split(':')[0])).toEqual(['- play', '- pause', '- seek', '- go to stage', '- open shot', '- open scene', '- select take', '- mark pick', '- undo']);
+	expect(moves.map((line) => line.split(':')[0])).toEqual(['- play', '- pause', '- seek', '- go to stage', '- open shot', '- open scene', '- select take', '- next take', '- previous take', '- next shot', '- previous shot', '- mark pick', '- undo']);
 });

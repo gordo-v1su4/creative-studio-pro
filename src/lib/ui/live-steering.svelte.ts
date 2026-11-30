@@ -1,7 +1,8 @@
 import { tick } from 'svelte';
 import type { Project } from '$lib/domain/schemas';
 import type { StageId, WorkspaceTab } from '$lib/domain/stages';
-import { steer, steerStateOf, steeringCommentary, type SteerAction, type SteerPlayback, type SteerResult, type SteerUndo, type SteeringCall } from '$lib/domain/live-steering';
+import { movesHere, steer, steerStateOf, steeringCommentary, type SteerAction, type SteerPlayback, type SteerResult, type SteerUndo, type SteeringCall } from '$lib/domain/live-steering';
+import type { TakeTrim } from '$lib/domain/live-look';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 
 /**
@@ -34,6 +35,8 @@ type Handlers = {
 	take: (cardId: string, takeId: string | null) => void;
 	/** Sets the pick; false when it was not saved. */
 	pick: (cardId: string, takeId: string) => Promise<boolean>;
+	/** Sets a video take's own trim (null: the whole clip); false when it was not saved. */
+	trim: (takeId: string, inS: number | null, outS: number | null) => Promise<boolean>;
 };
 
 /** How many moves can be undone in a row. */
@@ -63,7 +66,11 @@ class LiveSteering {
 	/** Forgets the undo history (a new call, another project). */
 	reset() { this.undos = []; this.last = null; }
 
-	private playback(): SteerPlayback | null {
+	/** The project on screen, or null with none open. */
+	project(): Project | null { return this.handlers.project?.() ?? null; }
+
+	/** What is playing now, if anything (the newest player). */
+	playback(): SteerPlayback | null {
 		const player = this.players.at(-1);
 		return player ? { surface: player.surface, playing: player.playing(), time_s: player.time(), length_s: player.length() } : null;
 	}
@@ -74,6 +81,31 @@ class LiveSteering {
 		if (!project) return null;
 		const viewer = this.handlers.viewer?.() ?? false;
 		return steerStateOf(project, { stage: screenNow.stage, shot_id: screenNow.shotId, scene_id: screenNow.sceneId, take_id: viewer ? screenNow.takeId : null, viewer }, this.playback(), this.undos.at(-1) ?? null);
+	}
+
+	/** Whether the words read as moves are moves here (a loose scene name that names no scene is work for the Agent). */
+	knows(calls: SteeringCall[]): boolean { return movesHere(calls, this.state()); }
+
+	/**
+	 * A better cut point from the Agent (Live chat 13): each take's new trim, saved on the board, undone together by
+	 * "undo that". True once all are saved; on a failure the ones already saved are put back.
+	 */
+	async trim(trims: TakeTrim[]): Promise<boolean> {
+		if (!trims.length) return false;
+		const after: SteerAction[] = trims.map((trim) => ({ type: 'trim', take_id: trim.take_id, ...trim.after }));
+		const before: SteerAction[] = trims.map((trim) => ({ type: 'trim', take_id: trim.take_id, ...trim.before }));
+		for (const [i, action] of after.entries()) {
+			if ((await this.apply([action])) !== true) { await this.apply(before.slice(0, i)); return false; }
+		}
+		this.undos = [...this.undos, { actions: before, what: `the trim of ${trims.map((trim) => trim.code).join(' and ')}` }].slice(-UNDO_DEPTH);
+		this.show(`Trimmed ${trims.map((trim) => `${trim.code} to ${trim.now.toFixed(2)} s`).join(', ')}.`);
+		return true;
+	}
+
+	private show(text: string) {
+		this.last = text;
+		if (this.lastTimer) clearTimeout(this.lastTimer);
+		this.lastTimer = setTimeout(() => { this.last = null; }, SHOWN_MS);
 	}
 
 	/** The moves in order, each checked against the state the one before it left; stops at the first refusal. */
@@ -91,9 +123,7 @@ class LiveSteering {
 			results.push(result);
 			if (!result.ok) break;
 		}
-		this.last = results.map((result) => (result.ok ? result.say : result.reason)).join(' ');
-		if (this.lastTimer) clearTimeout(this.lastTimer);
-		this.lastTimer = setTimeout(() => { this.last = null; }, SHOWN_MS);
+		this.show(results.map((result) => (result.ok ? result.say : result.reason)).join(' '));
 		return steeringCommentary(results);
 	}
 
@@ -131,6 +161,10 @@ class LiveSteering {
 				case 'pick':
 					if (!h.pick) return 'The Shots work area is not on screen, so the pick was not set.';
 					if (!(await h.pick(action.card_id, action.take_id))) return 'The pick did not save.';
+					break;
+				case 'trim':
+					if (!h.trim) return 'No project is open, so the trim was not set.';
+					if (!(await h.trim(action.take_id, action.in_s, action.out_s))) return 'The trim did not save.';
 					break;
 			}
 			await tick();

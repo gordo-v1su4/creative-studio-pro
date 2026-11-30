@@ -815,7 +815,17 @@
 			liveSteering.provide('project', () => (doorShown ? null : activeProject)),
 			liveSteering.provide('stage', (stage) => { viewsOpen = false; openStage(stage); }),
 			liveSteering.provide('view', (tab) => openWorkspace(tab)),
-			liveSteering.provide('scene', (groupId) => { openWorkspace('canvas'); showGroup(groupId ?? MAIN_GROUP); })
+			liveSteering.provide('scene', (groupId) => { openWorkspace('canvas'); showGroup(groupId ?? MAIN_GROUP); }),
+			// Live chat 13: a better cut point sets the takes' own trims (a saved cut keeps its own).
+			liveSteering.provide('trim', async (takeId, inS, outS) => {
+				const project = activeProject;
+				if (!project) return false;
+				const result = await fetch(`/api/projects/${project.project_id}/board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ command: 'set_take_trim', expected_version: project.version, take_id: takeId, in_s: inS, out_s: outS }) })
+					.then((response) => response.json()).catch(() => null) as { ok: boolean; data?: Project } | null;
+				if (!result?.ok || !result.data) return false;
+				adoptProject(result.data, layout);
+				return true;
+			})
 		];
 		return () => off.forEach((undo) => undo());
 	});
