@@ -11,7 +11,8 @@ import { idSchema } from '$lib/domain/schemas';
  * "New chat" starts a fresh thread and keeps the old ones. Stored inside the project's folder:
  * `<project>/conversation/index.json` (the current thread and the list) and `threads/<id>.json`.
  */
-export type TurnMetadata = { spoken?: boolean; at?: string };
+/** `delegated`: an Agent turn Live chat handed over (its delegation id, ticket 7). */
+export type TurnMetadata = { spoken?: boolean; delegated?: string; at?: string };
 export type Turn = UIMessage<TurnMetadata>;
 export type ThreadSummary = { thread_id: string; started_at: string; turns: number };
 export type Thread = { thread_id: string; started_at: string; turns: Turn[] };

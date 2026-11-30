@@ -1,0 +1,119 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { stepCountIs, tool, type LanguageModel, type ToolSet } from 'ai';
+import { z } from 'zod';
+import type { Project } from '$lib/domain/schemas';
+import { SAVE_THE_CAT, TV_EPISODE } from '$lib/domain/structures';
+import { readScreenState, screenContext } from '$lib/domain/screen-context';
+import { loglinesCard } from '$lib/domain/logline-card';
+import type { NotionApi } from './notion';
+import type { ModelConnection } from './model-provider';
+import type { SeriesRecord } from './series';
+import { createStoryWriter, notionUrl } from './story-writer';
+import { episodeOutlineInput, sceneInput, storyBeatInput } from './story-cards';
+
+/**
+ * One Agent chat turn's brief and tools (V1S-282, V1S-324, V1S-569), shared by the typed Story chat
+ * (`agent/chat`) and by Live chat's delegated turns (ticket 7 #94 / V1S-572), so a request behaves the same spoken or
+ * typed: the same skill, rules, screen context and tools.
+ *
+ * Every tool here only reads or hands back a card. Nothing spends credits or writes outside the app: Notion writes
+ * are cards the operator clicks (the write route), loglines are a card, and there are no render tools.
+ */
+export const AGENT_CHAT_TOOLS = ['read_series', 'pitch_loglines', 'write_story_beat', 'write_episode_outline', 'write_scene'] as const;
+
+/** The story-interview skill, the Agent chat's brief. */
+export const AGENT_CHAT_SKILL = join(process.cwd(), '.agents', 'skills', 'story-interview', 'SKILL.md');
+
+export type AgentChatDeps = {
+	/** The story-interview skill's text ('' when missing). */
+	skill: string;
+	readSeries: (seriesId: string) => Promise<SeriesRecord | null>;
+	/** The Notion API when a key is set, else null (then no card tools: the Agent hands back Markdown). */
+	notion: NotionApi | null;
+};
+
+/** The deps both routes give a turn: the skill file, the series store, and Notion when a key is set. */
+export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'], notion: NotionApi | null): Promise<AgentChatDeps> {
+	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion };
+}
+
+/** The project's model connection as an AI SDK model (any OpenAI-compatible provider). */
+export function chatModel(connection: ModelConnection): LanguageModel {
+	return createOpenAICompatible({ name: connection.choice.provider, apiKey: connection.apiKey, baseURL: connection.baseURL })(connection.choice.model);
+}
+
+export const loglinesInput = z.object({
+	pitches: z.array(z.object({
+		logline: z.string().trim().min(1).max(400),
+		description: z.string().trim().max(800).optional()
+	})).min(1).max(5)
+});
+
+/** The system prompt and tools for one turn. `delegated`: the turn came from Live chat, so its reply is also spoken. */
+export async function agentChatTurn(project: Project, screen: unknown, deps: AgentChatDeps, options: { delegated?: boolean } = {}) {
+	const seriesId = project.series?.series_id ?? null;
+	const record = seriesId ? await deps.readSeries(seriesId) : null;
+	const writer = record && deps.notion ? createStoryWriter({ api: deps.notion, record, episodePageId: project.series?.episode_page_id ?? null }) : null;
+
+	const tools: ToolSet = {
+		pitch_loglines: tool({
+			description: 'Pitch loglines (three unless asked otherwise): each one sentence, with a line on how it plays. Shows as a card of loglines; nothing is saved or made.',
+			inputSchema: loglinesInput,
+			execute: async (input) => loglinesCard(input.pitches)
+		})
+	};
+	if (record) {
+		tools.read_series = tool({
+			description: 'Read the connected Notion series: the season story, its story beats by section (with page ids), every episode (page id, summary, outline), this episode\'s scenes (Action, Dialogue, linked story beats and references) and the References (exact names, @handles, kinds, page ids).',
+			inputSchema: z.object({}),
+			execute: async () => {
+				const fresh = (await deps.readSeries(record.series_id)) ?? record;
+				return {
+					title: fresh.title,
+					story: fresh.story?.text.slice(0, 12_000) ?? '',
+					story_beats: (fresh.story_beats?.beats ?? []).map((beat) => ({ page_id: beat.page_id, section: beat.section, order: beat.order, title: beat.title, summary: beat.summary, episode_page_ids: beat.episode_ids, scene_page_ids: beat.scene_ids })),
+					episodes: fresh.episodes.map((episode) => ({ page_id: episode.page_id, number: episode.number, title: episode.title, summary: episode.summary, outline: episode.outline ?? '', twist: episode.twist, cliffhanger: episode.cliffhanger, scenes: episode.scene_count, this_project: episode.page_id === project.series?.episode_page_id })),
+					this_episode_scenes: (project.series?.scenes ?? []).map((scene) => ({ page_id: scene.page_id, number: scene.number, title: scene.title, section: scene.act, summary: scene.summary, action: scene.story_beats, dialogue: scene.dialogue ?? '', location: scene.location, characters: scene.characters, story_beat_page_ids: scene.story_beat_ids ?? [], reference_page_ids: scene.reference_ids ?? [] })),
+					references: (fresh.references?.items ?? []).map((ref) => ({ page_id: ref.page_id, name: ref.name, kind: ref.kind, role: ref.role, handles: ref.handles }))
+				};
+			}
+		});
+	}
+	if (writer) {
+		// V1S-569 (ADR 0014): these write nothing. Each returns a card the operator clicks to write (agent/chat/write).
+		tools.write_story_beat = tool({
+			description: 'Propose a season story beat: new (omit page_id) or an update (page_id). One Save the Cat section; a one-sentence summary where one thing clearly happens. Shows as a card the operator writes to Notion.',
+			inputSchema: storyBeatInput,
+			execute: async (input) => writer.card({ tool: 'write_story_beat', input })
+		});
+		tools.write_episode_outline = tool({
+			description: 'Propose an episode\'s outline (its main story points in order, section-tagged, flashbacks marked) and optionally its summary, mid-episode twist and cliffhanger. Shows as a card the operator writes to Notion.',
+			inputSchema: episodeOutlineInput,
+			execute: async (input) => writer.card({ tool: 'write_episode_outline', input })
+		});
+		tools.write_scene = tool({
+			description: 'Propose a scene of THIS project\'s episode, new (omit page_id) or an update: name-only title, Scene # in tens, section, summary, Action (what happens, in order), Dialogue (one line each: SPEAKER (delivery): "line"), and links to its story beats and references by page id. Never codes. Shows as a card the operator writes to Notion.',
+			inputSchema: sceneInput,
+			execute: async (input) => writer.card({ tool: 'write_scene', input })
+		});
+	}
+
+	const system = [
+		'You are the Agent in Creative Studio Pro, running the story-interview skill below. Keep it short: at most three rounds of questions, and decide anything with a sensible default.',
+		`Save the Cat sections: ${SAVE_THE_CAT.sections.join(', ')}. TV episode sections: ${TV_EPISODE.sections.join(', ')}.`,
+		'When asked for loglines (or pitches, or ideas for the show), call pitch_loglines with them, so they show as a card; keep your own text to a line.',
+		writer
+			? `You can propose Notion writes with write_story_beat, write_episode_outline and write_scene (only this project's episode gets scenes). Each call shows the operator a card; nothing is written until they click Write to Notion on it, so never say a page was written. Call read_series first. Propose writes only after the user agrees to the structure; then propose everything, and end with a short line saying the cards are ready to write. Series page: ${notionUrl(record!.notion_root_id)}.`
+			: 'You cannot write to Notion from here (no Notion connection); finish with the filled structure as Markdown (season story beats by section, episode outlines, then this episode\'s scenes with Action and Dialogue) for the writer to put into the Notion template.',
+		record ? 'This project is an episode of a connected series: call read_series before suggesting changes to it.' : 'This project is not connected to a series; work from what the user tells you.',
+		options.delegated
+			? 'This request was said aloud in a Live chat: the voice handed it to you and will speak a short version of your answer. Do the work in this one turn without asking questions back; pick sensible defaults. Your reply and cards land on screen. You never spend credits or write outside the app; anything like that is a card the operator clicks.'
+			: '',
+		deps.skill,
+		screenContext(project, readScreenState(screen))
+	].filter(Boolean).join('\n\n');
+
+	return { system, tools, stopWhen: stepCountIs(writer ? 60 : 4) };
+}
