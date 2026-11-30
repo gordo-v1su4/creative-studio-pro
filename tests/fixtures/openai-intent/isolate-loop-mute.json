@@ -1,0 +1,35 @@
+{
+	"id": "chatcmpl-isolate",
+	"object": "chat.completion",
+	"created": 1796069000,
+	"model": "gpt-5-nano-2025-08-07",
+	"choices": [
+		{
+			"index": 0,
+			"message": {
+				"role": "assistant",
+				"content": "{\"agent\":false,\"moves\":[{\"name\":\"select_entries\",\"code\":null,\"stage\":null,\"take\":null,\"to_s\":null,\"by_s\":null,\"from\":47,\"to\":51,\"on\":null,\"query\":null,\"codes\":null},{\"name\":\"loop\",\"code\":null,\"stage\":null,\"take\":null,\"to_s\":null,\"by_s\":null,\"from\":null,\"to\":null,\"on\":true,\"query\":null,\"codes\":null},{\"name\":\"mute\",\"code\":null,\"stage\":null,\"take\":null,\"to_s\":null,\"by_s\":null,\"from\":null,\"to\":null,\"on\":true,\"query\":null,\"codes\":null}]}",
+				"refusal": null,
+				"annotations": []
+			},
+			"finish_reason": "stop"
+		}
+	],
+	"usage": {
+		"prompt_tokens": 4644,
+		"completion_tokens": 118,
+		"total_tokens": 4762,
+		"prompt_tokens_details": {
+			"cached_tokens": 4480,
+			"audio_tokens": 0
+		},
+		"completion_tokens_details": {
+			"reasoning_tokens": 0,
+			"audio_tokens": 0,
+			"accepted_prediction_tokens": 0,
+			"rejected_prediction_tokens": 0
+		}
+	},
+	"service_tier": "default",
+	"system_fingerprint": null
+}

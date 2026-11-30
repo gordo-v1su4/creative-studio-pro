@@ -1,8 +1,9 @@
 import { tick } from 'svelte';
 import type { Project } from '$lib/domain/schemas';
 import type { StageId, WorkspaceTab } from '$lib/domain/stages';
-import { movesHere, steer, steerStateOf, steeringCommentary, type SteerAction, type SteerPlayback, type SteerResult, type SteerUndo, type SteeringCall } from '$lib/domain/live-steering';
+import { joinUndos, movesHere, steer, steerStateOf, steeringCommentary, type SteerAction, type SteerEntry, type SteerPlayback, type SteerResult, type SteerUndo, type SteeringCall } from '$lib/domain/live-steering';
 import type { TakeTrim } from '$lib/domain/live-look';
+import { intentCatalog } from '$lib/domain/live-intent';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 
 /**
@@ -21,6 +22,14 @@ export type SteerPlayer = {
 	play: () => void;
 	pause: () => void;
 	seek: (seconds: number) => void;
+	/** Live chat 14, where the player has them: the loop, the sound, and the cut's entries and which are picked. */
+	looping?: () => boolean;
+	loop?: (on: boolean) => void;
+	muted?: () => boolean;
+	mute?: (on: boolean) => void;
+	entries?: () => SteerEntry[];
+	picked?: () => string[];
+	pick?: (ids: string[]) => void;
 };
 
 type Handlers = {
@@ -37,6 +46,8 @@ type Handlers = {
 	pick: (cardId: string, takeId: string) => Promise<boolean>;
 	/** Sets a video take's own trim (null: the whole clip); false when it was not saved. */
 	trim: (takeId: string, inS: number | null, outS: number | null) => Promise<boolean>;
+	/** Opens the cut on the Cut stage's Picture step (Live chat 14). */
+	cut: (cutId: string) => void;
 };
 
 /** How many moves can be undone in a row. */
@@ -72,7 +83,13 @@ class LiveSteering {
 	/** What is playing now, if anything (the newest player). */
 	playback(): SteerPlayback | null {
 		const player = this.players.at(-1);
-		return player ? { surface: player.surface, playing: player.playing(), time_s: player.time(), length_s: player.length() } : null;
+		if (!player) return null;
+		return {
+			surface: player.surface, playing: player.playing(), time_s: player.time(), length_s: player.length(),
+			...(player.looping ? { looping: player.looping() } : {}),
+			...(player.muted ? { muted: player.muted() } : {}),
+			...(player.entries ? { entries: player.entries(), picked: player.picked?.() ?? [] } : {})
+		};
 	}
 
 	/** The state a move is checked against, or null with no project open. */
@@ -80,7 +97,13 @@ class LiveSteering {
 		const project = this.handlers.project?.() ?? null;
 		if (!project) return null;
 		const viewer = this.handlers.viewer?.() ?? false;
-		return steerStateOf(project, { stage: screenNow.stage, shot_id: screenNow.shotId, scene_id: screenNow.sceneId, take_id: viewer ? screenNow.takeId : null, viewer }, this.playback(), this.undos.at(-1) ?? null);
+		return steerStateOf(project, { stage: screenNow.stage, shot_id: screenNow.shotId, scene_id: screenNow.sceneId, take_id: viewer ? screenNow.takeId : null, viewer, cut_id: screenNow.cut?.cut_id ?? null }, this.playback(), this.undos.at(-1) ?? null);
+	}
+
+	/** What can be acted on, for the fast model (Live chat 14), or null with no project open. */
+	catalog(): string | null {
+		const state = this.state();
+		return state ? intentCatalog(state) : null;
 	}
 
 	/** Whether the words read as moves are moves here (a loose scene name that names no scene is work for the Agent). */
@@ -108,9 +131,13 @@ class LiveSteering {
 		this.lastTimer = setTimeout(() => { this.last = null; }, SHOWN_MS);
 	}
 
-	/** The moves in order, each checked against the state the one before it left; stops at the first refusal. */
+	/**
+	 * The moves in order, each checked against the state the one before it left; stops at the first refusal. What one
+	 * ask did is one undo step ("select 47 to 51, loop it, mute": one "undo that" puts all three back).
+	 */
 	async run(calls: SteeringCall[]): Promise<string> {
 		const results: SteerResult[] = [];
+		const before = this.undos.length;
 		for (const call of calls) {
 			const state = this.state();
 			const result: SteerResult = state ? steer(call, state) : { ok: false, reason: 'No project is open.' };
@@ -118,11 +145,12 @@ class LiveSteering {
 				const applied = await this.apply(result.action);
 				if (applied !== true) { results.push({ ok: false, reason: applied }); break; }
 				if (result.undoing) this.undos.pop();
-				else if (result.undo) this.undos = [...this.undos, result.undo].slice(-UNDO_DEPTH);
+				else if (result.undo) this.undos = [...this.undos, result.undo];
 			}
 			results.push(result);
 			if (!result.ok) break;
 		}
+		this.undos = joinUndos(this.undos, before).slice(-UNDO_DEPTH);
 		this.show(results.map((result) => (result.ok ? result.say : result.reason)).join(' '));
 		return steeringCommentary(results);
 	}
@@ -165,6 +193,32 @@ class LiveSteering {
 				case 'trim':
 					if (!h.trim) return 'No project is open, so the trim was not set.';
 					if (!(await h.trim(action.take_id, action.in_s, action.out_s))) return 'The trim did not save.';
+					break;
+				case 'entries': {
+					const pick = this.players.at(-1)?.pick;
+					if (!pick) return 'The cut is not open any more.';
+					pick(action.ids);
+					break;
+				}
+				case 'loop': {
+					const loop = this.players.at(-1)?.loop;
+					if (!loop) return 'The cut is not open any more.';
+					loop(action.on);
+					break;
+				}
+				case 'mute': {
+					const mute = this.players.at(-1)?.mute;
+					if (!mute) return 'Nothing with sound is open any more.';
+					mute(action.on);
+					break;
+				}
+				case 'cut':
+					if (action.cut_id === null) break;
+					if (!h.cut) return 'The Cut stage is not on screen.';
+					h.cut(action.cut_id);
+					// The cut player mounts for the cut; wait for it before the next move (a seek, a loop) reaches it.
+					await tick();
+					await tick();
 					break;
 			}
 			await tick();

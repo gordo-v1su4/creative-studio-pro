@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { STEERING_TOOLS, movesHere, parseSteering, scenesNamed, shotsNamed, steer, steerStateOf, steeringBrief, steeringCommentary, type SteerState, type SteeringCall } from '../../src/lib/domain/live-steering';
+import { STEERING_TOOLS, joinUndos, movesHere, parseSteering, scenesNamed, shotsNamed, steer, steerStateOf, steeringBrief, steeringCommentary, type SteerState, type SteerUndo, type SteeringCall } from '../../src/lib/domain/live-steering';
 import { projectSchema, productionStateSchema, type Project } from '../../src/lib/domain/schemas';
 
 /** Live chat 8 (#95 / V1S-573): the voice's moves, read from the operator's words and checked against the app. */
@@ -32,11 +32,11 @@ const call = (name: SteeringCall['name'], args: Record<string, unknown> = {}): S
 const reason = (result: ReturnType<typeof steer>) => (result.ok ? null : result.reason);
 
 describe('the tool list holds only the moves', () => {
-	test('thirteen moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
-		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'undo']);
+	test('eighteen moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
+		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'find_shot', 'select_entries', 'loop', 'mute', 'latest_cut', 'undo']);
 		for (const tool of STEERING_TOOLS) expect(tool.type).toBe('function');
 		expect(JSON.stringify(STEERING_TOOLS)).not.toMatch(/render|notion|review room|higgsfield|credit/i);
-		expect(steeringBrief().split('\n')).toHaveLength(13);
+		expect(steeringBrief().split('\n')).toHaveLength(18);
 	});
 });
 
@@ -295,4 +295,147 @@ describe('reading the operator\'s words', () => {
 		['', null]
 	];
 	for (const [said, expected] of cases) test(JSON.stringify(said), () => expect(parseSteering(said)).toEqual(expected));
+});
+
+// --- Live chat 14 (#102 / V1S-579): find, entries, loop, mute, the latest cut ---------------------------------
+
+const shotRow = (card_id: string, code: string, title: string, beat = title, scene = '', tags = '') => ({ card_id, code, title, takes: [], pick_id: null, room_takes: [], rejected: [], beat, scene, tags });
+const party = [
+	shotRow('p1', 'BLR_TR130_PTY_0010', 'Amber at the party', 'Kai pours Amber into a cup at the party', 'PTY Amber at the wrong party'),
+	shotRow('k1', 'BLR_TR130_PCK_0010', 'Restraint slips', 'In the bathroom after the party Kai drinks the red Blood Rush vial', 'PCK Red and the pickup deadline'),
+	shotRow('k2', 'BLR_TR130_PCK_0020', 'Across the boundary', 'Kai lands on the far roof', 'PCK Red and the pickup deadline'),
+	shotRow('m1', 'BLR_TR130_TER_0010', 'The first tear', 'Mara cries a black tear in the mirror', 'TER The first tear and the bet', 'bathroom mirror; woman; black tear')
+];
+/** A cut of 55 entries: k1 is entry 47 (it plays at 92 s), each entry 2 s long. */
+const cutEntries = Array.from({ length: 55 }, (_, i) => ({ id: `e${i + 1}`, card_id: i === 46 ? 'k1' : i === 47 ? 'k2' : 'p1', start_s: i * 2 }));
+const cutPlayback = { surface: 'cut' as const, playing: false, time_s: 10, length_s: 110, looping: false, muted: false, entries: cutEntries, picked: [] as string[] };
+const cuts = [{ cut_id: 'c1', name: 'Cut 1', created_at: '2026-11-20T08:00:00.000Z' }, { cut_id: 'c3', name: 'Cut 3', created_at: '2026-11-29T08:00:00.000Z' }, { cut_id: 'c2', name: 'Cut 2', created_at: '2026-11-25T08:00:00.000Z' }];
+const onCut = (over: Partial<SteerState> = {}) => state({ stage: 'cut', viewer: false, shot_id: null, take_id: null, shots: party, playback: cutPlayback, cuts, cut_id: 'c1', ...over });
+
+describe('find a shot by what is in it', () => {
+	test('the words meet its title, what happens and its scene: in the cut playing it goes to that entry, picked', () => {
+		const result = steer(call('find_shot', { query: 'the part when he drinks the red vial in the bathroom' }), onCut());
+		expect(result).toEqual({
+			ok: true,
+			action: [{ type: 'entries', ids: ['e47'] }, { type: 'seek', to_s: 92 }],
+			undo: { actions: [{ type: 'entries', ids: [] }, { type: 'seek', to_s: 10 }], what: 'going to entry 47' },
+			say: 'Found it: entry 47, PCK_0010, "Restraint slips".'
+		});
+	});
+	test('the fast model\'s code wins over the words; off the cut it opens the shot, undone by what was open', () => {
+		const result = steer(call('find_shot', { query: 'the red vial', codes: ['PCK_0010'] }), state({ shots: party, shot_id: null, viewer: false }));
+		expect(result.ok && result.action).toEqual([{ type: 'shot', card_id: 'k1' }]);
+		expect(result.ok && result.say).toBe('Found it: PCK_0010, "Restraint slips", is open.');
+	});
+	test('a code no word of the ask supports is a guess: asked about, never opened', () => {
+		const bare = onCut({ shots: party.map((entry) => (entry.card_id === 'k1' ? { ...entry, beat: 'Restraint slips' } : entry)) });
+		expect(reason(steer(call('find_shot', { query: 'the vial in the bathroom', codes: ['PCK_0010'] }), bare))).toBe('I\'m not sure. Maybe PCK_0010, "Restraint slips"? Nothing in its name says so; say the code to open one.');
+	});
+	test('two close matches, or two codes, are asked between', () => {
+		expect(reason(steer(call('find_shot', { query: 'bathroom', codes: ['PCK_0010', 'TER_0010'] }), onCut()))).toBe('Two shots could be it: PCK_0010, "Restraint slips", or TER_0010, "The first tear". Which one?');
+		expect(reason(steer(call('find_shot', { query: 'the bathroom' }), onCut()))).toMatch(/^Two shots could be it: /);
+	});
+	test('refused: nothing like it, or nothing said', () => {
+		expect(reason(steer(call('find_shot', { query: 'the car chase on the bridge' }), onCut()))).toBe('I can\'t find a shot like "the car chase on the bridge" in TR130. Say a word from its title, or its code.');
+		expect(reason(steer(call('find_shot', {}), onCut()))).toBe('Which shot? Say what happens in it, or its code.');
+	});
+});
+
+describe('select a range of the cut', () => {
+	test('entries 47 to 51 are picked and the playhead goes to 47; undone by the picks and the playhead before', () => {
+		const result = steer(call('select_entries', { from: 47, to: 51 }), onCut());
+		expect(result).toEqual({
+			ok: true,
+			action: [{ type: 'entries', ids: ['e47', 'e48', 'e49', 'e50', 'e51'] }, { type: 'seek', to_s: 92 }],
+			undo: { actions: [{ type: 'entries', ids: [] }, { type: 'seek', to_s: 10 }], what: 'the selection of entries 47 to 51' },
+			say: 'Entries 47 to 51 are selected.'
+		});
+		expect(steer(call('select_entries', { from: 51, to: 47 }), onCut())).toEqual(result);
+		expect(steer(call('select_entries', { from: 3, to: 3 }), onCut()).ok && 'Entry 3 is selected.').toBeTruthy();
+	});
+	test('refused: past the end, or no cut open', () => {
+		expect(reason(steer(call('select_entries', { from: 50, to: 60 }), onCut()))).toBe('The cut has 55 entries; there\'s no entry 60.');
+		expect(reason(steer(call('select_entries', { from: 1, to: 2 }), state()))).toBe('No cut is open to select from. Open one on the Cut stage; its entries are numbered from 1.');
+	});
+});
+
+describe('loop', () => {
+	test('loops the picked entries, said back by their numbers; undone by turning it off', () => {
+		const picked = onCut({ playback: { ...cutPlayback, picked: ['e47', 'e48', 'e49', 'e50', 'e51'] } });
+		expect(steer(call('loop', { on: true }), picked)).toEqual({ ok: true, action: [{ type: 'loop', on: true }], undo: { actions: [{ type: 'loop', on: false }], what: 'the loop' }, say: 'Looping entries 47 to 51.' });
+		expect(steer(call('loop', {}), onCut()).ok && (steer(call('loop', {}), onCut()) as { say: string }).say).toBe('Looping the entry under the playhead.');
+	});
+	test('off, already on (no move, nothing to undo), and refused on the viewer', () => {
+		expect(steer(call('loop', { on: false }), onCut({ playback: { ...cutPlayback, looping: true } }))).toMatchObject({ ok: true, action: [{ type: 'loop', on: false }], say: 'Loop off.' });
+		expect(steer(call('loop', {}), onCut({ playback: { ...cutPlayback, looping: true } }))).toEqual({ ok: true, action: [], undo: null, say: 'Already looping the entry under the playhead.' });
+		expect(reason(steer(call('loop', {}), state()))).toBe('Only a cut or a selection loops. Open a cut on the Cut stage first.');
+	});
+});
+
+describe('mute and unmute', () => {
+	test('mutes, undone by the sound coming back; unmutes', () => {
+		expect(steer(call('mute', { on: true }), onCut())).toEqual({ ok: true, action: [{ type: 'mute', on: true }], undo: { actions: [{ type: 'mute', on: false }], what: 'the mute' }, say: 'Muted.' });
+		expect(steer(call('mute', { on: false }), onCut({ playback: { ...cutPlayback, muted: true } }))).toMatchObject({ ok: true, action: [{ type: 'mute', on: false }], say: 'Sound on.' });
+	});
+	test('already muted is no move; refused with no player that has sound', () => {
+		expect(steer(call('mute', {}), onCut({ playback: { ...cutPlayback, muted: true } }))).toEqual({ ok: true, action: [], undo: null, say: 'Already muted.' });
+		expect(reason(steer(call('mute', {}), state()))).toBe('Nothing with sound is open to mute.');
+		expect(reason(steer(call('mute', {}), state({ playback: null })))).toBe('Nothing with sound is open to mute.');
+	});
+});
+
+describe('go to the latest cut', () => {
+	test('the newest cut by when it was made, on Cut; undone by the cut and the stage before', () => {
+		expect(steer(call('latest_cut'), onCut({ stage: 'shots' }))).toEqual({
+			ok: true, action: [{ type: 'cut', cut_id: 'c3' }],
+			undo: { actions: [{ type: 'cut', cut_id: 'c1' }, { type: 'stage', stage: 'shots' }], what: 'opening Cut 3' },
+			say: 'Cut 3, the latest cut, is open on Cut.'
+		});
+	});
+	test('already open is no move; no cuts is refused', () => {
+		expect(steer(call('latest_cut'), onCut({ cut_id: 'c3' }))).toEqual({ ok: true, action: [], undo: null, say: 'Cut 3, the latest cut, is already open.' });
+		expect(reason(steer(call('latest_cut'), onCut({ cuts: [] })))).toBe('TR130 has no cuts yet. Make one from a selection on Shots.');
+	});
+	test('the state lists the project\'s cuts and the one open', () => {
+		const s = steerStateOf(project(), { ...screen, cut_id: 'c9' }, null, null);
+		expect(s.cuts).toEqual([]);
+		expect(s.cut_id).toBe('c9');
+		expect(s.shots[0]).toMatchObject({ beat: 'Kai a', scene: 'DRP The sealed drop', tags: '' });
+	});
+});
+
+describe('one ask is one undo step', () => {
+	test('the moves it added join, the last one undone first', () => {
+		const one: SteerUndo = { actions: [{ type: 'seek', to_s: 1 }], what: 'the move to 0:01' };
+		const select: SteerUndo = { actions: [{ type: 'entries', ids: [] }], what: 'the selection of entries 47 to 51' };
+		const loop: SteerUndo = { actions: [{ type: 'loop', on: false }], what: 'the loop' };
+		const mute: SteerUndo = { actions: [{ type: 'mute', on: false }], what: 'the mute' };
+		expect(joinUndos([one, select, loop, mute], 1)).toEqual([one, { actions: [{ type: 'mute', on: false }, { type: 'loop', on: false }, { type: 'entries', ids: [] }], what: 'the selection of entries 47 to 51, the loop and the mute' }]);
+		expect(joinUndos([one, select], 1)).toEqual([one, select]);
+	});
+});
+
+describe('reading the new moves from the operator\'s words', () => {
+	const cases: [string, SteeringCall[] | null][] = [
+		['Isolate entries forty-seven through fifty-one and loop it without sound.', [
+			{ name: 'select_entries', arguments: { from: 47, to: 51 } }, { name: 'loop', arguments: { on: true } }, { name: 'mute', arguments: { on: true } }
+		]],
+		['entries 47 to 51', [{ name: 'select_entries', arguments: { from: 47, to: 51 } }]],
+		['loop entries 3 to 5', [{ name: 'select_entries', arguments: { from: 3, to: 5 } }, { name: 'loop', arguments: { on: true } }]],
+		['Loop it.', [{ name: 'loop', arguments: { on: true } }]],
+		['Stop looping.', [{ name: 'loop', arguments: { on: false } }]],
+		['Mute.', [{ name: 'mute', arguments: { on: true } }]],
+		['Turn the sound back on.', [{ name: 'mute', arguments: { on: false } }]],
+		['Unmute it.', [{ name: 'mute', arguments: { on: false } }]],
+		['Go to the latest cut.', [{ name: 'latest_cut', arguments: {} }]],
+		['Can we open our most recent cut?', [{ name: 'latest_cut', arguments: {} }]],
+		// Natural speech the regex leaves to the fast model.
+		['find the part when he drinks the red vial in the bathroom', null]
+	];
+	for (const [said, expected] of cases) test(JSON.stringify(said), () => expect(parseSteering(said)).toEqual(expected));
+	test('"can we go to the cut, the latest cut" reads as a loose scene name that names no scene, so it is no move here', () => {
+		const calls = parseSteering('can we go to the cut, the latest cut')!;
+		expect(calls.map((entry) => entry.name)).toEqual(['open_scene']);
+		expect(movesHere(calls, onCut())).toBe(false);
+	});
 });

@@ -6,8 +6,11 @@ import { idSchema, type Project } from '$lib/domain/schemas';
 import { readScreenState, screenContext } from '$lib/domain/screen-context';
 import { STAGES } from '$lib/domain/stages';
 import { steeringBrief } from '$lib/domain/live-steering';
+import { intentCost, type IntentUsage } from '$lib/domain/live-intent';
 import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import type { ConversationStore, Turn } from './conversation-store';
+import type { SeriesRecord } from './series';
+import { seriesFor, storyBrief } from './story-brief';
 
 /**
  * Live chat (ADR 0014, ticket 6 #93 / V1S-571): the server side of turning a Live chat on and off.
@@ -24,17 +27,21 @@ import type { ConversationStore, Turn } from './conversation-store';
 export const LIVE_MODEL = 'gpt-live-1.1';
 export const LIVE_VOICE = 'gleam';
 
-type LiveFields = { show: string; project: string; stage: string; screen_context: string; steering?: string };
+type LiveFields = { show: string; project: string; stage: string; screen_context: string; steering?: string; story?: string };
+
+/** What the voice is told when the project is in no connected series (or the series has no story yet). */
+export const NO_STORY = 'This project is not in a connected series, so you have no story brief. For anything about the story, hand it to the Agent.';
 
 /**
  * The part of `prompts/live-chat.md` below its first `---`, with the `{{…}}` fields filled. `{{steering}}` is the
- * voice's moves (Live chat 8): the only things it may do itself, each handed to the app.
+ * voice's moves (Live chat 8): the only things it may do itself, each handed to the app. `{{story}}` is the story
+ * brief (Live chat 14).
  */
 export function liveInstructions(promptFile: string, fields: LiveFields): string {
 	const at = promptFile.indexOf('\n---\n');
 	const body = at >= 0 ? promptFile.slice(at + 5) : promptFile;
-	const filled: Required<LiveFields> = { steering: steeringBrief(), ...fields };
-	return body.replace(/\{\{(show|project|stage|screen_context|steering)\}\}/g, (_, key: keyof LiveFields) => filled[key]).trim() + '\n';
+	const filled: Required<LiveFields> = { steering: steeringBrief(), ...fields, story: fields.story || NO_STORY };
+	return body.replace(/\{\{(show|project|stage|screen_context|steering|story)\}\}/g, (_, key: keyof LiveFields) => filled[key]).trim() + '\n';
 }
 
 /** The fields for one project: its show (with code once there is one), its project code or title, and what's on screen. */
@@ -67,10 +74,18 @@ export function liveSessionRequest(instructions: string, sdp: string): LiveCreat
 
 const usageSchema = z.object({ active_seconds: z.number().nonnegative().default(0), paused_seconds: z.number().nonnegative().default(0) });
 const entrySchema = z.object({ project_id: z.string(), started_at: z.string(), closed_at: z.string().nullable().default(null) }).merge(usageSchema);
-const ledgerSchema = z.object({ schema_version: z.literal(1).default(1), days: z.record(z.string(), z.record(z.string(), entrySchema)).default({}) });
+/** Live chat 14: the fast model's calls on a day, per model, kept apart from the sessions (its own ledger line). */
+const intentLineSchema = z.object({ calls: z.number().int().nonnegative(), input_tokens: z.number().nonnegative(), cached_tokens: z.number().nonnegative(), output_tokens: z.number().nonnegative() });
+const ledgerSchema = z.object({
+	schema_version: z.literal(1).default(1),
+	days: z.record(z.string(), z.record(z.string(), entrySchema)).default({}),
+	intents: z.record(z.string(), z.record(z.string(), intentLineSchema)).default({})
+});
 type LedgerFile = z.infer<typeof ledgerSchema>;
 export type LedgerEntry = z.infer<typeof entrySchema>;
-export type LiveDay = { day: string; usd: number; sessions: number };
+export type IntentLine = z.infer<typeof intentLineSchema>;
+/** A day's total: the sessions and the fast model's calls together; `intent_usd` is the fast model's share. */
+export type LiveDay = { day: string; usd: number; sessions: number; intent_usd: number; intent_calls: number };
 
 /** The local calendar day, `YYYY-MM-DD`. */
 export const dayOf = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -136,10 +151,29 @@ export class LiveChatLedger {
 		return entry ? { ...entry, usd: liveSessionCost(entry) } : null;
 	}
 
-	/** Today's total (or another day's). */
+	/** One fast-model call (Live chat 14), added to today's line for its model. Priced when read. */
+	recordIntent(model: string, usage: IntentUsage): Promise<void> {
+		const now = this.now();
+		return this.update((file) => {
+			const day = (file.intents[dayOf(now)] ??= {});
+			const line = (day[model] ??= { calls: 0, input_tokens: 0, cached_tokens: 0, output_tokens: 0 });
+			line.calls += 1;
+			line.input_tokens += Math.max(0, usage.input_tokens);
+			line.cached_tokens += Math.max(0, usage.cached_tokens);
+			line.output_tokens += Math.max(0, usage.output_tokens);
+		});
+	}
+
+	/** Today's total (or another day's): the sessions, plus the fast model's line. */
 	async day(day = dayOf(this.now())): Promise<LiveDay> {
-		const sessions = Object.values((await this.read()).days[day] ?? {});
-		return { day, usd: sessions.reduce((sum, entry) => sum + liveSessionCost(entry), 0), sessions: sessions.length };
+		const file = await this.read();
+		const sessions = Object.values(file.days[day] ?? {});
+		const intents = Object.values(file.intents[day] ?? {});
+		const intentUsd = intents.reduce((sum, line) => sum + intentCost(line), 0);
+		return {
+			day, usd: sessions.reduce((sum, entry) => sum + liveSessionCost(entry), 0) + intentUsd, sessions: sessions.length,
+			intent_usd: intentUsd, intent_calls: intents.reduce((sum, line) => sum + line.calls, 0)
+		};
 	}
 }
 
@@ -163,6 +197,8 @@ export type LiveSessionDeps = {
 	readProject: (projectId: string) => Promise<Project | null>;
 	readPrompt: () => Promise<string>;
 	store: ConversationStore;
+	/** The series store, for the story brief (Live chat 14); absent: no brief. */
+	series?: { read: (id: string) => Promise<SeriesRecord | null>; list: () => Promise<SeriesRecord[]> };
 };
 
 const sessionBody = z.object({ sdp: z.string().min(10).max(100_000), screen: z.unknown().optional() });
@@ -179,7 +215,10 @@ export async function handleLiveSession(deps: LiveSessionDeps, projectId: string
 	const project = await deps.readProject(projectId);
 	if (!project) return fail(404, 'Project not found');
 
-	const instructions = liveInstructions(await deps.readPrompt(), liveFields(project, body.data.screen));
+	// A series that can't be read leaves the voice without a brief; the call still opens.
+	const series = deps.series ? await seriesFor(project, deps.series).catch(() => null) : null;
+	const story = series ? storyBrief(series, project) : '';
+	const instructions = liveInstructions(await deps.readPrompt(), { ...liveFields(project, body.data.screen), story });
 	let reply: LiveCreateResponse;
 	try {
 		reply = await deps.createSession(liveSessionRequest(instructions, body.data.sdp));

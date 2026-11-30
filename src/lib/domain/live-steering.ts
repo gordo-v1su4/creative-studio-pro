@@ -5,6 +5,7 @@ import { groupsOf } from './groups';
 import { shotCode, shortName } from './shot-card';
 import { projectCodes, sceneCodeOfGroup } from './story-levels';
 import { pickFor, takesFor } from './takes';
+import { cutsOf } from './cuts';
 
 /**
  * Live chat 8 (#95 / V1S-573, ADR 0014): the voice steers the app. Play, pause, seek, go to a stage, open a shot or
@@ -21,7 +22,7 @@ import { pickFor, takesFor } from './takes';
  * ("I can't find DRP_0041 in TR130"). The client applies the action (ui/live-steering).
  */
 
-export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'next_take' | 'previous_take' | 'next_shot' | 'previous_shot' | 'mark_pick' | 'undo';
+export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'next_take' | 'previous_take' | 'next_shot' | 'previous_shot' | 'mark_pick' | 'find_shot' | 'select_entries' | 'loop' | 'mute' | 'latest_cut' | 'undo';
 export type SteeringCall = { name: SteeringName; arguments: Record<string, unknown> };
 
 const stageEnum = STAGES.map((stage) => stage.id);
@@ -40,6 +41,11 @@ export const STEERING_TOOLS: (FunctionTool & { name: SteeringName })[] = [
 	{ type: 'function', name: 'next_shot', description: 'Open the next shot on the board.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
 	{ type: 'function', name: 'previous_shot', description: 'Open the previous shot on the board.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
 	{ type: 'function', name: 'mark_pick', description: 'Make the take on screen (or take N of the open shot) the pick for its shot.', parameters: { type: 'object', properties: { take: { type: 'integer', minimum: 1 } }, additionalProperties: false } },
+	{ type: 'function', name: 'find_shot', description: 'Find a shot by what is in it ("the bathroom shot where he drinks the red vial"): in the open cut it goes to that entry, else it opens the shot.', parameters: { type: 'object', properties: { query: { type: 'string' }, codes: { type: 'array', items: { type: 'string' }, maxItems: 2 } }, required: ['query'], additionalProperties: false } },
+	{ type: 'function', name: 'select_entries', description: 'Select a run of the open cut\'s entries by their numbers, such as entries 47 to 51.', parameters: { type: 'object', properties: { from: { type: 'integer', minimum: 1 }, to: { type: 'integer', minimum: 1 } }, required: ['from', 'to'], additionalProperties: false } },
+	{ type: 'function', name: 'loop', description: 'Loop the selected entries (or the entry under the playhead), or stop looping.', parameters: { type: 'object', properties: { on: { type: 'boolean' } }, additionalProperties: false } },
+	{ type: 'function', name: 'mute', description: 'Mute the playback, or unmute it.', parameters: { type: 'object', properties: { on: { type: 'boolean' } }, additionalProperties: false } },
+	{ type: 'function', name: 'latest_cut', description: 'Open the latest cut on the Cut stage.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
 	{ type: 'function', name: 'undo', description: 'Undo the last move.', parameters: { type: 'object', properties: {}, additionalProperties: false } }
 ];
 
@@ -50,9 +56,26 @@ export function steeringBrief(): string {
 
 // --- The app state a move is checked against -------------------------------------------------------------------
 
-export type SteerShot = { card_id: string; code: string; title: string; takes: string[]; pick_id: string | null; room_takes: string[]; rejected: string[] };
+/** `beat` (what happens), `scene` (its scene's code and title) and `tags` (the pick's words) are what "find" reads. */
+export type SteerShot = { card_id: string; code: string; title: string; takes: string[]; pick_id: string | null; room_takes: string[]; rejected: string[]; beat: string; scene: string; tags: string };
 export type SteerScene = { group_id: string; code: string; title: string };
-export type SteerPlayback = { surface: 'cut' | 'selection' | 'viewer'; playing: boolean; time_s: number; length_s: number };
+export type SteerCut = { cut_id: string; name: string; created_at: string };
+/** One entry of the cut playing, numbered from 1 by its place; `id` is the player's entry id. */
+export type SteerEntry = { id: string; card_id: string; start_s: number };
+/**
+ * What is playing. A cut or selection player also says whether it loops, its entries and the picked ones; any
+ * player that has sound says whether it is muted. Absent: that player can't do it.
+ */
+export type SteerPlayback = {
+	surface: 'cut' | 'selection' | 'viewer';
+	playing: boolean;
+	time_s: number;
+	length_s: number;
+	looping?: boolean;
+	muted?: boolean;
+	entries?: SteerEntry[];
+	picked?: string[];
+};
 
 /** The inverse of the last move, and what it would undo. */
 export type SteerUndo = { actions: SteerAction[]; what: string };
@@ -71,6 +94,9 @@ export type SteerState = {
 	viewer: boolean;
 	playback: SteerPlayback | null;
 	undo: SteerUndo | null;
+	/** The project's cuts, and the one open on the Cut stage. */
+	cuts: SteerCut[];
+	cut_id: string | null;
 };
 
 export type SteerAction =
@@ -86,7 +112,13 @@ export type SteerAction =
 	| { type: 'take'; card_id: string; take_id: string | null }
 	| { type: 'pick'; card_id: string; take_id: string }
 	/** A video take's own trim on the board (Live chat 13: a better cut point); null is the whole clip. */
-	| { type: 'trim'; take_id: string; in_s: number | null; out_s: number | null };
+	| { type: 'trim'; take_id: string; in_s: number | null; out_s: number | null }
+	/** Pick these entries of the cut playing (none: no pick). */
+	| { type: 'entries'; ids: string[] }
+	| { type: 'loop'; on: boolean }
+	| { type: 'mute'; on: boolean }
+	/** Open the cut on the Cut stage's Picture step; null leaves the cut as it is. */
+	| { type: 'cut'; cut_id: string | null };
 
 export type SteerResult =
 	| { ok: true; action: SteerAction[]; undo: SteerUndo | null; say: string; undoing?: true }
@@ -95,28 +127,42 @@ export type SteerResult =
 /** The state from the project and what's on screen. Cards in board order; takes numbered as the viewer numbers them. */
 export function steerStateOf(
 	project: Project,
-	screen: { stage: StageId | null; shot_id: string | null; scene_id: string | null; take_id: string | null; viewer: boolean },
+	screen: { stage: StageId | null; shot_id: string | null; scene_id: string | null; take_id: string | null; viewer: boolean; cut_id?: string | null },
 	playback: SteerPlayback | null,
 	undo: SteerUndo | null
 ): SteerState {
 	const { production } = project;
+	const groups = groupsOf(production);
+	const sceneOf = (groupId: string | undefined) => {
+		const group = groups.find((entry) => entry.group_id === groupId);
+		if (!group) return '';
+		const code = sceneCodeOfGroup(project, group.group_id);
+		return code ? `${code} ${group.name}` : group.name;
+	};
 	const shots = production.cards.toSorted((a, b) => a.order - b.order).map((card) => {
 		const takes = takesFor(production, card.card_id, true);
+		const pick = pickFor(production, card);
+		const tags = pick?.tags;
 		return {
 			card_id: card.card_id,
 			code: shotCode(project, card),
 			title: card.title,
 			takes: takes.map((take) => take.asset_id),
-			pick_id: pickFor(production, card)?.asset_id ?? null,
+			pick_id: pick?.asset_id ?? null,
 			room_takes: takes.filter((take) => take.review_room).map((take) => take.asset_id),
-			rejected: takes.filter((take) => take.rejected).map((take) => take.asset_id)
+			rejected: takes.filter((take) => take.rejected).map((take) => take.asset_id),
+			beat: card.beat,
+			scene: sceneOf(card.group_id),
+			tags: tags ? [tags.place, tags.action, tags.subjects.join(', '), tags.caption].filter(Boolean).join('; ') : ''
 		};
 	});
-	const scenes = groupsOf(production).flatMap((group) => {
+	const scenes = groups.flatMap((group) => {
 		const code = sceneCodeOfGroup(project, group.group_id);
 		return code ? [{ group_id: group.group_id, code, title: group.name }] : [];
 	});
-	return { where: projectCodes(project).project ?? project.title, ...screen, shots, scenes, playback, undo };
+	const cuts = cutsOf(production).map((cut) => ({ cut_id: cut.cut_id, name: cut.name, created_at: cut.created_at }));
+	const { cut_id = null, ...rest } = screen;
+	return { where: projectCodes(project).project ?? project.title, ...rest, shots, scenes, playback, undo, cuts, cut_id };
 }
 
 // --- Steering ---------------------------------------------------------------------------------------------------
@@ -222,6 +268,65 @@ function findShot(state: SteerState, code: string): { shot: SteerShot } | { reas
 	if (named.length > 1) return { reason: `${named.length} shots match ${code}: ${named.slice(0, 4).map(short).join(', ')}. Which one?` };
 	const close = nearest(state.shots.map((shot) => shot.code), code);
 	return { reason: `I can't find ${code} in ${state.where}.${close ? ` The nearest is ${close}.` : ''}` };
+}
+
+const STOP_WORDS = new Set(['the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'into', 'when', 'where', 'while', 'he', 'she', 'they', 'it', 'his', 'her', 'their', 'him', 'part', 'bit', 'moment', 'shot', 'scene', 'one', 'that', 'this', 'with', 'from', 'find', 'show', 'me', 'for', 'and', 'is', 'was', 'who', 'what', 'take', 'some', 'there', 'then', 'up', 'out', 'by', 'as', 'its', 'about']);
+/** "drinks", "drinking", "drank" → "drink"-ish: plural and tense endings off, so a spoken word meets the written one. */
+const stem = (word: string) => (word.length > 4 ? word.replace(/(?:ing|ed|es|s)$/, '') : word);
+const wordsOf = (text: string) => text.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((word) => word.length > 1 && !STOP_WORDS.has(word)).map(stem);
+
+/**
+ * Shots whose words meet what was said ("the bathroom shot where he drinks the red vial"), best first: its title
+ * counts most, then what happens in it and the pick's tags, then its scene. Only shots that meet at least two words
+ * (or the one word said) are kept; the rest are left out.
+ */
+function rankLike(shots: SteerShot[], query: string): { shot: SteerShot; score: number }[] {
+	const asked = [...new Set(wordsOf(query))];
+	if (!asked.length) return [];
+	const meets = (field: string) => { const have = new Set(wordsOf(field)); return asked.filter((word) => have.has(word)).length; };
+	const need = Math.min(2, asked.length);
+	return shots.flatMap((shot) => {
+		const hits = meets(`${shot.title} ${shot.beat} ${shot.tags} ${shot.scene}`);
+		return hits >= need ? [{ shot, score: meets(shot.title) * 3 + meets(shot.beat) * 2 + meets(shot.tags) * 2 + meets(shot.scene) + hits }] : [];
+	}).sort((a, b) => b.score - a.score);
+}
+
+export function shotsLike(shots: SteerShot[], query: string): SteerShot[] {
+	return rankLike(shots, query).map((entry) => entry.shot);
+}
+
+/** Whether any word of the ask is in the shot's title, what happens, tags or scene. */
+const wordsMeet = (shot: SteerShot, query: string) => { const have = new Set(wordsOf(`${shot.title} ${shot.beat} ${shot.tags} ${shot.scene}`)); return wordsOf(query).some((word) => have.has(word)); };
+
+/**
+ * The shot "find" lands on. The fast model's codes count when the shot's own words meet the ask (one, or two to ask
+ * between); a code nothing in the list supports is only a guess (the call of 2026-11-30: two party shots for "the red
+ * vial"), so it is asked about, never opened. With no codes, the words: a clear winner is one shot; when the second
+ * best is within a point of it, both, to ask which.
+ */
+function foundShots(state: SteerState, query: string, codes: string[]): SteerShot[] | { reason: string } {
+	const named = [...new Map(codes.flatMap((code) => shotsNamed(state.shots, code)).map((shot) => [shot.card_id, shot])).values()].slice(0, 2);
+	const backed = query ? named.filter((shot) => wordsMeet(shot, query)) : named;
+	if (backed.length) return backed;
+	const ranked = rankLike(state.shots, query);
+	if (!ranked.length) {
+		const guess = named.map((shot) => `${short(shot)}, "${shot.title}"`).join(', or ');
+		return { reason: guess ? `I'm not sure. Maybe ${guess}? Nothing in ${named.length > 1 ? 'their names' : 'its name'} says so; say the code to open one.` : `I can't find a shot like "${query}" in ${state.where}. Say a word from its title, or its code.` };
+	}
+	return ranked.length > 1 && ranked[0].score - ranked[1].score <= 1 ? [ranked[0].shot, ranked[1].shot] : [ranked[0].shot];
+}
+
+/** The newest cut by when it was made, or undefined with none. */
+export const latestCut = <T extends { created_at: string }>(cuts: T[]): T | undefined => cuts.toSorted((a, b) => b.created_at.localeCompare(a.created_at))[0];
+
+/** "Entries 47 to 51", "entry 47". */
+const entryRange = (from: number, to: number) => (from === to ? `entry ${from}` : `entries ${from} to ${to}`);
+
+/** The picked entries as said back: "entries 47 to 51", "entry 3", or "4 entries" when they aren't side by side. */
+function pickedSaid(entries: SteerEntry[], picked: string[]): string {
+	const at = entries.flatMap((entry, i) => (picked.includes(entry.id) ? [i + 1] : []));
+	if (!at.length) return 'the entry under the playhead';
+	return at.at(-1)! - at[0] === at.length - 1 ? entryRange(at[0], at.at(-1)!) : `${at.length} entries`;
 }
 
 const takeArg = (value: unknown): number | 'last' | null => (value === 'last' ? 'last' : typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : null);
@@ -343,6 +448,68 @@ export function steer(call: SteeringCall, state: SteerState): SteerResult {
 			const undo = shot.pick_id ? { actions: [{ type: 'pick', card_id: shot.card_id, take_id: shot.pick_id } as SteerAction], what: `the pick of take ${n}` } : null;
 			return done([{ type: 'pick', card_id: shot.card_id, take_id: takeId }], undo, `Take ${n} is the pick for ${short(shot)} now.`);
 		}
+		case 'find_shot': {
+			const query = String(args.query ?? '').trim();
+			const codes = Array.isArray(args.codes) ? args.codes.filter((code): code is string => typeof code === 'string' && !!code.trim()) : [];
+			if (!query && !codes.length) return refuse('Which shot? Say what happens in it, or its code.');
+			const found = foundShots(state, query, codes);
+			if ('reason' in found) return refuse(found.reason);
+			if (found.length > 1) return refuse(`Two shots could be it: ${found.map((shot) => `${short(shot)}, "${shot.title}"`).join(', or ')}. Which one?`);
+			const shot = found[0];
+			// In the cut playing, go to that shot's entry (picked, the playhead at its start); else open the shot.
+			const playback = state.playback;
+			const entries = playback?.entries ?? [];
+			const at = entries.findIndex((entry) => entry.card_id === shot.card_id);
+			if (playback && at >= 0) {
+				const entry = entries[at];
+				const others = entries.filter((other, i) => other.card_id === shot.card_id && i !== at).length;
+				return done(
+					[{ type: 'entries', ids: [entry.id] }, { type: 'seek', to_s: entry.start_s }],
+					{ actions: [{ type: 'entries', ids: playback.picked ?? [] }, { type: 'seek', to_s: playback.time_s }], what: `going to entry ${at + 1}` },
+					`Found it: entry ${at + 1}, ${short(shot)}, "${shot.title}"${others ? ` (it's in the cut ${others + 1} times; this is the first)` : ''}.`
+				);
+			}
+			if (state.viewer && state.shot_id === shot.card_id) return done([], null, `That's ${short(shot)}, "${shot.title}", already open.`);
+			return done([{ type: 'shot', card_id: shot.card_id }], { actions: backTo(state, state.stage !== 'shots'), what: `opening ${short(shot)}` }, `Found it: ${short(shot)}, "${shot.title}", is open.`);
+		}
+		case 'select_entries': {
+			const entries = state.playback?.entries;
+			if (!entries?.length) return refuse('No cut is open to select from. Open one on the Cut stage; its entries are numbered from 1.');
+			const first = typeof args.from === 'number' ? Math.round(args.from) : NaN;
+			const last = typeof args.to === 'number' ? Math.round(args.to) : first;
+			if (!Number.isFinite(first) || !Number.isFinite(last)) return refuse('Which entries? Say their numbers, such as 47 to 51.');
+			const [from, to] = first <= last ? [first, last] : [last, first];
+			if (from < 1 || to > entries.length) return refuse(`The cut has ${entries.length} entries; there's no ${from < 1 ? `entry ${from}` : `entry ${to}`}.`);
+			const ids = entries.slice(from - 1, to).map((entry) => entry.id);
+			return done(
+				[{ type: 'entries', ids }, { type: 'seek', to_s: entries[from - 1].start_s }],
+				{ actions: [{ type: 'entries', ids: state.playback!.picked ?? [] }, { type: 'seek', to_s: state.playback!.time_s }], what: `the selection of ${entryRange(from, to)}` },
+				`${entryRange(from, to).replace(/^e/, 'E')} ${from === to ? 'is' : 'are'} selected.`
+			);
+		}
+		case 'loop': {
+			const playback = state.playback;
+			if (!playback || playback.looping === undefined) return refuse('Only a cut or a selection loops. Open a cut on the Cut stage first.');
+			const on = args.on !== false;
+			const what = on ? pickedSaid(playback.entries ?? [], playback.picked ?? []) : '';
+			if (playback.looping === on) return done([], null, on ? `Already looping ${what}.` : 'The loop is already off.');
+			return done([{ type: 'loop', on }], { actions: [{ type: 'loop', on: !on }], what: on ? 'the loop' : 'turning the loop off' }, on ? `Looping ${what}.` : 'Loop off.');
+		}
+		case 'mute': {
+			const playback = state.playback;
+			if (!playback || playback.muted === undefined) return refuse('Nothing with sound is open to mute.');
+			const on = args.on !== false;
+			if (playback.muted === on) return done([], null, on ? 'Already muted.' : 'The sound is already on.');
+			return done([{ type: 'mute', on }], { actions: [{ type: 'mute', on: !on }], what: on ? 'the mute' : 'the sound coming back' }, on ? 'Muted.' : 'Sound on.');
+		}
+		case 'latest_cut': {
+			const latest = latestCut(state.cuts);
+			if (!latest) return refuse(`${state.where} has no cuts yet. Make one from a selection on Shots.`);
+			if (state.stage === 'cut' && state.cut_id === latest.cut_id) return done([], null, `${latest.name}, the latest cut, is already open.`);
+			const back: SteerAction[] = state.cut_id ? [{ type: 'cut', cut_id: state.cut_id }] : [];
+			if (state.stage && state.stage !== 'cut') back.push({ type: 'stage', stage: state.stage });
+			return done([{ type: 'cut', cut_id: latest.cut_id }], back.length ? { actions: back, what: `opening ${latest.name}` } : null, `${latest.name}, the latest cut, is open on Cut.`);
+		}
 		case 'undo': {
 			if (!state.undo) return refuse('There is nothing to undo.');
 			return { ok: true, action: state.undo.actions, undo: null, say: `Undone: ${state.undo.what}.`, undoing: true };
@@ -359,6 +526,14 @@ export function steer(call: SteeringCall, state: SteerState): SteerResult {
 export function movesHere(calls: SteeringCall[], state: SteerState | null): boolean {
 	if (!state) return true;
 	return calls.every((call) => call.name !== 'open_scene' || !call.arguments.loose || scenesNamed(state.scenes, String(call.arguments.code ?? '')).length > 0);
+}
+
+/** The undo steps one ask added (from `from` on) as one: the last move's undo first. */
+export function joinUndos(undos: SteerUndo[], from: number): SteerUndo[] {
+	const added = undos.slice(from);
+	if (added.length < 2 || from < 0) return undos;
+	const what = added.map((undo) => undo.what);
+	return [...undos.slice(0, from), { actions: added.toReversed().flatMap((undo) => undo.actions), what: `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` }];
 }
 
 /** What the voice is told after a move (`session.commentary.append`). */
@@ -490,6 +665,23 @@ function clauseCall(clause: string): SteeringCall[] | null {
 		return [{ name: `${forward ? 'next' : 'previous'}_${m[2] === 'shot' ? 'shot' : 'take'}` as SteeringName, arguments: {} }];
 	}
 	if (/^(?:the )?(?:take|shot) before$/.test(clause)) return [{ name: clause.includes('shot') ? 'previous_shot' : 'previous_take', arguments: {} }];
+
+	// Live chat 14: the cut's entries, the loop, the sound, the latest cut.
+	const numbered = digitsOf(clause);
+	if ((m = /^(?:(select|isolate|pick|grab|highlight|play|loop|show(?: me)?|go to) )?(?:the )?entr(?:y|ies) (\d+)(?: (?:to|through|thru|till|until|and) (?:entry )?(\d+))?$/.exec(numbered))) {
+		const calls: SteeringCall[] = [{ name: 'select_entries', arguments: { from: Number(m[2]), to: Number(m[3] ?? m[2]) } }];
+		if (m[1] === 'loop') calls.push({ name: 'loop', arguments: { on: true } });
+		if (m[1] === 'play') calls.push({ name: 'play', arguments: {} });
+		return calls;
+	}
+	const SOUNDLESS = '(?:without|with no|no) (?:sound|audio)';
+	if ((m = new RegExp(`^(?:loop|start looping|keep looping)(?: (?:it|that|this|them|those|these|the selection|the entries))?(?: ${SOUNDLESS})?$`).exec(clause))) {
+		return [{ name: 'loop', arguments: { on: true } }, ...(new RegExp(SOUNDLESS).test(clause) ? [{ name: 'mute' as const, arguments: { on: true } }] : [])];
+	}
+	if (/^(?:stop looping|loop off|(?:turn|switch) (?:the )?loop off|(?:turn|switch) off the loop|no (?:more )?loop(?:ing)?|unloop(?: it)?)$/.test(clause)) return [{ name: 'loop', arguments: { on: false } }];
+	if (/^(?:unmute(?: it| that| this)?|(?:turn|switch|put) (?:the )?(?:sound|audio) (?:back )?on|(?:turn|switch) on the (?:sound|audio)|sound (?:back )?on|bring (?:the )?(?:sound|audio) back|with sound)$/.test(clause)) return [{ name: 'mute', arguments: { on: false } }];
+	if (new RegExp(`^(?:mute(?: (?:it|that|this|the sound|the audio|sound|audio|playback))?|(?:turn|switch) (?:the )?(?:sound|audio) off|(?:turn|switch) off the (?:sound|audio)|kill the (?:sound|audio)|silence(?: it)?|${SOUNDLESS})$`).test(clause)) return [{ name: 'mute', arguments: { on: true } }];
+	if (/^(?:(?:go to|open|show(?: me)?|pull up|bring up|take me to|switch to|back to|load|see|play)(?: up)?(?: the| our| my)? )?(?:the |our |my )?(?:latest|newest|most recent) cut$/.test(clause)) return [{ name: 'latest_cut', arguments: {} }];
 
 	const take = (word: string): number | 'last' | null => (word === 'last' ? 'last' : word in ORDINALS ? ORDINALS[word] : amountOf(word));
 	// "mark that one", "make that the pick", "that's the pick", "pick take two", "make take 2 the pick".
