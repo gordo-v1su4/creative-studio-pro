@@ -143,7 +143,7 @@ test('a series card for a show already in Notion asks Use it or Make a new one, 
 	expect(card).toContain("onclick={() => choose('use')}");
 	expect(card).toContain("onclick={() => choose('new')}");
 	const story = read('src/lib/ui/chat/StoryChat.svelte');
-	expect(story).toContain('!part.output.existing), (part) => writeCard(part))');
+	expect(story).toContain('!part.output.existing), (part) => writeCard(partTarget(part)))');
 	expect(story).toMatch(/if \(existing && !choice\) return \{ ok: false/);
 });
 

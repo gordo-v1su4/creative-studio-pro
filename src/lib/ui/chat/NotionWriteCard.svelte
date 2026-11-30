@@ -32,6 +32,11 @@
 			<dd>{field.text}</dd>
 		{/each}
 	</dl>
+	{#if card.fixes?.length}
+		<ul class="fixes" aria-label="Fixed to film">
+			{#each card.fixes as fix (fix.what)}<li><span class="chrome">Fixed</span><span>{fix.what}: {fix.why}</span></li>{/each}
+		</ul>
+	{/if}
 	<footer>
 		{#if written}
 			{#if written.warning}<p class="error" role="alert">{written.warning}</p>{/if}
@@ -59,6 +64,10 @@
 	dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; }
 	dt { padding-top: 2px; color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; white-space: nowrap; }
 	dd { max-height: 132px; overflow-y: auto; overflow-wrap: anywhere; color: oklch(.835 .004 70); font-size: 12px; line-height: 1.5; white-space: pre-wrap; scrollbar-color: oklch(.271 .004 70) transparent; }
+	.fixes { display: grid; gap: 2px; list-style: none; }
+	.fixes li { display: flex; align-items: baseline; gap: 8px; min-width: 0; border-radius: 5px; background: oklch(.27 .06 290 / .35); padding: 3px 7px; color: #d8cffc; font-size: 11.5px; line-height: 1.45; }
+	.fixes li span:last-child { min-width: 0; overflow-wrap: anywhere; }
+	.fixes .chrome { color: #b7a6f5; }
 	footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 	footer a { color: var(--color-ink); font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 	.error { min-width: 0; flex: 1; color: #ff7a6b; font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }

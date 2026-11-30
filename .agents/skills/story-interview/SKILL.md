@@ -33,7 +33,8 @@ Rough idea in, filled Notion series out. Short and directed: assume the standard
      - **Scenes:** `Scene` (name only), `Scene #` (`010`, `020` … as text in v3), `Episode`, `Section`, `Summary`, `Action`, `Dialogue`, `Location`, `Characters`, `References` (relation).
      - Never fill `Show code`, `Episode code`, `Scene code`, `Shot code` or `Locked`.
    - **Without Notion:** output the same structure as Markdown (season story beats by section, episode outlines, then the episode's scenes with Action and Dialogue) and say so.
-6. **Hand back.** One short summary: what was created or updated, each with its Notion link. Then: "Run Sync on the Series page; Fit to length writes the shots from Action, Dialogue, story beats and References."
+6. **Review the whole story** (once the story beats, the outline and the scenes are down, or whenever asked). Read it all against `prompts/story-craft.md` and give a short set of notes: payoffs to plant or hold back, story beats doing the same job, a twist that lands too early, someone who disappears. Each names the people and the story beat or scene. In the app it is `review_story`: each note is taken (its Write to Notion card) or skipped, and nothing changes until then.
+7. **Hand back.** One short summary: what was created or updated, each with its Notion link. Then: "Run Sync on the Series page; Fit to length writes the shots from Action, Dialogue, story beats and References."
 
 ## References and handles
 
@@ -42,6 +43,8 @@ Rough idea in, filled Notion series out. Short and directed: assume the standard
 - Only link references that exist in the series' References database. If a character has no reference yet (a new character such as Bryce), say so in the hand-back so the operator can add one.
 
 ## Rules
+
+- Filming limits (`prompts/story-craft.md`, "What the models can film") you fix yourself and say what you changed; story notes are suggestions that never block.
 
 - Story beats are story events, never musical beats. Say "story beat", never "beat" alone.
 - Keep every story beat and scene summary to one or two sentences; the writer edits in Notion.

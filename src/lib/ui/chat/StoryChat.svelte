@@ -10,6 +10,8 @@
 	import { ui } from '$lib/ui/app-state.svelte';
 	import NotionWriteCard from './NotionWriteCard.svelte';
 	import LoglinesCard from './LoglinesCard.svelte';
+	import ReviewNotes from './ReviewNotes.svelte';
+	import { answerNote, isStoryReview, takeNoteAsk, type ReviewNote, type StoryReview } from '$lib/domain/story-review';
 	import ThinkingLine from './ThinkingLine.svelte';
 	import { agentActivity } from '$lib/domain/agent-activity';
 	import { liveChat } from './live-chat.svelte';
@@ -115,19 +117,24 @@
 	let writingAll = $state(false);
 	const anyWriting = $derived(Object.values(writing).some(Boolean));
 
+	/** What one write needs: the card, the input it was made from, and where its result is kept. */
+	type WriteTarget = { id: string; output: CardOutput; input: unknown; save: (output: CardOutput) => void };
+	const partTarget = (part: CardPart): WriteTarget => ({ id: part.toolCallId, output: part.output, input: part.input, save: (output) => { part.output = output; } });
+
 	/** One card's write, through the write route. The page link is kept on the card's own output. */
-	async function writeCard(part: CardPart, choice?: 'use' | 'new'): Promise<StoryCardWrite> {
+	async function writeCard(target: WriteTarget, choice?: 'use' | 'new'): Promise<StoryCardWrite> {
+		const part = { output: target.output };
 		const existing = part.output.existing;
 		// A show already in Notion waits for its own choice; "Write all" never picks for it.
 		if (existing && !choice) return { ok: false, error: 'Pick Use it or Make a new one on the series card' };
 		const use = existing && choice === 'use' ? { root_id: existing.root_id, title: existing.title } : undefined;
-		const id = part.toolCallId;
+		const id = target.id;
 		writing[id] = true;
 		delete failures[id];
 		let result: StoryCardWrite;
 		try {
 			const response = await fetch(`/api/projects/${projectId}/agent/chat/write`, {
-				method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: part.output.tool, input: part.input, ...(use ? { use } : {}) })
+				method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: part.output.tool, input: target.input, ...(use ? { use } : {}) })
 			});
 			result = (await response.json().catch(() => null)) ?? { ok: false, error: `The write failed (${response.status})` };
 		} catch (error) {
@@ -137,6 +144,7 @@
 		if (result.ok) {
 			const { project, ...written } = result as typeof result & { project?: Project };
 			part.output = { ...part.output, written };
+			target.save(part.output);
 			// The series is made and this project is its Episode 1: the page takes the linked project, and the chat goes on.
 			if (part.output.tool === 'write_series') {
 				if (project) ui.adoptIfOpen(project);
@@ -147,9 +155,22 @@
 	}
 	async function writeAll() {
 		writingAll = true;
-		await writeInOrder(unwritten.filter((part) => !writing[part.toolCallId] && !part.output.existing), (part) => writeCard(part));
+		await writeInOrder(unwritten.filter((part) => !writing[part.toolCallId] && !part.output.existing), (part) => writeCard(partTarget(part)));
 		writingAll = false;
 	}
+
+	// Live chat 12 (V1S-577): the story review. A note's answer and its card's write are kept on the review itself.
+	type ReviewPart = { type: string; toolCallId: string; output: StoryReview };
+	const isReviewPart = (part: { type: string }): part is ReviewPart & typeof part => part.type === 'tool-review_story' && isStoryReview((part as { output?: unknown }).output);
+	function answer(part: ReviewPart, note: ReviewNote, choice: 'taken' | 'skipped') {
+		part.output = answerNote(part.output, note.id, choice);
+		// A note with no card yet: the Agent drafts it as one.
+		if (choice === 'taken' && !note.card && !busy) void chat.sendMessage({ text: takeNoteAsk(note) });
+	}
+	const noteTarget = (part: ReviewPart, note: ReviewNote): WriteTarget => ({
+		id: `${part.toolCallId}:${note.id}`, output: note.card as CardOutput, input: note.change?.input,
+		save: (card) => { part.output = { ...part.output, notes: part.output.notes.map((entry) => (entry.id === note.id ? { ...entry, card } : entry)) }; }
+	});
 </script>
 
 <div class="story-chat">
@@ -172,7 +193,14 @@
 					{:else if part.type === 'tool-pitch_loglines'}
 						<p class="write"><span>Pitching loglines…</span></p>
 					{:else if isCardPart(part)}
-						<NotionWriteCard card={part.output} written={part.output.written} error={failures[part.toolCallId]} writing={!!writing[part.toolCallId]} disabled={busy || writingAll} onWrite={(choice) => void writeCard(part, choice)} />
+						<NotionWriteCard card={part.output} written={part.output.written} error={failures[part.toolCallId]} writing={!!writing[part.toolCallId]} disabled={busy || writingAll} onWrite={(choice) => void writeCard(partTarget(part), choice)} />
+					{:else if isReviewPart(part)}
+						<ReviewNotes review={part.output} disabled={busy} onAnswer={(note, choice) => answer(part, note, choice)}>
+							{#snippet card(note)}
+								{@const target = noteTarget(part, note)}
+								<NotionWriteCard card={target.output} written={target.output.written} error={failures[target.id]} writing={!!writing[target.id]} disabled={busy || writingAll} onWrite={() => void writeCard(target)} />
+							{/snippet}
+						</ReviewNotes>
 					{:else if isWrite(part.type)}
 						{@const toolPart = part as { type: string; output?: unknown }}
 						{@const out = toolPart.output as { ok?: boolean; error?: string } | undefined}

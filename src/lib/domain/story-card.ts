@@ -20,6 +20,8 @@ export interface StoryCard {
 	fields: Array<{ label: string; text: string }>;
 	/** Live chat 5: a series card whose show is already in Notion. The operator picks Use it or Make a new one. */
 	existing?: ExistingSeries;
+	/** Live chat 12 (V1S-577): what the Agent changed to keep within a filming limit, and why (shown highlighted). */
+	fixes?: Array<{ what: string; why: string }>;
 }
 
 /** A series already there for this show: in the app's series list, or a page under the Creative Studio Pro page. */

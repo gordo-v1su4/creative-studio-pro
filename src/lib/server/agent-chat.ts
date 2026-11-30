@@ -14,7 +14,9 @@ import { createStoryWriter, notionUrl } from './story-writer';
 import { episodeOutlineInput, sceneInput, storyBeatInput } from './story-cards';
 import { findExistingSeries, seriesInput } from './series-create';
 import { seriesCard } from '$lib/domain/story-card';
-import { readAgentVoice } from './agent-voice';
+import { readAgentVoice, readStoryCraft } from './agent-voice';
+import { NOTE_KINDS, REVIEW_OFFER, reviewOffered, storyIsDown, type ReviewNote, type StoryReview } from '$lib/domain/story-review';
+import { storyCardRequest } from './story-cards';
 
 /**
  * One Agent chat turn's brief and tools (V1S-282, V1S-324, V1S-569), shared by the typed Story chat
@@ -24,7 +26,7 @@ import { readAgentVoice } from './agent-voice';
  * Every tool here only reads or hands back a card. Nothing spends credits or writes outside the app: Notion writes
  * are cards the operator clicks (the write route), loglines are a card, and there are no render tools.
  */
-export const AGENT_CHAT_TOOLS = ['read_series', 'pitch_loglines', 'write_story_beat', 'write_episode_outline', 'write_scene', 'write_series'] as const;
+export const AGENT_CHAT_TOOLS = ['read_series', 'pitch_loglines', 'write_story_beat', 'write_episode_outline', 'write_scene', 'write_series', 'review_story'] as const;
 
 /** The story-interview skill, the Agent chat's brief. */
 export const AGENT_CHAT_SKILL = join(process.cwd(), '.agents', 'skills', 'story-interview', 'SKILL.md');
@@ -39,11 +41,13 @@ export type AgentChatDeps = {
 	series?: { list: () => Promise<SeriesRecord[]>; parent: string | null };
 	/** The Agent's voice (`prompts/agent-voice.md`, '' when missing): shared with the Brief interview. */
 	voice?: string;
+	/** Live chat 12 (V1S-577): the story craft (`prompts/story-craft.md`, '' when missing), read with the skill. */
+	craft?: string;
 };
 
 /** The deps both routes give a turn: the skill file, the series store, and Notion when a key is set. */
 export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'], notion: NotionApi | null, series?: AgentChatDeps['series']): Promise<AgentChatDeps> {
-	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion, series, voice: await readAgentVoice() };
+	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion, series, voice: await readAgentVoice(), craft: await readStoryCraft() };
 }
 
 /** The project's model connection as an AI SDK model (any OpenAI-compatible provider). */
@@ -58,8 +62,23 @@ export const loglinesInput = z.object({
 	})).min(1).max(5)
 });
 
-/** The system prompt and tools for one turn. `delegated`: the turn came from Live chat, so its reply is also spoken. */
-export async function agentChatTurn(project: Project, screen: unknown, deps: AgentChatDeps, options: { delegated?: boolean } = {}) {
+/** Live chat 12 (V1S-577): one story review's notes; each names people and points at a story beat or scene. */
+export const reviewInput = z.object({
+	notes: z.array(z.object({
+		kind: z.enum(NOTE_KINDS),
+		title: z.string().trim().min(1).max(120),
+		note: z.string().trim().min(1).max(800),
+		people: z.array(z.string().trim().min(1).max(100)).max(8),
+		where: z.string().trim().min(1).max(160),
+		change: storyCardRequest.optional()
+	})).min(1).max(6)
+});
+
+/**
+ * The system prompt and tools for one turn. `delegated`: the turn came from Live chat, so its reply is also spoken.
+ * `history`: the chat so far, so the story review is offered once (without it, the review runs only when asked).
+ */
+export async function agentChatTurn(project: Project, screen: unknown, deps: AgentChatDeps, options: { delegated?: boolean; history?: Array<{ role: string; parts: Array<{ type: string; text?: string }> }> } = {}) {
 	const seriesId = project.series?.series_id ?? null;
 	const record = seriesId ? await deps.readSeries(seriesId) : null;
 	const writer = record && deps.notion ? createStoryWriter({ api: deps.notion, record, episodePageId: project.series?.episode_page_id ?? null }) : null;
@@ -94,6 +113,30 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 			}
 		});
 	}
+	if (record) {
+		// Live chat 12 (V1S-577): notes the operator takes (a Write to Notion card) or skips. Nothing is written by it.
+		tools.review_story = tool({
+			description: 'Give your review of the whole story: at most six short notes (payoffs to plant or hold back, story beats doing the same job, a twist that lands too early, someone who disappears). Each names the people and the story beat or scene it points at. Give a note a change (one write_story_beat, write_episode_outline or write_scene request) when it can be made as a card. Shows as notes the operator takes or skips; nothing is changed or written.',
+			inputSchema: reviewInput,
+			execute: async (input): Promise<StoryReview> => ({
+				ok: true, review: true,
+				notes: input.notes.map((note, index): ReviewNote => {
+					const base: ReviewNote = { id: `n${index + 1}`, kind: note.kind, title: note.title, note: note.note, people: note.people, where: note.where };
+					if (!note.change) return base;
+					const card = writer?.card(note.change);
+					if (!card) return { ...base, error: 'No Notion connection: no card for this note' };
+					return card.ok ? { ...base, change: note.change, card } : { ...base, error: card.error };
+				})
+			})
+		});
+	}
+	const story = record ? {
+		beats: record.story_beats?.beats.length ?? 0,
+		outline: record.episodes.find((episode) => episode.page_id === project.series?.episode_page_id)?.outline ?? '',
+		scenes: project.series?.scenes?.length ?? 0
+	} : null;
+	const offerReview = !!story && storyIsDown(story) && !!options.history && !reviewOffered(options.history);
+
 	if (canMakeSeries) {
 		tools.write_series = tool({
 			description: 'Propose making this show\'s series in Notion from the template: the show title, the season story (Markdown: # Logline, # World, # Characters, # The rules, # The truth, # Episodes with each episode\'s acts, twist and cliffhanger) and Episode 1\'s title and summary. Shows as a card; clicking it makes the series (or uses one already in Notion under that name) and makes this project its episode.',
@@ -136,11 +179,16 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 		canMakeSeries
 			? 'No series exists for this show yet. When the user agrees to the structure, call write_series once with the title, the season story and Episode 1; it shows a card, and nothing is made until they click it. After it is made you can read the series and propose the story beat, outline and scene cards.'
 			: '',
+		record
+			? `Story review: when they ask you to look over the story (or the whole thing), call read_series, read it all against the story craft below, then call review_story once with a short set of notes in your voice. Never change anything in the same turn: a note becomes a card only when they take it. Keep your own text to a line.${offerReview ? ` The season is down (story beats, this episode's outline and its scenes). Once, at the end of this reply, offer it in these words: "${REVIEW_OFFER}"` : ''}`
+			: '',
+		'Filming limits (the story craft\'s "What the models can film"): fix anything you write that breaks one yourself, and list each change in that card\'s fixes ({ what, why }), so it shows highlighted. A card refused for a filming limit: fix it and propose it again. Story notes are suggestions you give lightly; nothing waits on them.',
 		picked ? `The direction is already picked (skip offering three directions): ${picked.logline}\n${picked.description}` : '',
 		options.delegated
 			? 'This request was said aloud in a Live chat: the voice handed it to you and will speak a short version of your answer. Do the work in this one turn without asking questions back; pick sensible defaults. Your reply and cards land on screen. You never spend credits or write outside the app; anything like that is a card the operator clicks.'
 			: '',
 		deps.skill,
+		deps.craft ?? '',
 		deps.voice ?? '',
 		screenContext(project, readScreenState(screen))
 	].filter(Boolean).join('\n\n');
