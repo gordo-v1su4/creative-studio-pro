@@ -24,6 +24,8 @@
 		/** Every take on the shot in creation order, rejected ones included. */
 		takes?: Take[];
 		pickId?: string | null;
+		/** Editor 9: why the pick needs a new take (its technical or continuity markers). */
+		newTake?: string[];
 		onPick?: (takeId: string) => void;
 		onReject?: (takeId: string) => void;
 		onRestore?: (takeId: string) => void;
@@ -237,7 +239,7 @@
 	}}
 >
 	{#if card && facts}
-		<ShotCard {card} {facts} {takes} onpick={(takeId) => story.onPick?.(takeId)} pick={shown} {selected} dropTarget={dropping || referenceOver} position={inSequence} draggable={false} {tag} onselect={(shift) => { if (shift) gather(); }} onopen={() => {}} />
+		<ShotCard {card} {facts} {takes} onpick={(takeId) => story.onPick?.(takeId)} pick={shown} {selected} newTake={story.newTake ?? []} dropTarget={dropping || referenceOver} position={inSequence} draggable={false} {tag} onselect={(shift) => { if (shift) gather(); }} onopen={() => {}} />
 	{:else}
 		<div class="awaiting" aria-label={`Shot ${story.order + 1}, awaiting draft`}>
 			<span class="cp">Awaiting story draft</span>

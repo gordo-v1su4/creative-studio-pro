@@ -9,6 +9,7 @@ import { createRenderProviders } from '../../src/lib/server/render-providers';
 import { confirmBlockers } from '../../src/lib/domain/render-queue';
 import type { AgentModelClient } from '../../src/lib/server/model-provider';
 import type { ReviewNote } from '../../src/lib/domain/review-notes';
+import type { Cut } from '../../src/lib/domain/schemas';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -17,7 +18,7 @@ const PLAIN = 'Kai "Hoodie" Santana from Image 1 walks down the alley. Fast push
 const SLOW = 'Kai "Hoodie" Santana from Image 1 walks down the alley. Slow push in.';
 const note = (over: Partial<ReviewNote>): ReviewNote => ({ id: 'n', body: 'Too fast', timecodeSec: 1.5, authorName: 'Client', authorRole: 'client', createdAt: 1, completedAt: null, ...over });
 
-async function setup(options: { answers?: unknown[]; notes?: ReviewNote[]; job?: unknown; take?: Record<string, unknown>; status?: string } = {}) {
+async function setup(options: { answers?: unknown[]; notes?: ReviewNote[]; job?: unknown; take?: Record<string, unknown>; status?: string; cuts?: Cut[] } = {}) {
 	const root = await mkdtemp(join(tmpdir(), 'csp-rerender-')); roots.push(root);
 	const store = new ProjectStore({ root });
 	const made = await new ProjectCommandGateway(store).createProject({ command: 'create_project', title: 'Re-render', brief: '', creative_focus: 'full room', created_by: 'test' });
@@ -25,7 +26,8 @@ async function setup(options: { answers?: unknown[]; notes?: ReviewNote[]; job?:
 	const project = await store.updateProject(made.data.project_id, made.data.version, (p) => ({ ...p, production: { ...p.production,
 		cards: [{ card_id: 'shot', order: 0, title: 'Shot', beat: 'Run', purpose: 'Escape', duration_ms: 5000, image_prompt: 'Run', video_prompt: PLAIN, status: 'draft', pick_take_id: 'take1' }],
 		assets: [{ asset_id: 'take1', card_id: 'shot', kind: 'video' as const, name: 'hf_take1.mp4', mime_type: 'video/mp4', url: '/files/take1.mp4', created_at: '2026-11-24T00:00:00.000Z', duration_s: 5,
-			review_status: (options.status ?? 'needs_changes') as 'needs_changes', job_id: 'job-1', generation: { provider: 'higgsfield', model: 'seedance_2_5', resolution: '720p', prompt: PLAIN, duration_s: 5, generate_audio: true }, ...options.take }]
+			review_status: (options.status ?? 'needs_changes') as 'needs_changes', job_id: 'job-1', generation: { provider: 'higgsfield', model: 'seedance_2_5', resolution: '720p', prompt: PLAIN, duration_s: 5, generate_audio: true }, ...options.take }],
+		...(options.cuts ? { cuts: options.cuts } : {})
 	} }));
 	const asked: string[] = [];
 	const answers = [...(options.answers ?? [])];
@@ -60,7 +62,30 @@ test('queueing again opens the entry already there', async () => {
 
 test('only a take marked Needs changes is queued, and never by itself', async () => {
 	const s = await setup({ status: 'approved' });
-	expect(await queueRerenderFor(s.deps, s.id, { expected_version: s.project.version, take_id: 'take1', requested_change: 'Slower' })).toEqual({ ok: false, status: 400, message: 'A re-render is queued from a take marked Needs changes' });
+	expect(await queueRerenderFor(s.deps, s.id, { expected_version: s.project.version, take_id: 'take1', requested_change: 'Slower' })).toEqual({ ok: false, status: 400, message: 'A re-render is queued from a take marked Needs changes or needing a new take' });
+});
+
+// Editor 9: a cut of take1 from 1 s with an Editor's technical marker at program frame 24 (take frame 49).
+const STAMP = '2026-11-24T00:00:00.000Z';
+const markedCut = (kind: 'technical' | 'note' = 'technical'): Cut => ({
+	cut_id: 'cut', name: 'Trailer', version: 1, locked: false, created_at: STAMP, updated_at: STAMP,
+	entries: [{ entry_id: 'e1', card_id: 'shot', asset_id: 'take1', in_s: 1, out_s: 4 }],
+	markers: [{ marker_id: 'mk', version: 1, frame: 24, fps: 24, kind, author: 'editor', note: 'hand morphs', state: 'open', created_at: STAMP, updated_at: STAMP }]
+});
+
+test('a take that needs a new take is queued with its marked problems as fixes, and the Agent is told to fix them', async () => {
+	const s = await setup({ status: 'approved', cuts: [markedCut()], answers: [{ prompt: SLOW }] });
+	const queued = must(await queueRerenderFor(s.deps, s.id, { expected_version: s.project.version, take_id: 'take1' }));
+	expect(queued.render).toMatchObject({ state: 'drafting', fixes: [{ reason: 'Hand morphs at frame 49', frame: 49, at_s: 2, kind: 'technical', by: 'editor' }] });
+	must(await draftRerender(s.deps, s.id, { expected_version: queued.project.version, render_id: 'render-1' }));
+	expect(s.asked[0]).toContain('Hand morphs at frame 49');
+	// queued and drafted, never sent: nothing is priced and no provider was called
+	expect([s.cli, (await s.store.readProject(s.id))!.production.generations![0].price]).toEqual([[], undefined]);
+});
+
+test('a note marker does not make a take re-renderable', async () => {
+	const s = await setup({ status: 'approved', cuts: [markedCut('note')] });
+	expect(await queueRerenderFor(s.deps, s.id, { expected_version: s.project.version, take_id: 'take1', requested_change: 'Slower' })).toMatchObject({ ok: false, status: 400 });
 });
 
 test('a take brought in from Higgsfield is read back by its job id', async () => {

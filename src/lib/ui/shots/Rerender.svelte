@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * "Queue re-render" in the review block (decisions 28 to 32): on a take marked Needs changes, one box for what
+	 * "Queue re-render" in the review block (decisions 28 to 32): on a take marked Needs changes or needing a new take (Editor 9: its marked problems listed as fixes), one box for what
 	 * to change, then the entry itself: Drafting while the Agent writes the prompt change, then To approve with what
 	 * was added and taken out highlighted, an editor per section, and where and at what size it is made. Approve is
 	 * the only way forward, and it spends nothing: price and Confirm are in the Queue.
@@ -13,9 +13,11 @@
 
 	interface ProviderInfo { id: RenderProviderId; label: string; models: Array<{ id: string; label: string; kind: 'video' | 'still'; wired: boolean }>; resolutions: string[]; setup: { ready: true } | { ready: false; reason: string } }
 
-	let { render, blocked = null, providers = [], busy = false, onqueue, onask, onedit, onsettings, onapprove, onremove }: {
+	let { render, fixes = [], blocked = null, providers = [], busy = false, onqueue, onask, onedit, onsettings, onapprove, onremove }: {
 		/** The open re-render that answers the take on screen, if there is one. */
 		render: Render | null;
+		/** Editor 9: the problems marked on this take; each goes into the prompt change as a fix. */
+		fixes?: string[];
 		/** Why this take cannot be re-rendered, when it cannot. */
 		blocked?: string | null;
 		providers?: ProviderInfo[];
@@ -48,9 +50,9 @@
 	function open(prefill = '') { words = prefill; asking = true; }
 	function send() {
 		const text = words.trim();
-		if (!text) return;
+		if (!text && (render || !fixes.length)) return;
 		asking = false;
-		if (render) onask(text); else onqueue({ requested_change: text });
+		if (render) onask(text); else onqueue(text ? { requested_change: text } : {});
 	}
 </script>
 
@@ -58,11 +60,16 @@
 	<p class="cp head"><span class="title">Re-render</span>{#if stage}<span class="state" data-state={stage}>{renderStateLabel(stage)}</span>{/if}{#if render && (stage === 'to_approve' || stage === 'approved')}<span class="count">+{count.added} −{count.removed}</span>{/if}</p>
 
 	{#if blocked && !render}
+		{#if fixes.length}<ul class="fixes" aria-label="To fix in a new take">{#each fixes as fix, i (i)}<li>{fix}</li>{/each}</ul>{/if}
 		<p class="hint">{blocked}</p>
+	{:else if !render && fixes.length && !asking}
+		<ul class="fixes" aria-label="To fix in the new take">{#each fixes as fix, i (i)}<li>{fix}</li>{/each}</ul>
+		<div class="row"><button type="button" class="key go" disabled={busy} title="Queue a re-render whose prompt fixes these. Nothing is spent until Confirm in the Queue." onclick={() => onqueue({})}>Queue re-render</button><button type="button" class="key" disabled={busy} onclick={() => open()}>Add a change</button></div>
 	{:else if asking}
-		<textarea rows="3" bind:value={words} placeholder="What do you want to change?" aria-label="What do you want to change?"></textarea>
+		{#if !render && fixes.length}<ul class="fixes" aria-label="To fix in the new take">{#each fixes as fix, i (i)}<li>{fix}</li>{/each}</ul>{/if}
+		<textarea rows="3" bind:value={words} placeholder={fixes.length && !render ? 'Anything else to change? (optional)' : 'What do you want to change?'} aria-label="What do you want to change?"></textarea>
 		<div class="row">
-			<button type="button" class="key go" disabled={busy || !words.trim()} onclick={send}>{render ? 'Ask again' : 'Queue'}</button>
+			<button type="button" class="key go" disabled={busy || (!words.trim() && (!!render || !fixes.length))} onclick={send}>{render ? 'Ask again' : 'Queue'}</button>
 			{#if !render}<button type="button" class="key" disabled={busy} onclick={() => { asking = false; onqueue({ unchanged: true }); }}>Render again unchanged</button>{/if}
 			<button type="button" class="key" onclick={() => (asking = false)}>Cancel</button>
 		</div>
@@ -70,6 +77,7 @@
 		<div class="row"><button type="button" class="key go" disabled={busy} onclick={() => open()}>Queue re-render</button></div>
 	{:else if stage === 'drafting'}
 		{#if render.requested_change}<p class="asked">{render.requested_change}</p>{/if}
+		{#if render.fixes?.length}<ul class="fixes" aria-label="To fix in the new take">{#each render.fixes as fix, i (i)}<li>{fix.reason}</li>{/each}</ul>{/if}
 		{#if render.error}
 			<p class="hint bad">{render.error}</p>
 			<div class="row">
@@ -83,6 +91,7 @@
 	{:else if stage === 'to_approve' || stage === 'approved'}
 		{#if render.requested_change}<p class="asked">{render.requested_change}</p>{:else if render.unchanged}<p class="asked">Unchanged: the earlier prompt, sent again</p>{/if}
 		{#if render.notes?.length}<p class="hint">Answers {render.notes.length} note{render.notes.length === 1 ? '' : 's'} from Review Room</p>{/if}
+		{#if render.fixes?.length}<ul class="fixes" aria-label="Fixed in this prompt">{#each render.fixes as fix, i (i)}<li>{fix.reason}</li>{/each}</ul>{/if}
 		<p class="change" aria-label="The prompt change">{#each parts as part, i (i)}{#if part.kind === 'added'}<ins>{part.text}</ins>{:else if part.kind === 'removed'}<del>{part.text}</del>{:else}{part.text}{/if}{/each}</p>
 		{#if sections}
 			<PromptSections title="Prompt" skill="Ghost" sections={sections} scope={render.request_id} {check} onedit={(key, text) => (typed = { of: stamp, prompt: withGhostSection(prompt, key, text) })} />
@@ -144,5 +153,8 @@
 	textarea:focus-visible, select:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	.where { display: flex; gap: 4px; margin-top: 4px; }
 	select { height: 24px; min-width: 0; flex: 1; border: 0; border-radius: 5px; background: var(--color-control); padding: 0 6px; color: var(--color-ink); font: 12px var(--font-sans); }
+	.fixes { margin: 0; padding: 0; list-style: none; }
+	.fixes li { overflow: hidden; color: var(--color-ink); font-size: 12.5px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+	.fixes li::before { content: 'Fix · '; color: #ff7a6b; }
 	.found { margin: 2px 0 0; padding: 0 0 0 16px; color: #ff7a6b; font-size: 12px; line-height: 1.5; }
 </style>
