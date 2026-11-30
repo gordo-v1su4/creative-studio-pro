@@ -146,3 +146,14 @@ test('a series card for a show already in Notion asks Use it or Make a new one, 
 	expect(story).toContain('!part.output.existing), (part) => writeCard(part))');
 	expect(story).toMatch(/if \(existing && !choice\) return \{ ok: false/);
 });
+
+test('the Agent shows it is working: in the Story chat and on the pitch (V1S-570)', () => {
+	const story = read('src/lib/ui/chat/StoryChat.svelte');
+	expect(story).toContain('const activity = $derived(agentActivity(chat.messages, chat.status));');
+	expect(story).toContain('{#if activity}<ThinkingLine label={activity} />{/if}');
+	expect(pitch).toContain("{#if agentWork.busy === 'pitch'}<ThinkingLine");
+	const line = read('src/lib/ui/chat/ThinkingLine.svelte');
+	expect(line).not.toMatch(/border(-(top|bottom|left|right|width|style|color))?\s*:|outline|dashed/);
+	expect(line).toContain('var(--color-agent-purple)');
+	expect(line).toContain('prefers-reduced-motion');
+});

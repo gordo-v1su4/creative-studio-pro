@@ -10,6 +10,8 @@
 	import { ui } from '$lib/ui/app-state.svelte';
 	import NotionWriteCard from './NotionWriteCard.svelte';
 	import LoglinesCard from './LoglinesCard.svelte';
+	import ThinkingLine from './ThinkingLine.svelte';
+	import { agentActivity } from '$lib/domain/agent-activity';
 	import { liveChat } from './live-chat.svelte';
 
 	/**
@@ -62,6 +64,8 @@
 	// (not mid-reply, so a streaming answer isn't replaced; the next save after it catches up).
 	$effect(() => { if (liveChat.savedTurns && liveChat.projectId === projectId && !busy) void loadThread('GET'); });
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
+	// Live chat 5: from a send until reply text streams, the Agent says it is working (and which tool it is in).
+	const activity = $derived(agentActivity(chat.messages, chat.status));
 
 	function send() {
 		const text = input.trim();
@@ -161,6 +165,7 @@
 				{/each}
 			</div>
 		{/each}
+		{#if activity}<ThinkingLine label={activity} />{/if}
 		{#if chat.error}<p class="error" role="alert">{chat.error.message}</p>{/if}
 		{#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
 	</div>

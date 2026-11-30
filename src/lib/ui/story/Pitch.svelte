@@ -10,6 +10,7 @@
 	import { agentWork } from '$lib/ui/story/agent-work.svelte';
 	import { ui } from '$lib/ui/app-state.svelte';
 	import { buildStoryOpener } from '$lib/domain/front-door';
+	import ThinkingLine from '$lib/ui/chat/ThinkingLine.svelte';
 
 	let { project, onUpdated }: { project: Project; onUpdated: (project: Project) => void } = $props();
 
@@ -94,6 +95,7 @@
 </script>
 
 <section class="pitch" aria-label="Logline pitch">
+	{#if agentWork.busy === 'pitch'}<ThinkingLine label={rounds.length ? 'Pitching three more…' : 'Pitching three loglines…'} />{/if}
 	{#if !rounds.length}
 		<div class="invite">
 			<span class="cp kicker">No idea yet?</span>
