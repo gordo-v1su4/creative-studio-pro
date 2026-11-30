@@ -4,6 +4,7 @@ import type { ConfidenceDimension, Project } from '$lib/domain/schemas';
 import { LEGACY_KIMI_BASE_URL, LEGACY_KIMI_MODEL } from '$lib/domain/model-provider';
 import type { ModelChoice } from '$lib/domain/model-provider';
 import { createOpenAICompatibleClient, extractJsonObject, generateStructured } from '$lib/server/model-provider';
+import { readAgentVoice } from '$lib/server/agent-voice';
 import type { AgentModelClient } from '$lib/server/model-provider';
 import { groupOf, groupsOf } from '$lib/domain/groups';
 import { sceneLabel, shotCodeOf } from '$lib/domain/story-levels';
@@ -71,12 +72,14 @@ export interface StageAgentConfig {
 	apiKey?: string;
 	baseURL?: string;
 	model?: string;
+	/** The Agent's voice; read from `prompts/agent-voice.md` when not given. */
+	voice?: () => Promise<string>;
 }
 
 /** The interview's first question, every time: the owner says what they want before any gap question. */
 export const OPENING_QUESTION = 'What do you want to work on?';
 
-const PLAIN = `Write the way a friendly creative director talks: short, plain sentences.
+const PLAIN = `Write in short, plain sentences.
 Use real names: the people (by name, never "the protagonist" or "the lead"), the places, the scenes and the shots by their titles. A code may follow in brackets, at most, e.g. "The knock (DRP_0020)".
 Never mention confidence, dimensions, scores, rounds, gates, stage ids (S0, S1…), JSON field names or any other internal label.`;
 
@@ -86,7 +89,7 @@ ${PLAIN}
 The brief, when there is one, is the owner's own statement of the project and the authoritative source, whether or not it is marked approved. Treat seed text as context and never contradict or replace the brief.
 The interview opened with "${OPENING_QUESTION}". Steer every question toward what the owner said there; leave other gaps until that is settled.
 next_question: one question, or two at most when they belong together. Plain words, no lettered menu, no list of options. Do not ask for facts already present in the project or prior answers.
-message: one or two sentences on what you took from the answer, naming the people, scenes or shots it touches.
+message: one or two sentences reacting to the answer, naming the people, scenes or shots it touches. Once their direction is clear, now and then (not every turn) add one idea lightly at the end, as the voice describes; never before you know what they want.
 Score only what the supplied evidence supports. Unknown facts stay low and receive a concrete gap note. Never inflate confidence to advance a gate. The scores and notes are recorded, never shown: keep them out of message and next_question.
 Return only the requested JSON object without markdown fences or commentary.`;
 
@@ -255,6 +258,9 @@ export function createStageAgent(config: StageAgentConfig): StageAgent {
 		apiKey: config.apiKey ?? ''
 	});
 
+	const voice = config.voice ?? readAgentVoice;
+	const withVoice = async (system: string) => { const text = await voice(); return text ? `${system}\n\n${text}` : system; };
+
 	return {
 		provider: client.choice.provider,
 		model: client.choice.model,
@@ -264,7 +270,7 @@ export function createStageAgent(config: StageAgentConfig): StageAgent {
 			let message: string;
 			try {
 				const screen = context.screen ? `\n\n${context.screen}` : '';
-				message = (await generateStructured(client, { system: `${OPENING_SYSTEM}${screen}`, maxOutputTokens: 600, timeoutMs: 45_000, prompt: `PROJECT FACTS:\n${JSON.stringify(openingBrief(facts), null, 2)}` }, (value) => openingSummarySchema.parse(value))).message;
+				message = (await generateStructured(client, { system: await withVoice(`${OPENING_SYSTEM}${screen}`), maxOutputTokens: 600, timeoutMs: 45_000, prompt: `PROJECT FACTS:\n${JSON.stringify(openingBrief(facts), null, 2)}` }, (value) => openingSummarySchema.parse(value))).message;
 			} catch {
 				// The opening never fails on the model: the same facts, in plain sentences.
 				message = plainOpeningSummary(facts);
@@ -274,7 +280,7 @@ export function createStageAgent(config: StageAgentConfig): StageAgent {
 		async evaluate(project, question, answer, screen = '', context = {}) {
 			const cast = context.cast ? `\n\nTHE SHOW'S PEOPLE AND PLACES:\n${JSON.stringify(context.cast)}` : '';
 			// Kimi k3.1-pro takes about 2½ minutes on a full bible (measured 2026-11-30); 60 s always timed out.
-			const parsed = await generateStructured(client, { system: screen ? `${SYSTEM}\n\n${screen}` : SYSTEM, maxOutputTokens: 1800, timeoutMs: 180_000, prompt: `Evaluate the owner's latest answer against all evidence. Return JSON with exactly: message, scores (all eight dimensions with dimension, integer score, and evidence/gap notes), overall, resolutions, and next_question (one plain question about what is still open, steered by what the owner said they want to work on, or null only if the evidence truly supports passing).\n\nCURRENT QUESTION:\n${question}\n\nOWNER ANSWER:\n${answer}\n\nPROJECT EVIDENCE:\n${buildStageAgentProjectEvidence(project)}${cast}` }, (value) => stageAgentEvaluationSchema.parse(value));
+			const parsed = await generateStructured(client, { system: await withVoice(screen ? `${SYSTEM}\n\n${screen}` : SYSTEM), maxOutputTokens: 1800, timeoutMs: 180_000, prompt: `Evaluate the owner's latest answer against all evidence. Return JSON with exactly: message, scores (all eight dimensions with dimension, integer score, and evidence/gap notes), overall, resolutions, and next_question (one plain question about what is still open, steered by what the owner said they want to work on, or null only if the evidence truly supports passing).\n\nCURRENT QUESTION:\n${question}\n\nOWNER ANSWER:\n${answer}\n\nPROJECT EVIDENCE:\n${buildStageAgentProjectEvidence(project)}${cast}` }, (value) => stageAgentEvaluationSchema.parse(value));
 			return { ...parsed, next_question: parsed.next_question?.trim() || null };
 		}
 	};

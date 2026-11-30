@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { CONFIDENCE_DIMENSIONS, projectSchema } from '../../src/lib/domain/schemas';
 import { OPENING_QUESTION, buildStageAgentProjectEvidence, createStageAgent, extractJsonObject, fallbackQuestion, stageAgentEvaluationSchema, stageAgentStartSchema } from '../../src/lib/server/stage-agent';
 import type { AgentModelClient } from '../../src/lib/server/model-provider';
+import { readAgentVoice } from '../../src/lib/server/agent-voice';
 
 describe('Stage Agent response contract', () => {
 	test('accepts strict start and complete eight-dimension evaluation objects', () => {
@@ -69,5 +70,20 @@ describe('Stage Agent response contract', () => {
 		const client: AgentModelClient = { choice: { provider: 'kimi', model: 'k3', base_url: null }, async generate() { return JSON.stringify(answer); } };
 		const evaluated = await createStageAgent({ client }).evaluate(project, OPENING_QUESTION, 'The party scene');
 		expect(evaluated.next_question).toBe('Should Amber arrive before Kai or after him?');
+	});
+
+	test('speaks in the shared voice from prompts/agent-voice.md, in the opening and the questions', async () => {
+		const project = projectSchema.parse({ schema_version: 1, project_id: 'p', title: 'Pilot', created_at: 'now', updated_at: 'now', version: 2,
+			stage: { id: 'S1', state: 'BLOCKED', confidence: null }, seed: { seed_id: 's', title: 'Pilot', brief: '', creative_focus: 'full room', created_by: 'gordo' }, catalog_snapshot: null, creative_room: null, voices: [] });
+		const systems: string[] = [];
+		const evaluation = { message: 'Got it.', scores: CONFIDENCE_DIMENSIONS.map((dimension) => ({ dimension, score: 40, notes: 'Open' })), overall: 40, resolutions: [], next_question: 'Who throws the party?' };
+		const client: AgentModelClient = { choice: { provider: 'kimi', model: 'k3', base_url: null }, async generate({ system }) { systems.push(system); return systems.length === 1 ? '{"message":"Pilot."}' : JSON.stringify(evaluation); } };
+		const agent = createStageAgent({ client });
+		await agent.start(project);
+		await agent.evaluate(project, OPENING_QUESTION, 'The party');
+		const voice = await readAgentVoice();
+		expect(voice).toContain('creative partner');
+		expect(voice).not.toContain('# The Agent');
+		for (const system of systems) expect(system).toContain(voice);
 	});
 });

@@ -1,0 +1,16 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+/** The Agent's voice (`prompts/agent-voice.md`): one file, shared by the Brief interview and, later, the Story chat. */
+export const AGENT_VOICE_PATH = join(process.cwd(), 'prompts', 'agent-voice.md');
+
+/** The part below the file's first `---` line; '' when the file can't be read, so a turn never fails on it. */
+export async function readAgentVoice(path = AGENT_VOICE_PATH): Promise<string> {
+	try {
+		const text = (await readFile(path, 'utf8')).replace(/\r\n/g, '\n');
+		const rule = text.search(/^---$/m);
+		return (rule < 0 ? text : text.slice(rule + 3)).trim();
+	} catch {
+		return '';
+	}
+}

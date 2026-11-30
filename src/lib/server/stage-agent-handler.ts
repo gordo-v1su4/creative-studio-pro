@@ -9,6 +9,7 @@ import { describeModelChoice, matchesPinnedChoice, modelChoiceSchema } from '$li
 import type { ModelChoice } from '$lib/domain/model-provider';
 import { AgentRuleBreakError } from '$lib/server/model-provider';
 import { readScreenState, screenContext } from '$lib/domain/screen-context';
+import { SUGGESTION_PROMPT, isUnsure, suggestNext, suggestionQuestion } from '$lib/domain/brief-suggestions';
 
 export type StageAgentResolution =
 	| { ok: true; agent: StageAgent }
@@ -71,7 +72,7 @@ function completeState(project: Project): StageAgentHttpResult | null {
 function handOff(answer: string): string {
 	const ask = answer.trim().replace(/\s+/g, ' ');
 	const said = ask.length > 120 ? `${ask.slice(0, 117)}…` : ask;
-	return `The brief is settled, so there is nothing to interview you about. “${said}” is work for the Story chat: it reads the series and the scenes, and can pitch, write and make cards.`;
+	return `The brief's already settled, so no questions from me. “${said}” is one for the Story chat: it has the series and the scenes, and it can pitch, write and make cards.`;
 }
 
 export async function handleStageAgent(projectId: string, raw: unknown, dependencies: Dependencies): Promise<StageAgentHttpResult> {
@@ -87,7 +88,14 @@ export async function handleStageAgent(projectId: string, raw: unknown, dependen
 	// and its answer on a settled brief hands off rather than starting the brief's questions.
 	const opening = parsed.data.mode === 'start' && project.interview.status !== 'STALLED';
 	const pastBrief = isPastBrief(project);
-	if (parsed.data.mode === 'answer' && pastBrief && parsed.data.question === OPENING_QUESTION) {
+	// The suggestions are the opening question asked again with choices, so a pick is answered the same way.
+	const answersOpening = parsed.data.mode === 'answer' && (parsed.data.question === OPENING_QUESTION || parsed.data.question.startsWith(SUGGESTION_PROMPT));
+	// "I don't know": a few concrete next things from the project itself, no model call and nothing recorded.
+	if (parsed.data.mode === 'answer' && answersOpening && isUnsure(parsed.data.answer)) {
+		const lines = suggestNext(project, fallbackQuestion);
+		return { status: 200, body: { ok: true, data: { project, message: 'No worries. Here are a few things on the table.', next_question: suggestionQuestion(lines) } } };
+	}
+	if (parsed.data.mode === 'answer' && pastBrief && answersOpening) {
 		return { status: 200, body: { ok: true, data: { project, message: handOff(parsed.data.answer), next_question: null, handoff: 'story' } } };
 	}
 	const completed = opening ? null : completeState(project);

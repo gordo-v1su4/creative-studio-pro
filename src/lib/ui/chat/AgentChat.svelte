@@ -65,7 +65,8 @@
 			const match = line.match(/^([A-E])\.\s+(.+)$/);
 			return match ? { key: match[1], text: match[2] } : null;
 		}).filter((option): option is DecisionOption => option !== null);
-		return options.length === 5 ? { prompt: lines.slice(0, firstOption).join(' '), options } : { prompt: value, options: [] };
+		// Two to five lettered lines: the Agent's suggestions (A–C) or an older five-line menu.
+		return options.length >= 2 ? { prompt: lines.slice(0, firstOption).join(' '), options } : { prompt: value, options: [] };
 	}
 	let decision = $derived(parseDecisionQuestion(pendingQuestion));
 	/** A project of a series (imported, or built from its story) can always ask "what's out of step?" (Drift 03), with or without an interview question. */
@@ -73,7 +74,7 @@
 	let asksDrift = $derived(inSeries && isDriftQuestion(composer));
 	let answersDrift = $derived(Boolean(project && agentWork.drift?.projectId === project.project_id && batchAnswer(composer, agentWork.drift.report.items)));
 	let canSubmit = $derived(!busy && (asksDrift || answersDrift || Boolean(pendingQuestion && (
-		decision.options.length === 0 ? composer.trim() : selectedChoice === 'E' ? otherAnswer.trim() : selectedChoice
+		decision.options.length === 0 || !selectedChoice ? composer.trim() : selectedChoice === 'E' ? otherAnswer.trim() : selectedChoice
 	))));
 	function checkDrift() {
 		if (!project) return;
@@ -322,7 +323,7 @@
 		<footer class="agent-footer">
 			<div class="mx-auto max-w-2xl">
 				<div class="agent-composer">
-					<textarea bind:value={composer} onkeydown={onComposerKeydown} rows="1" class="max-h-28 grow resize-none bg-transparent outline-none" placeholder={pendingQuestion ? decision.options.length ? 'Add optional details…' : 'Answer or add context…' : inSeries ? 'Ask what’s out of step…' : 'Waiting for the next question…'} disabled={!project || (!pendingQuestion && !inSeries) || busy}></textarea>
+					<textarea bind:value={composer} onkeydown={onComposerKeydown} rows="1" class="max-h-28 grow resize-none bg-transparent outline-none" placeholder={pendingQuestion ? decision.options.length ? 'Pick one, or type something else…' : 'Answer or add context…' : inSeries ? 'Ask what’s out of step…' : 'Waiting for the next question…'} disabled={!project || (!pendingQuestion && !inSeries) || busy}></textarea>
 					<button type="button" class={['agent-mic', listening && 'is-listening']} onclick={toggleDictation} disabled={!project || !pendingQuestion || busy} aria-pressed={listening} aria-label={listening ? 'Stop dictation' : 'Start voice dictation'} title={canDictate ? 'Push to talk' : 'Voice input may be unavailable'}>
 						<svg class="h-[14px] w-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 							<rect x="9" y="2" width="6" height="12" rx="3"></rect>
