@@ -66,7 +66,6 @@
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
 	// Live chat 5: from a send until reply text streams, the Agent says it is working (and which tool it is in).
 	const activity = $derived(agentActivity(chat.messages, chat.status));
-	$effect(() => { ui.chatWorking = busy; ui.chatActivity = activity; return () => { ui.chatWorking = false; ui.chatActivity = null; }; });
 
 	function send() {
 		const text = input.trim();

@@ -226,9 +226,6 @@
 	/** V is held down: the Agent opens and dictation runs while it is held. */
 	let agentTalk = $state(false);
 	/** The Agent has something to say for this project: an action running, or a draft, teaser or drift report waiting. */
-	// Live chat 5: while the Agent works, the top bar says what it is doing (its own words), next to a shimmering name.
-	const agentWorking = $derived(Boolean(agentWork.busy) || ui.chatWorking);
-	const agentDoing = $derived(agentWork.busy ? agentWork.lines.findLast((line) => line.state === 'doing')?.text ?? 'Working…' : ui.chatWorking ? ui.chatActivity ?? 'Answering…' : null);
 	const agentNews = $derived(Boolean(agentWork.busy) || (!!activeProject && [agentWork.drift, agentWork.teaser, agentWork.briefDraft].some((item) => item?.projectId === activeProject?.project_id)));
 	function editing(target: EventTarget | null) {
 		const element = target as HTMLElement | null;
@@ -1580,7 +1577,7 @@
 		<span class="flex-1"></span>
 		<!-- The Agent (Shots look 3): a glass bar; the chat drops out of it, joined to the bar. -->
 		<button type="button" class={['agentbar', ui.chatOpen && 'open']} bind:this={agentButton} aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label="Agent" title="The Agent: ask, or hold V to talk" onclick={() => (ui.chatOpen = !ui.chatOpen)}>
-			<span class={['agent-mark', agentNews && 'news', agentWorking && 'working']} aria-hidden="true"></span><span class={['cp who', agentWorking && 'shimmer']}>Agent</span><span class={['hint', agentDoing && 'doing']} aria-live="polite">{agentDoing ?? 'Ask, or hold V to talk'}</span>
+			<span class={['agent-mark', agentNews && 'news']} aria-hidden="true"></span><span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>
 		</button>
 		<span class="flex-1 max-sm:hidden"></span>
 		<span class="cp hidden shrink-0 text-ink-3 sm:inline" title={roomState.error ?? (roomState.outbox[0]?.error ? `Not sent: ${roomState.outbox[0].error}` : "Every take's media is stored in Review Room. Its changes are read every ten seconds; yours are sent at once.")} aria-live="polite">Review Room <b class={['font-normal', roomStatus.tone === 'ok' ? 'text-teal' : roomStatus.tone === 'bad' ? 'text-[#ff7a6b]' : 'text-ink-3']} style="display: inline-block; min-width: 9ch;">{roomStatus.text}</b></span>
@@ -2097,17 +2094,8 @@
 	.agentbar:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: 1px; }
 	.agentbar .who { flex: none; color: #8f86b8; }
 	.agentbar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-	.agent-mark { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: .4; transition: opacity 200ms ease; }
-	.agent-mark.news { opacity: .7; }
-	/* Live chat 5: the Agent is working (a pitch, a brief, a teaser, the Story chat): the mark is fully on; at rest it is dim. No pulse. */
-	.agent-mark.working { opacity: 1; }
-	.agentbar .who.shimmer {
-		background: linear-gradient(90deg, var(--color-ink-3) 0%, var(--color-ink-3) 40%, var(--color-ink) 50%, var(--color-ink-3) 60%, var(--color-ink-3) 100%);
-		background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: agent-shimmer 2.2s linear infinite;
-	}
-	.agentbar .hint.doing { color: var(--color-ink-2); }
-	@keyframes agent-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
-	@media (prefers-reduced-motion: reduce) { .agentbar .who.shimmer { animation: none; background: none; color: var(--color-ink-2); } }
+	.agent-mark { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: .75; transition: opacity 200ms ease; }
+	.agent-mark.news { opacity: 1; }
 	/* On a phone the bar shrinks to its mark (the name is in its title and label). */
 	@media (max-width: 640px) { .agentbar { flex: 0 0 26px; justify-content: center; padding: 0; } .agentbar .who, .agentbar .hint { display: none; } }
 	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
