@@ -210,6 +210,22 @@ _Avoid_: Repeat, cycle
 The pop-up a double-click on an entry opens, for that entry or the picked run, to change them up close: it loops them and holds their speed ramp, which can run across the whole run; Keep brings the change back to the cut. More kinds of change may join it later.
 _Avoid_: Entry room, clip editor, inspector, edit view, cut view (that is the board's)
 
+**Editor**:
+The model that watches a locked cut version and makes its own copy of it, tightened, with editor's notes. It works only on that copy, never on the operator's cut.
+_Avoid_: Reviewer, critic, review (Review Room and a take's review status own that word)
+
+**Edit pass**:
+One run of the Editor on one locked version. It makes a new cut (for example "TRL01 v004 · Editor") from that version, changed only by moves the app can undo, with missing shots where footage is needed.
+_Avoid_: Review, critique
+
+**Editor's notes**:
+The Editor's notes on its copy, pinned to entries and frames. Each one says what it changed and why, or what it suggests without changing. The operator keeps, reverts or denies each one.
+_Avoid_: Review notes, comments, feedback
+
+**Marker**:
+A flag at one frame of a cut's timeline, saying what is there. It has a kind: a note, a change the Editor made, a technical problem in a take (morphing, artifacts, a bad render), or a continuity break (wardrobe, props, screen direction). Every editor's note is a marker.
+_Avoid_: Comment, pin, flag (in prose)
+
 **Score**:
 The project's song: the music the Agent's first cut is made to. The Agent chooses the shots, their order and how many beats each holds; code puts every cut on a beat.
 _Avoid_: Soundtrack, track, music bed (in prose)
