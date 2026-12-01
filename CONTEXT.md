@@ -267,12 +267,20 @@ _Avoid_: Image-to-video (in prose), I2V
 ### Media
 
 **Hosted Studio**:
-The one home of every real project (studio.v1su4.com); a local copy of the app is only for testing code, on throwaway projects, and nothing moves between them.
+The one home of every real project (studio.v1su4.com); a local copy of the app is only for testing code, on throwaway projects, and no project moves between them. Neither one holds media: a test copy reads and writes the same studio store and Review Room, so every computer sees the same files.
 _Avoid_: Production (for the place), the server, the live one
 
 **Review Room**:
 The separate app where every take's media is stored and reviewed; this app refers to those files and keeps no copies of its own.
 _Avoid_: RustFS, bucket, media server (in prose)
+
+**Studio store**:
+This app's own storage on the server, where a file that is not yet in Review Room waits (a render or drop on a shot with no code yet, a Prep source picture). It also keeps each file's poster, frame strip and small playback copy, made once when the file arrives. A file leaves it as soon as Review Room holds it; no computer, the App VM included, keeps media of its own.
+_Avoid_: Temp bucket, local files, cache, the App VM
+
+**Unstored take**:
+A take whose file is in the studio store, not yet in Review Room, because it has no shot code or place in the series tree; it becomes stored the moment it gets one.
+_Avoid_: Draft take, local take, pending
 
 **Series tree**:
 The folders for one series (series, then episode, then scene) that this app creates in Review Room; its shape is decided here, never there.
