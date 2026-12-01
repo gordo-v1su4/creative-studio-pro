@@ -602,24 +602,28 @@ export async function sendPrep(deps: PrepDeps, project: Project, key: string, ap
 /** Land a finished sheet: stamp its exact name, upload it to `_References`, tick Name on sheet in Notion. */
 async function land(deps: PrepDeps, project: Project, view: PrepView, file: string, outside: boolean): Promise<PrepFile> {
 	const name = sheetFileName(view.entry.name);
+	// #120: the series this project reaches, found the way Prep lists it (an episode's own, or a trailer's story
+	// source or reference project), so a trailer's sheet takes the same path as an episode's.
+	const { record } = await prepContext(deps, project);
+	const seriesId = record?.series_id ?? null;
 	const normalize = view.entry.kind !== 'prop' ? deps.normalizeSheet : undefined;
-	const output = join(deps.projectRoot, project.project_id, 'files', 'prep', 'references', `${name}${project.series || normalize ? '.png' : extname(file)}`);
+	const output = join(deps.projectRoot, project.project_id, 'files', 'prep', 'references', `${name}${seriesId || normalize ? '.png' : extname(file)}`);
 	let stamped: string;
-	if (project.series) stamped = await deps.stamp(file, view.entry.name, output);
+	if (seriesId) stamped = await deps.stamp(file, view.entry.name, output);
 	else if (normalize) stamped = await normalize(file, output);
 	else { await mkdir(dirname(output), { recursive: true }); await copyFile(file, output); stamped = output; }
-	if (project.series && normalize) stamped = await normalize(stamped, stamped);
+	if (seriesId && normalize) stamped = await normalize(stamped, stamped);
 	await deps.prepareReference?.(stamped);
 	if (file !== stamped) await deps.prepareReference?.(file);
 	const url = `/api/projects/${project.project_id}/files/prep/references/${basename(stamped)}`;
 	let uploaded = false;
 	let note = '';
 	const pageId = view.entry.reference_page_id;
-	if (!project.series) note = 'Saved to this project’s Prep. The source project’s reference remains unchanged.';
+	if (!seriesId) note = 'Saved to this project’s Prep. The source project’s reference remains unchanged.';
 	else if (!pageId) note = `Add a "${view.entry.name}" row to the series' References in Notion (Kind ${view.entry.kind}) and re-sync; then attach this sheet to put it in the drawer.`;
 	else if (!deps.references) note = 'Review Room is not configured, so the sheet stays here.';
 	else {
-		const result = await uploadReference(deps.references, project.series!.series_id, { page_id: pageId, file_name: `${name}.png`, bytes: new Uint8Array(await readFile(stamped)), full_size: file });
+		const result = await uploadReference(deps.references, seriesId, { page_id: pageId, file_name: `${name}.png`, bytes: new Uint8Array(await readFile(stamped)), full_size: file });
 		if (!result.ok) note = result.message;
 		else {
 			uploaded = true;
@@ -627,7 +631,7 @@ async function land(deps: PrepDeps, project: Project, view: PrepView, file: stri
 			if (deps.notion) {
 				try {
 					await deps.notion.updatePage(pageId, { 'Name on sheet': { checkbox: true }, 'File name': { rich_text: [{ type: 'text', text: { content: `${name}.png` } }] } });
-					await deps.series.update(project.series!.series_id, (record) => (record.references ? { ...record, references: { ...record.references, items: record.references.items.map((item) => (item.page_id === pageId ? { ...item, name_on_sheet: true, file_name: `${name}.png` } : item)) } } : record));
+					await deps.series.update(seriesId, (record) => (record.references ? { ...record, references: { ...record.references, items: record.references.items.map((item) => (item.page_id === pageId ? { ...item, name_on_sheet: true, file_name: `${name}.png` } : item)) } } : record));
 				} catch (cause) { note = `In the drawer; Notion's Name on sheet could not be ticked: ${cause instanceof Error ? cause.message : 'Notion refused'}`; }
 			}
 		}

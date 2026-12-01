@@ -621,3 +621,60 @@ test('#117: a source image goes to the studio store; its working copy is re-made
 	const again = view.prep.entries['r-mara'].sources[0];
 	expect(new Uint8Array(await read(again.file))).toEqual(new Uint8Array([9, 8, 7]));
 });
+
+describe('#120: a trailer reaches its series the way Prep does, so its sheets take the series path', () => {
+	async function trailer(seriesId: string | undefined) {
+		const { deps, projectId } = await setup();
+		const record = (await deps.series.read('ser1'))!;
+		await deps.series.write({ ...record, show_code: 'BLR', references: { ...record.references!, source: 'src' }, review_room: { project_id: 'rr', folders: { 'refs:characters': 'f-chr' }, synced_at: null } } as never);
+		const calls: string[] = [];
+		const client = {
+			beginUpload: async (input: { assetCode: string; folderId: string }) => { calls.push(`begin ${input.assetCode} ${input.folderId}`); return { sessionId: 's', url: 'u', posterUrl: 'p', assetId: 'a1' }; },
+			putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), putMetadata: async () => {}, setCurrentVersion: async () => {},
+			changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] })
+		} as never;
+		const root = join(deps.projectRoot, '..');
+		deps.references = { client, store: deps.series, cacheDir: join(root, 'cache'), sourceDir: join(root, 'sources'), probe: async () => ({ width: 2048, height: 1152 }) as never, poster: async (_input, output) => { await writeFile(output, 'jpg'); } };
+		const stamped: string[] = [];
+		const stamp = deps.stamp;
+		deps.stamp = async (file, name, out) => { stamped.push(name); return stamp(file, name, out); };
+		const notion: string[] = [];
+		deps.notion = { updatePage: async (id: string, props: Record<string, unknown>) => { notion.push(`${id} ${Object.keys(props).join(',')}`); } } as never;
+		const created = await deps.gateway.createProject({ command: 'create_project', title: 'TR130', brief: '', creative_focus: 'full room', created_by: 'test' });
+		if (!created.ok) throw new Error(created.error.message);
+		const saved = await deps.gateway.saveProduction({ command: 'save_production', project_id: created.data.project_id, expected_version: created.data.version, production: { ...created.data.production, story_plan: { title: 'Trailer', ...(seriesId ? { source: { series_id: seriesId, title: 'Blood Rush', text: '', imported_at: '2026-11-23T00:00:00.000Z', references: [] } } : {}), sections: [{ id: 'act', title: 'Act 1', summary: '', moments: [{ id: 'moment', title: 'Tears', beat: 'Mara notices the tears.', duration_s: 8, characters: ['Mara Voss'], location: 'Dorm', approved: false, shots: [] }] }] } } });
+		if (!saved.ok) throw new Error(saved.error.message);
+		return { deps, project: saved.data, calls, stamped, notion, projectId };
+	}
+
+	test('a sheet landed in a trailer is stamped and goes to the series _References as the next version, Notion ticked', async () => {
+		const { deps, project, calls, stamped, notion } = await trailer('ser1');
+		expect(project.series ?? null).toBeNull();
+		const landed = await attachOutside(deps, project, 'r-mara', { file_name: 'mara-grey.png', bytes: new Uint8Array([1, 2, 3]) });
+		if (!landed.ok) throw new Error(landed.message);
+		expect(landed.prep.entries['r-mara'].result).toMatchObject({ uploaded: true });
+		expect(stamped).toEqual(['Mara Voss']);
+		expect(calls).toEqual(['begin BLR_REF_CHR_MARA_VOSS f-chr']);
+		expect(notion).toEqual(['r-mara Name on sheet,File name']);
+		expect((await deps.series.read('ser1'))!.reference_files!['r-mara']).toMatchObject({ code: 'BLR_REF_CHR_MARA_VOSS', version: 1 });
+	});
+
+	test('a trailer entry with no Notion row still gets the Notion note and uploads nothing', async () => {
+		const { deps, project, calls } = await trailer('ser1');
+		await addPrepEntry(deps, project.project_id, 'character', 'Bryson Vane');
+		const landed = await attachOutside(deps, project, 'character:Bryson Vane', { file_name: 'bryson.png', bytes: new Uint8Array([1]) });
+		if (!landed.ok) throw new Error(landed.message);
+		expect(landed.prep.entries['character:Bryson Vane'].result).toMatchObject({ uploaded: false });
+		expect(landed.prep.entries['character:Bryson Vane'].result!.note).toContain('row to the series\' References in Notion');
+		expect(calls).toEqual([]);
+	});
+
+	test('a trailer that reaches no series keeps the sheet in its own Prep', async () => {
+		const { deps, project, calls } = await trailer(undefined);
+		await addPrepEntry(deps, project.project_id, 'character', 'Bryson Vane');
+		const landed = await attachOutside(deps, project, 'character:Bryson Vane', { file_name: 'bryson.png', bytes: new Uint8Array([1]) });
+		if (!landed.ok) throw new Error(landed.message);
+		expect(landed.prep.entries['character:Bryson Vane'].result!.note).toContain('Saved to this project');
+		expect(calls).toEqual([]);
+	});
+});
