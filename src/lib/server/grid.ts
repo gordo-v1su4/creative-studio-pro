@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { ProjectStore } from '$lib/adapters/project-store';
@@ -14,6 +15,8 @@ import { quoteStill, sendStill, NO_CLI } from './stills';
 import type { StillApproval } from '$lib/domain/stills';
 import type { Splitter } from './splitter';
 import type { MediaProbe } from './media-probe';
+import type { StudioStore } from './studio-store';
+import { NoStudioStoreError, storeArrival } from './take-intake';
 import { compileForSend, seriesReferences, type ReferenceFiles } from './references';
 import { seriesReferenceIds } from '$lib/domain/shot-references';
 
@@ -30,6 +33,10 @@ export interface GridDeps {
 	download: (url: string) => Promise<Uint8Array>; probe: (file: string) => Promise<MediaProbe>;
 	/** Reference files to attach (V1S-326); absent = none available, so a grid using a handle is blocked. */
 	referenceFiles?: ReferenceFiles;
+	/** Where the grid and its stills land (ADR 0016, #117): the studio store, never the project folder. */
+	studio?: StudioStore | null;
+	testCopy?: boolean;
+	derive?: (key: string, bytes: Uint8Array) => Promise<void>;
 }
 type Failure = { ok: false; status: number; message: string; reasons?: string[] };
 const fail = (status: number, message: string, reasons?: string[]): Failure => ({ ok: false, status, message, ...(reasons ? { reasons } : {}) });
@@ -99,36 +106,44 @@ export async function settleGrid(deps: GridDeps, input: { project_id: string; jo
 	const job = await deps.images.status(input.job_id);
 	if (job.status === 'queued' || job.status === 'in_progress') return { ok: true, pending: true };
 	if (job.status !== 'completed' || !job.url) return fail(502, `The grid failed: ${job.error ?? job.status}`);
-	const folder = join(deps.projectRoot, input.project_id, 'files', 'grids');
-	await mkdir(folder, { recursive: true });
+	if (!deps.studio) return fail(503, new NoStudioStoreError().message);
+	const arrival = { studio: deps.studio, test: deps.testCopy ?? true, probe: deps.probe, derive: deps.derive };
 	const gridName = `grid-${input.job_id.slice(0, 12)}.png`;
-	const gridFile = join(folder, gridName);
-	await writeFile(gridFile, await deps.download(job.url));
-	const gridUrl = `/api/projects/${input.project_id}/files/grids/${gridName}`;
+	const gridBytes = await deps.download(job.url);
+	// The whole grid goes to the studio store; the splitter reads it from a temporary copy.
+	const grid = await storeArrival(arrival, { projectId: input.project_id, fileName: gridName, bytes: gridBytes, type: 'image/png' });
 	let project = await deps.store.readProject(input.project_id);
 	if (!project) return fail(404, 'Project not found');
 	// Keyframes (V1S-376) are 2×2, or 1×1 for a shot that renders alone (kept whole, no split).
 	const keyframe = input.card_ids.every((id) => project!.production.cards.find((card) => card.card_id === id)?.fit?.spec);
 	const shape = keyframe ? keyframeShape(input.card_ids.length) : gridShape(input.card_ids.length);
 	const whole = shape.rows * shape.cols === 1;
-	const split = whole ? null : await deps.splitter.splitGrid(gridFile, shape.rows, shape.cols);
+	const work = await mkdtemp(join(tmpdir(), 'csp-grid-'));
 	let added = 0;
-	for (const [i, cardId] of input.card_ids.entries()) {
-		const panel = split?.panels[i];
-		if ((!whole && !panel) || !project.production.cards.some((card) => card.card_id === cardId)) continue;
-		const name = whole ? gridName : `grid-${input.job_id.slice(0, 12)}-${String(i + 1).padStart(2, '0')}.jpg`;
-		const file = join(folder, name);
-		if (split && panel) await writeFile(file, await split.download(panel.index));
-		const probed = await deps.probe(file);
-		const outcome = await deps.gateway.addTake({
-			command: 'add_take', project_id: input.project_id, expected_version: project.version, card_id: cardId,
-			take: { asset_id: uuid7ish(), kind: 'image', name, mime_type: whole ? 'image/png' : 'image/jpeg', url: `/api/projects/${input.project_id}/files/grids/${name}`, ...(probed.width ? { width: probed.width, height: probed.height } : {}), created_at: new Date().toISOString(), grid: { url: gridUrl, panel: i },
-				// ADR 0013: the grid's Higgsfield job, so its stills are filed in their scene's folder (one attach per grid).
-				// No `generation`: the shot's image prompt stays the one sent to Review Room.
-				job_id: input.job_id }
-		});
-		if (!outcome.ok) return fail(409, outcome.error.message);
-		project = outcome.data; added += 1;
+	try {
+		let split = null;
+		if (!whole) {
+			const gridFile = join(work, gridName);
+			await writeFile(gridFile, gridBytes);
+			split = await deps.splitter.splitGrid(gridFile, shape.rows, shape.cols);
+		}
+		for (const [i, cardId] of input.card_ids.entries()) {
+			const panel = split?.panels[i];
+			if ((!whole && !panel) || !project.production.cards.some((card) => card.card_id === cardId)) continue;
+			const name = whole ? gridName : `grid-${input.job_id.slice(0, 12)}-${String(i + 1).padStart(2, '0')}.jpg`;
+			const still = split && panel ? await storeArrival(arrival, { projectId: input.project_id, fileName: name, bytes: await split.download(panel.index), type: 'image/jpeg' }) : grid;
+			const outcome = await deps.gateway.addTake({
+				command: 'add_take', project_id: input.project_id, expected_version: project.version, card_id: cardId,
+				take: { asset_id: uuid7ish(), kind: 'image', name, mime_type: whole ? 'image/png' : 'image/jpeg', url: still.url, store_key: still.store_key, ...(still.probe.width ? { width: still.probe.width, height: still.probe.height } : {}), created_at: new Date().toISOString(), grid: { url: grid.url, panel: i },
+					// ADR 0013: the grid's Higgsfield job, so its stills are filed in their scene's folder (one attach per grid).
+					// No `generation`: the shot's image prompt stays the one sent to Review Room.
+					job_id: input.job_id }
+			});
+			if (!outcome.ok) return fail(409, outcome.error.message);
+			project = outcome.data; added += 1;
+		}
+	} finally {
+		await rm(work, { recursive: true, force: true });
 	}
 	return { ok: true, pending: false, project, added };
 }

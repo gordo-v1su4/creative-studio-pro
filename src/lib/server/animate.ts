@@ -42,6 +42,8 @@ export interface AnimateDeps {
 	studio?: StudioStore | null;
 	/** A copy that is not Hosted Studio writes under the store's `tests/`. */
 	testCopy?: boolean;
+	/** Poster, strip and playback copy for a render that lands in the store (#118). */
+	derive?: (key: string, bytes: Uint8Array) => Promise<void>;
 	/** A still that lives in the studio store or Review Room, as a file the send can attach. */
 	workingCopy?: (take: Take) => Promise<string | null>;
 }
@@ -300,7 +302,7 @@ export async function pollGenerations(deps: AnimateDeps, projectId: string): Pro
 			// The render goes to the studio store (ADR 0016); the animate route pushes it on when its shot is coded.
 			let arrived;
 			try {
-				arrived = await storeArrival({ studio: deps.studio ?? null, test: deps.testCopy ?? true, probe: deps.probe }, { projectId, fileName: renderName(status.video_url, generation.request_id), bytes: await deps.download(status.video_url), type: 'video/mp4' });
+				arrived = await storeArrival({ studio: deps.studio ?? null, test: deps.testCopy ?? true, probe: deps.probe, derive: deps.derive }, { projectId, fileName: renderName(status.video_url, generation.request_id), bytes: await deps.download(status.video_url), type: 'video/mp4' });
 			} catch (cause) { console.warn(`Render ${generation.request_id} could not be stored: ${cause instanceof Error ? cause.message : cause}`); continue; }
 			take = {
 				asset_id: takeId, kind: 'video' as const, name: `Animate ${generation.resolution} · ${generation.duration_s}s`,

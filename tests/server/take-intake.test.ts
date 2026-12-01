@@ -10,7 +10,7 @@ import { createStudioStore } from '../../src/lib/server/studio-store';
 import { receiveDrop, storeArrival, workingCopy } from '../../src/lib/server/take-intake';
 import { pullTakes, pushCodedUnstored, type PushDeps } from '../../src/lib/server/review-room-takes';
 import { pollGenerations, type AnimateDeps } from '../../src/lib/server/animate';
-import { locateTake } from '../../src/lib/server/project-files';
+import { locateTake, serveProjectFile, storeKeyOfPath } from '../../src/lib/server/project-files';
 import type { ChangeFeed, ReviewRoomClient } from '../../src/lib/server/review-room';
 import type { VideoGenerator } from '../../src/lib/server/higgsfield';
 
@@ -121,7 +121,9 @@ describe('a file dropped on the board', () => {
 		expect(t.room.uploads).toHaveLength(0);
 		const take = dropped.outcome.data.production.assets[0];
 		expect(take.review_room).toBeUndefined();
-		expect(take.url).toMatch(new RegExp(`^/api/projects/${t.project.project_id}/files/store/[0-9a-f]{16}/door\\.png$`));
+		expect(take.url).toMatch(new RegExp(`^/api/projects/${t.project.project_id}/files/stored/tests/2026/12_01/[0-9a-f]{64}/door\\.png$`));
+		// The address alone names the store object, so the media route needs no ledger to find it.
+		expect(storeKeyOfPath(take.url.split('/files/')[1])).toBe(take.store_key!);
 		expect(t.objects.get(take.store_key!)).toEqual(BYTES);
 		expect(locateTake(dropped.outcome.data.production.assets, take.url)).toEqual({ store_key: take.store_key! });
 		expect(await filesFolder(t.root, t.project.project_id)).toBeFalse();
@@ -277,5 +279,26 @@ describe('no route in #117 writes media under files/', () => {
 		const text = await readFile(join(import.meta.dir, '../../src/lib/server/review-room-takes.ts'), 'utf8');
 		expect(text).not.toMatch(/'files', 'review-room'/);
 		expect(await readFile(join(import.meta.dir, '../../src/lib/server/animate.ts'), 'utf8')).not.toMatch(/'files', 'board'/);
+	});
+});
+
+describe('#118 on arrival, and addresses that are not takes', () => {
+	test('a file put in the store asks for its poster, strip and playback copy', async () => {
+		const t = await setup();
+		const derived: Array<[string, number]> = [];
+		const arrived = await storeArrival({ ...t.drops, derive: async (key, bytes) => { derived.push([key, bytes.byteLength]); } }, { projectId: t.project.project_id, fileName: 'clip.mp4', bytes: BYTES, type: 'video/mp4' });
+		expect(derived).toEqual([[arrived.store_key, BYTES.byteLength]]);
+	});
+
+	test('a stored address plays from the store with no take behind it (a grid image, a Prep source)', async () => {
+		const t = await setup();
+		const arrived = await storeArrival(t.drops, { projectId: t.project.project_id, fileName: 'grid-abc.png', bytes: BYTES, type: 'image/png' });
+		const path = decodeURIComponent(arrived.url.split('/files/')[1]);
+		const response = await serveProjectFile({ projectRoot: t.root, locate: async () => { throw new Error('no ledger lookup'); }, media: null, store: t.push.studio!, fetch, variants: null } as never,
+			{ projectId: t.project.project_id, path, request: new Request(`http://x${arrived.url}`), url: new URL(`http://x${arrived.url}`) });
+		expect(response.status).toBe(200);
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES);
+		expect(storeKeyOfPath('stored/2026/12_01/nothex/x.png')).toBeNull();
+		expect(storeKeyOfPath('board/x.png')).toBeNull();
 	});
 });

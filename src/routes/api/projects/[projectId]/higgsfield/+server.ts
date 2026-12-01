@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { uuid7ish } from '$lib/domain/ids';
 import { isUnder2K } from '$lib/domain/media';
-import { getAnimateDeps, getGateway, getHiggsfieldRunner, getProjectStore, getStudioStore, isTestCopy } from '$lib/server/config';
+import { getAnimateDeps, getGateway, getHiggsfieldRunner, getProjectStore, getStudioStore, isTestCopy, makeDerived } from '$lib/server/config';
 import { NoStudioStoreError, storeArrival } from '$lib/server/take-intake';
 import { commandStatus } from '$lib/server/http';
 import { probeMedia } from '$lib/server/media-probe';
@@ -41,7 +41,7 @@ export const POST: RequestHandler = async ({ params, url }) => {
 	// The render goes to the studio store under its own file name (ADR 0016), never the project folder.
 	let arrived;
 	try {
-		arrived = await storeArrival({ studio: getStudioStore(), test: isTestCopy(), probe: probeMedia }, { projectId: projectId.data, fileName: name, bytes: await (await getAnimateDeps()).download(render.result_url), type });
+		arrived = await storeArrival({ studio: getStudioStore(), test: isTestCopy(), probe: probeMedia, derive: makeDerived }, { projectId: projectId.data, fileName: name, bytes: await (await getAnimateDeps()).download(render.result_url), type });
 	} catch (cause) {
 		return fail(cause instanceof NoStudioStoreError ? 503 : 502, cause instanceof Error ? cause.message : 'Download failed');
 	}

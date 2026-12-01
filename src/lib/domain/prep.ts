@@ -204,7 +204,9 @@ export const scaleCheckSchema = z.object({
 });
 export type ScaleCheck = z.infer<typeof scaleCheckSchema>;
 
-export const prepSourceSchema =z.object({ name: z.string().min(1).max(300), file: z.string().min(1).max(1000), url: z.string().max(1000), added_at: z.string() });
+export const prepSourceSchema =z.object({ name: z.string().min(1).max(300), file: z.string().min(1).max(1000), url: z.string().max(1000), added_at: z.string(),
+	/** ADR 0016 (#117): the source's object in the studio store; `file` is then only a working copy, re-made when missing. */
+	store_key: z.string().max(300).optional() });
 export const prepStateSchema = z.object({
 	sheet_inputs: characterSheetInputsSchema.optional(),
 	workflow: z.object({ builder: z.enum(['castkit-v1', 'scenecraft-v1']), stage: z.enum(['face_lock', 'outfit', 'sheet', 'environment', 'coverage']), approved_source_url: z.string().max(1000).nullable().default(null), confirmed: z.boolean().default(false) }).optional(),

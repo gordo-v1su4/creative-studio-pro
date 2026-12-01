@@ -598,3 +598,26 @@ describe('one reference, text-only locations, 2.6 wording (V1S-522)', () => {
 		expect(angle.approval.references.map((ref) => ref.file)).toEqual([master.file]);
 	});
 });
+
+test('#117: a source image goes to the studio store; its working copy is re-made from there when this computer has none', async () => {
+	const { deps, projectId } = await setup();
+	const { memoryStore } = await import('../helpers/studio-store-fake');
+	const memory = memoryStore();
+	const { rm: remove, readFile: read } = await import('node:fs/promises');
+	const { existsSync } = await import('node:fs');
+	const stored = { ...deps, studio: memory.store, testCopy: true };
+	const added = await addSource(stored, projectId, 'r-mara', { file_name: 'Mara front.png', bytes: new Uint8Array([9, 8, 7]) });
+	if (!added.ok) throw new Error(added.message);
+	const source = added.prep.entries['r-mara'].sources[0];
+	expect(source.store_key).toMatch(/^tests\/media-uploads\/\d{4}\/\d{2}_\d{2}\/[0-9a-f]{64}\/original\.png$/);
+	expect(source.url).toContain('/files/stored/tests/');
+	expect(memory.puts).toEqual([source.store_key!]);
+	expect(existsSync(join(deps.projectRoot, projectId, 'files'))).toBeFalse();
+	// Another machine, or a cleared temp folder: the view re-makes the copy every reader uses.
+	await remove(source.file, { force: true });
+	const project = (await deps.store.readProject(projectId))!;
+	const view = await prepView(stored, project);
+	if (!view.ok) throw new Error(view.message);
+	const again = view.prep.entries['r-mara'].sources[0];
+	expect(new Uint8Array(await read(again.file))).toEqual(new Uint8Array([9, 8, 7]));
+});

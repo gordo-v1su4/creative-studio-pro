@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { isUnder2K, mediaKind, ACCEPTED_EXTENSIONS } from '$lib/domain/media';
-import { getGateway, getProjectStore, getPushDeps, getStudioStore, isTestCopy } from '$lib/server/config';
+import { getGateway, getProjectStore, getPushDeps, getStudioStore, isTestCopy, makeDerived } from '$lib/server/config';
 import { commandStatus } from '$lib/server/http';
 import { probeMedia } from '$lib/server/media-probe';
 import { NoStudioStoreError, receiveDrop } from '$lib/server/take-intake';
@@ -36,7 +36,7 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
 
 	let dropped;
 	try {
-		dropped = await receiveDrop({ studio: getStudioStore(), test: isTestCopy(), probe: probeMedia, gateway: getGateway(), push: await getPushDeps() }, {
+		dropped = await receiveDrop({ studio: getStudioStore(), test: isTestCopy(), probe: probeMedia, derive: makeDerived, gateway: getGateway(), push: await getPushDeps() }, {
 			projectId: projectId.data, name, kind, type: request.headers.get('content-type') || `${kind}/*`, bytes, expectedVersion,
 			cardId, groupId, benched: url.searchParams.get('benched') !== '0'
 		});
