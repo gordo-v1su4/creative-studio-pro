@@ -1,7 +1,5 @@
 # Issue tracker: GitHub and Linear, both written
 
-> **From 2026-12-01: new tickets go to GitHub only** (the Linear workspace hit its free issue limit; operator: "Just put them in GitHub"). Tickets that already have a Linear pair keep getting comments and status changes on both.
-
 Every ticket lives in **both** trackers, and the agent writes every change to both in the same step. Neither copies
 from the other. They are kept the same by hand, so a change written to only one of them counts as a broken ticket.
 
