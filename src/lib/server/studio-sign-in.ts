@@ -25,6 +25,8 @@ const FAILURE_WINDOW_MS = 15 * 60 * 1000;
 export const KEPT_MEDIA_QUERIES = ['proxy', 'poster', 'strip', 'variant'] as const;
 const KEPT_MEDIA_PATH = /^\/api\/projects\/[^/]+\/files\/.+$/;
 
+const COOKIE_ATTRIBUTES = 'Path=/; HttpOnly; Secure; SameSite=Lax';
+const MAX_TRACKED_ADDRESSES = 1000;
 const failures = new Map<string, { count: number; since: number }>();
 /** Tests start each case with no failed attempts on record. */
 export function resetSignInThrottle(): void {
@@ -42,16 +44,31 @@ function sign(secret: string, payload: string): string {
 	return createHmac('sha256', secret).update(payload).digest('base64url');
 }
 
-function sessionValue(config: Required<Pick<HostedStudioConfig, 'email' | 'sessionSecret'>>, now: number): string {
-	const expires = now + SESSION_MS;
-	return `v1.${expires}.${sign(config.sessionSecret, `v1.${expires}.${config.email.trim().toLowerCase()}`)}`;
+const normalEmail = (email: string) => email.trim().toLowerCase();
+
+/** The operator's sign-in, checked once: all three set, and a secret long enough to sign with. */
+type Credentials = { email: string; password: string; sessionSecret: string };
+function credentialsFrom(config: HostedStudioConfig): Credentials | null {
+	const email = normalEmail(config.email ?? '');
+	if (!email || !config.password || !config.sessionSecret || config.sessionSecret.length < 16) return null;
+	return { email, password: config.password, sessionSecret: config.sessionSecret };
 }
 
-function validSession(value: string | undefined, config: HostedStudioConfig, now: number): boolean {
-	if (!value || !config.sessionSecret || !config.email) return false;
-	const match = /^v1\.(\d{1,15})\.([A-Za-z0-9_-]{43})$/.exec(value);
+/** Signed over the expiry, the email and the password's digest: changing the password signs every session out. */
+function sessionSignature(credentials: Credentials, expires: string): string {
+	const passwordDigest = createHash('sha256').update(credentials.password).digest('base64url');
+	return sign(credentials.sessionSecret, `v1.${expires}.${credentials.email}.${passwordDigest}`);
+}
+
+function sessionValue(credentials: Credentials, now: number): string {
+	const expires = String(now + SESSION_MS);
+	return `v1.${expires}.${sessionSignature(credentials, expires)}`;
+}
+
+function validSession(value: string | undefined, credentials: Credentials, now: number): boolean {
+	const match = value ? /^v1\.(\d{1,15})\.([A-Za-z0-9_-]{43})$/.exec(value) : null;
 	if (!match || Number(match[1]) <= now) return false;
-	return sameBytes(match[2], sign(config.sessionSecret, `v1.${match[1]}.${config.email.trim().toLowerCase()}`));
+	return sameBytes(match[2], sessionSignature(credentials, match[1]));
 }
 
 function cookieFrom(request: Request, name: string): string | undefined {
@@ -62,21 +79,33 @@ function cookieFrom(request: Request, name: string): string | undefined {
 	return undefined;
 }
 
-/** The address Caddy saw: it replaces any X-Forwarded-For an untrusted client sends, so the last entry is its own. */
+/**
+ * The address Caddy saw: it replaces any X-Forwarded-For an untrusted client sends, so the last entry is its own.
+ * That is the visitor only while studio.v1su4.com is DNS-only; behind Cloudflare's proxy every visitor would share
+ * a Cloudflare address, and ten wrong tries from anyone would lock the operator out for 15 minutes.
+ */
 function clientAddress(request: Request): string {
 	const forwarded = request.headers.get('x-forwarded-for');
 	return forwarded?.split(',').at(-1)?.trim() || 'unknown';
 }
 
-/** Only a path inside the studio: never another host, never a protocol. */
-function safeNext(next: string | null): string {
-	if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/';
-	return next;
+/**
+ * Only a path inside the studio: never another host, never a protocol. Control characters and backslashes are
+ * refused outright (a browser drops a tab, so `/<tab>/evil.example` would become `//evil.example`), and what is
+ * left must resolve to the same origin.
+ */
+export function safeNext(next: string | null): string {
+	if (!next || !next.startsWith('/') || /[\u0000-\u001f\u007f\\]/.test(next)) return '/';
+	const base = 'https://studio.invalid';
+	const resolved = new URL(next, base);
+	if (resolved.origin !== base || next.startsWith('//')) return '/';
+	return resolved.pathname + resolved.search + resolved.hash;
 }
 
 const noStore = { 'cache-control': 'no-store' };
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
 	new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...noStore, ...headers } });
+const notConfigured = () => new Response('Studio sign-in is not configured', { status: 503, headers: noStore });
 const denied = () => new Response('Sign in through the studio domain', { status: 401, headers: noStore });
 
 /**
@@ -86,22 +115,23 @@ export async function guardHostedStudio(request: Request, config: HostedStudioCo
 	if (!config.required) return null;
 	const now = config.now?.() ?? Date.now();
 	const gatewayToken = config.gatewayToken?.trim();
-	const signInReady = Boolean(config.email?.trim() && config.password && config.sessionSecret && config.sessionSecret.length >= 16);
-	if (!gatewayToken && !signInReady) return new Response('Studio sign-in is not configured', { status: 503, headers: noStore });
+	const credentials = credentialsFrom(config);
+	if (!gatewayToken && !credentials) return notConfigured();
 
 	const url = new URL(request.url);
-	const signedIn = signInReady && validSession(cookieFrom(request, SESSION_COOKIE), config, now);
+	const reading = request.method === 'GET' || request.method === 'HEAD';
+	const signedIn = credentials !== null && validSession(cookieFrom(request, SESSION_COOKIE), credentials, now);
 
 	if (url.pathname === '/sign-in' || url.pathname === '/sign-out') {
-		if (!signInReady) return new Response('Studio sign-in is not configured', { status: 503, headers: noStore });
+		if (!credentials) return notConfigured();
 		if (url.pathname === '/sign-out' && request.method === 'POST') {
-			return new Response(null, { status: 303, headers: { location: '/sign-in', 'set-cookie': `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`, ...noStore } });
+			return new Response(null, { status: 303, headers: { location: '/sign-in', 'set-cookie': `${SESSION_COOKIE}=; ${COOKIE_ATTRIBUTES}; Max-Age=0`, ...noStore } });
 		}
-		if (url.pathname === '/sign-in' && request.method === 'POST') return signInAttempt(request, config, now);
-		if (url.pathname === '/sign-in' && (request.method === 'GET' || request.method === 'HEAD')) {
+		if (url.pathname === '/sign-in' && request.method === 'POST') return signInAttempt(request, credentials, now);
+		if (url.pathname === '/sign-in' && reading) {
 			const next = safeNext(url.searchParams.get('next'));
 			if (signedIn) return new Response(null, { status: 303, headers: { location: next, ...noStore } });
-			return new Response(signInPage(), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', ...noStore } });
+			return new Response(signInPage(next), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', ...noStore } });
 		}
 		return new Response('Method not allowed', { status: 405, headers: noStore });
 	}
@@ -111,18 +141,22 @@ export async function guardHostedStudio(request: Request, config: HostedStudioCo
 		const supplied = request.headers.get('x-csp-gateway');
 		if (supplied !== null && sameBytes(supplied, gatewayToken)) return null;
 	}
-	const page = (request.method === 'GET' || request.method === 'HEAD') && !url.pathname.startsWith('/api/');
-	if (page && signInReady) {
+	if (reading && !url.pathname.startsWith('/api/') && credentials) {
 		const location = `/sign-in?next=${encodeURIComponent(url.pathname + url.search)}`;
 		return new Response(null, { status: 302, headers: { location, ...noStore } });
 	}
 	return denied();
 }
 
-async function signInAttempt(request: Request, config: HostedStudioConfig, now: number): Promise<Response> {
+/** Forget failures older than the window; past the cap, forget the oldest, so the map cannot grow without end. */
+function pruneFailures(now: number): void {
+	for (const [address, record] of failures) if (now - record.since > FAILURE_WINDOW_MS) failures.delete(address);
+	while (failures.size >= MAX_TRACKED_ADDRESSES) failures.delete(failures.keys().next().value!);
+}
+
+async function signInAttempt(request: Request, credentials: Credentials, now: number): Promise<Response> {
 	const address = clientAddress(request);
-	const record = failures.get(address);
-	if (record && now - record.since > FAILURE_WINDOW_MS) failures.delete(address);
+	pruneFailures(now);
 	const current = failures.get(address);
 	if (current && current.count >= FAILURE_LIMIT) {
 		const wait = Math.ceil((current.since + FAILURE_WINDOW_MS - now) / 1000);
@@ -135,18 +169,17 @@ async function signInAttempt(request: Request, config: HostedStudioConfig, now: 
 		return json(400, { ok: false, message: 'Send an email and a password' });
 	}
 	const fields = (body && typeof body === 'object' ? body : {}) as { email?: unknown; password?: unknown };
-	const email = typeof fields.email === 'string' ? fields.email.trim().toLowerCase() : '';
+	const email = typeof fields.email === 'string' ? normalEmail(fields.email) : '';
 	const password = typeof fields.password === 'string' ? fields.password : '';
-	const emailOk = sameBytes(email, config.email!.trim().toLowerCase());
-	const passwordOk = sameBytes(password, config.password!);
+	const emailOk = sameBytes(email, credentials.email);
+	const passwordOk = sameBytes(password, credentials.password);
 	if (!emailOk || !passwordOk) {
 		const seen = failures.get(address);
 		failures.set(address, seen ? { count: seen.count + 1, since: seen.since } : { count: 1, since: now });
 		return json(401, { ok: false, message: 'Wrong email or password' });
 	}
 	failures.delete(address);
-	const value = sessionValue({ email: config.email!, sessionSecret: config.sessionSecret! }, now);
-	const cookie = `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 24 * 3600}`;
+	const cookie = `${SESSION_COOKIE}=${sessionValue(credentials, now)}; ${COOKIE_ATTRIBUTES}; Max-Age=${SESSION_DAYS * 24 * 3600}`;
 	return new Response(null, { status: 204, headers: { 'set-cookie': cookie, ...noStore } });
 }
 
@@ -168,7 +201,9 @@ export function hostedCacheControl(url: URL, response: Response): Response {
 	}
 }
 
-function signInPage(): string {
+/** The page; `next` is already checked by safeNext and goes in as a JSON string safe inside a script. */
+function signInPage(next: string): string {
+	const nextJson = JSON.stringify(next).replace(/</g, '\\u003c');
 	return `<!doctype html>
 <html lang="en">
 <head>
@@ -230,8 +265,7 @@ form.addEventListener('submit', async (event) => {
 			body: JSON.stringify({ email: form.email.value, password: form.password.value })
 		});
 		if (response.status === 204) {
-			const next = new URLSearchParams(location.search).get('next') || '/';
-			location.replace(next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\\\') ? next : '/');
+			location.replace(${nextJson});
 			return;
 		}
 		const body = await response.json().catch(() => ({}));

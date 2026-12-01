@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { KEPT_MEDIA_QUERIES, studioGatewayConfig } from '../../scripts/build-studio-gateway';
+import { studioGatewayConfig } from '../../scripts/build-studio-gateway';
+import { KEPT_MEDIA_QUERIES } from '../../src/lib/server/studio-sign-in';
 
 test('every gateway route carries the proof; the origin must be a bare HTTPS origin', () => {
 	const config = studioGatewayConfig('https://origin.example', 'test-secret');

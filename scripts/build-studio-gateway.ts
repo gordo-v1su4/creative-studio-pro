@@ -1,8 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { KEPT_MEDIA_QUERIES } from '../src/lib/server/studio-sign-in';
 
-export { KEPT_MEDIA_QUERIES };
-
 /** Build routing only. Project data and provider credentials never enter this deployment. */
 export function studioGatewayConfig(origin: string, token: string) {
 	const url = new URL(origin);

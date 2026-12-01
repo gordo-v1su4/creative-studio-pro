@@ -11,8 +11,13 @@ releases it ("Releasing" below). There is no Vercel in the path once the cut-ove
    release this code. The origin still accepts the Vercel gateway's proof header, so nothing live changes. Check
    sign-in on `https://studio-origin.v1su4.dev/sign-in`.
 2. Register the runner and the `production-app-vm` environment; land the deploy workflow on `main`; watch one run.
-3. Add `infra/studio/Caddyfile.studio` to the edge's Caddyfile and reload it.
-4. Point Porkbun's `studio` record at the home edge instead of Vercel; check sign-in on the domain.
+   The runner runs as `gordo`, like the manual release: it must write `/opt/creative-studio-pro/releases/`
+   (archives and `.release.lock`, shared with `release-studio.sh`) and run `sudo -n docker`.
+3. Add `infra/studio/Caddyfile.studio` to the edge's Caddyfile and reload it. Confirm the origin's adapter-node
+   `ORIGIN` is exactly `https://studio.v1su4.com`; otherwise SvelteKit refuses the app's own form and upload POSTs.
+4. Point Porkbun's `studio` record at the home edge instead of Vercel, **DNS-only** (not through Cloudflare's
+   proxy: the sign-in throttle counts tries per visitor address, and behind a proxy every visitor shares one);
+   check sign-in on the domain.
 5. Remove the Vercel project and its `_vercel` TXT record, the `studio-origin.v1su4.dev` route, `vercel.json`,
    `scripts/build-studio-gateway.ts`, the proof header in `studio-sign-in.ts` and `CSP_STUDIO_ORIGIN`; tighten
    `release-on-vm.sh`'s domain check to the App VM's own answers.

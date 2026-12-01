@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'bun:test';
-import { guardHostedStudio, hostedCacheControl, resetSignInThrottle, SESSION_COOKIE, type HostedStudioConfig } from '../../src/lib/server/studio-sign-in';
+import { guardHostedStudio, hostedCacheControl, resetSignInThrottle, safeNext, SESSION_COOKIE, type HostedStudioConfig } from '../../src/lib/server/studio-sign-in';
 
 const signIn: HostedStudioConfig = {
 	required: true,
@@ -119,7 +119,7 @@ test('after ten wrong passwords from one address, that address waits; another ad
 
 test('next only ever points inside the studio', async () => {
 	const cookie = await session();
-	for (const next of ['https://evil.example/', '//evil.example', '/\\evil.example', 'javascript:alert(1)', '']) {
+	for (const next of ['https://evil.example/', '//evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example', 'javascript:alert(1)', '']) {
 		const page = await guardHostedStudio(at(`/sign-in?next=${encodeURIComponent(next)}`, { headers: { cookie } }), signIn);
 		expect(page?.headers.get('location')).toBe('/');
 	}
@@ -135,4 +135,31 @@ test('hosted responses stay private and unkept, except derived media the browser
 		const response = hostedCacheControl(new URL(`https://studio.example${path}`), kept.clone());
 		expect(response.headers.get('cache-control')).toBe('private, no-store');
 	}
+});
+
+test('safeNext keeps a studio path, its query and hash, and nothing that leaves the studio', () => {
+	expect(safeNext('/library?project=p1#shot')).toBe('/library?project=p1#shot');
+	expect(safeNext('/a/../series')).toBe('/series');
+	for (const next of ['/\t/evil.example', '/\r\n/evil.example', '/\u007f', '\\\\evil.example', '/x\\y', null]) expect(safeNext(next)).toBe('/');
+	// An encoded tab stays encoded, so it is a path on this host, not a way to another one.
+	expect(new URL(safeNext('/%09/evil.example'), 'https://studio.example').host).toBe('studio.example');
+});
+
+test('the sign-in page sends you only to the checked next path', async () => {
+	const html = await (await guardHostedStudio(at(`/sign-in?next=${encodeURIComponent('/\t/evil.example')}`), signIn))!.text();
+	expect(html).toContain('location.replace("/")');
+	const ok = await (await guardHostedStudio(at(`/sign-in?next=${encodeURIComponent('/series</script>')}`), signIn))!.text();
+	expect(ok).toContain('location.replace("/series%3C/script%3E")');
+});
+
+test('changing the password signs every session out', async () => {
+	const cookie = await session();
+	expect((await guardHostedStudio(at('/api/projects', { headers: { cookie } }), { ...signIn, password: 'a new password' }))?.status).toBe(401);
+});
+
+test('the throttle forgets old failures and never tracks more than a thousand addresses', async () => {
+	for (let i = 0; i < 1200; i++) await guardHostedStudio(post({ email: 'x', password: 'y' }, { 'x-forwarded-for': `10.0.${i >> 8}.${i & 255}` }), signIn);
+	// The first addresses were dropped to make room, so they are not locked out.
+	for (let i = 0; i < 9; i++) await guardHostedStudio(post({ email: 'x', password: 'y' }, { 'x-forwarded-for': '10.0.0.0' }), signIn);
+	expect((await guardHostedStudio(post({ email: 'op@example.com', password: 'correct horse' }, { 'x-forwarded-for': '10.0.0.0' }), signIn))?.status).toBe(204);
 });
