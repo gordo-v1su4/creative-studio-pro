@@ -68,3 +68,10 @@ describe('the Prep list (V1S-374)', () => {
 		expect(prepStage(emptyState())).toBe('sources');
 	});
 });
+
+test('#120: a quoted nickname is not part of the name, so Kai "Hoodie" Santana in a story is Notion\'s Kai Santana, listed once', () => {
+	const scenes = [{ page_id: 's1', title: 'Rooftop', number: 10, location: 'Roof', characters: ['Kai "Hoodie" Santana', 'Mara Voss'] }];
+	const refs = [{ page_id: 'r-kai', name: 'Kai Santana', kind: 'Character', role: '', handles: [], file_name: '', name_on_sheet: true, scene_ids: [] }];
+	const entries = prepEntries(scenes as never, refs as never).filter((entry) => entry.kind === 'character');
+	expect(entries.map((entry) => [entry.key, entry.name])).toEqual([['r-kai', 'Kai Santana'], ['character:Mara Voss', 'Mara Voss']]);
+});

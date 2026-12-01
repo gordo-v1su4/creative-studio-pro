@@ -45,13 +45,16 @@ const isNamed = (name: string) => /^[A-Z]/.test(name.trim()) && !/^(the|a|an)\s/
 /** "Video Haven — back room / counter" → "Video Haven"; "Veridian Avenue → Video Haven exterior" → "Veridian Avenue". */
 export const placeName = (location: string) => location.split(/\s+[—–-]\s+|\s*\/\s*|\s*\(\s*|\s*→\s*/)[0].trim();
 
+/** #120: a quoted nickname is not part of a name: `Kai "Hoodie" Santana` is Kai Santana. */
+export const withoutNickname = (name: string) => name.replace(/\s*["“”][^"“”]*["“”]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+
 /** Does this scene name `reference` (by its first name, its full name, or a link)? */
 function sceneUses(scene: PrepScene, reference: PrepReference): boolean {
 	if (reference.scene_ids.map(bare).includes(bare(scene.page_id)) || (scene.reference_ids ?? []).map(bare).includes(bare(reference.page_id))) return true;
 	const full = squash(reference.name);
 	const first = squash(reference.name.split(/\s+/)[0] ?? '');
 	if (kindOf(reference.kind) === 'location') return squash(scene.location).includes(full);
-	return scene.characters.some((name) => squash(name) === full || squash(name) === first || full.includes(squash(name)) && squash(name).length > 3);
+	return scene.characters.some((said) => { const name = squash(withoutNickname(said)); return name === full || name === first || full.includes(name) && name.length > 3; });
 }
 
 /** The episode's Prep list: characters (most scenes first), then locations (scene order), then props. */
