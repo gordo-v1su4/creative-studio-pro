@@ -274,6 +274,7 @@ export async function getPrepDeps(): Promise<PrepDeps> {
 		images: bin ? createHiggsfieldImages(cliRunner(bin)) : null, download: animate.download,
 		agent: async (project) => { const resolved = await resolveProjectModel(project); return resolved.ok ? createOpenAICompatibleClient(resolved.connection) : null; },
 		references: getReferenceFileDeps(), notion: token ? createNotionApi(token) : null, stamp: uvStamper(process.cwd()), scaleCheck: uvScaleCheck(process.cwd()),
+		studio: getStudioStore(), testCopy: isTestCopy(),
 		prepareReference: prepareReferenceVariants, normalizeSheet: normalizeReferenceSheet
 	};
 }
@@ -286,6 +287,7 @@ export async function getGridDeps(): Promise<GridDeps> {
 		store: getProjectStore(), gateway: getGateway(), projectRoot: getProjectRoot(),
 		images: bin ? createHiggsfieldImages(cliRunner(bin)) : null,
 		splitter: env.CSP_SPLITTER_URL ? createSplitter({ url: env.CSP_SPLITTER_URL, pin: env.SPLITTER_APP_ACCESS_PIN || null }) : null,
+		studio: getStudioStore(), testCopy: isTestCopy(), derive: makeDerived,
 		download: animate.download, probe: probeMedia, referenceFiles: animate.referenceFiles
 	};
 }
@@ -350,6 +352,7 @@ export async function getAnimateDeps(): Promise<AnimateDeps> {
 		referenceFiles: (() => { const refs = getReferenceFileDeps(); return refs ? reviewRoomReferenceFiles(refs) : undefined; })(),
 		studio: getStudioStore(),
 		testCopy: isTestCopy(),
+		derive: makeDerived,
 		workingCopy: (take) => workingCopy({ studio: getStudioStore(), versionMedia: (() => { const rr = getReviewRoomConfig(); const client = rr && createReviewRoomClient(rr); return client ? (id: string) => client.versionMedia(id) : null; })() }, take),
 		download: async (url) => {
 			const response = await fetch(url);

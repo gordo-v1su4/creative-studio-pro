@@ -56,6 +56,16 @@ const pathOf = (url: string) => {
 	try { return decodeURIComponent(bare); } catch { return bare; }
 };
 
+/**
+ * A studio-store address carries its own key (#117): `stored/[tests/]YYYY/MM_DD/<sha256>/<file name>` is the object
+ * `[tests/]media-uploads/YYYY/MM_DD/<sha256>/original.<ext>`, so files that are not takes (a grid, a Prep source)
+ * play without a ledger entry. Null for any other path.
+ */
+export function storeKeyOfPath(path: string): string | null {
+	const match = /^stored\/(tests\/)?(\d{4})\/(\d{2}_\d{2})\/([0-9a-f]{64})\/[^/]+\.([A-Za-z0-9]{1,8})$/.exec(path);
+	return match ? `${match[1] ?? ''}media-uploads/${match[2]}/${match[3]}/${match[4]}/original.${match[5].toLowerCase()}` : null;
+}
+
 /** The take (production asset) whose address is this file, and where its bytes are. */
 export function locateTake(assets: readonly ProductionAsset[], fileUrl: string): FileLocation | null {
 	const wanted = pathOf(fileUrl);
@@ -224,7 +234,8 @@ export async function serveProjectFile(deps: ProjectFileDeps, input: { projectId
 		}
 	}
 
-	const location = await deps.locate(projectId, `/api/projects/${projectId}/files/${path}`);
+	const storedKey = storeKeyOfPath(path);
+	const location = storedKey ? { store_key: storedKey } : await deps.locate(projectId, `/api/projects/${projectId}/files/${path}`);
 	// A local playback copy is kept while the file is still here (the studio store gets its own, #118): instant playback.
 	const localProxyFirst = want === 'proxy' && (await hasLocal());
 	if (location && !localProxyFirst) {

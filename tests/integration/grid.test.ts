@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { memoryStore } from '../helpers/studio-store-fake';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -48,7 +50,9 @@ async function setup(prompts: string[]) {
 		store, gateway, projectRoot: root,
 		images: { estimate: async () => ({ credits: 4 }), submit: async () => { calls.push('submit'); return { job_id: 'job-grid-1' }; }, status: async () => ({ status, url: status === 'completed' ? 'https://files.test/grid.png' : undefined }) },
 		splitter: { split: async () => { throw new Error('unused'); }, splitGrid: async (_file, rows, cols) => ({ panels: Array.from({ length: rows * cols }, (_, i) => ({ index: i + 1, label: `${i + 1}` })), download: async () => new Uint8Array([255, 216, 255]) }) },
-		download: async () => new Uint8Array([137, 80, 78, 71]), probe: async () => ({ width: 1280, height: 720 })
+		download: async () => new Uint8Array([137, 80, 78, 71]), probe: async () => ({ width: 1280, height: 720 }),
+		// The grid and its stills land in the studio store (#117); here, memory.
+		studio: memoryStore().store, testCopy: true
 	};
 	return { deps, project: saved.data, calls, setStatus: (next: GenerationStatus) => { status = next; } };
 }
@@ -84,6 +88,11 @@ describe('grid stills against fakes', () => {
 		expect(stills.map((asset) => [asset.card_id, asset.kind, asset.grid?.panel, asset.width])).toEqual([['c0', 'image', 0, 1280], ['c1', 'image', 1, 1280]]);
 		// ADR 0013: each still keeps its grid's Higgsfield job id for filing, and no generation record (so Review Room keeps the shot's image prompt).
 		expect(stills.map((asset) => [asset.job_id, asset.generation])).toEqual([[sent.job_id, undefined], [sent.job_id, undefined]]);
+		// #117: the grid and its stills are in the studio store, named as before; nothing under the project's files/.
+		expect(stills.every((asset) => /^tests\/media-uploads\/.+\/original\.(jpg|png)$/.test(asset.store_key ?? ''))).toBeTrue();
+		expect(stills.map((asset) => asset.name)).toEqual([`grid-${sent.job_id.slice(0, 12)}-01.jpg`, `grid-${sent.job_id.slice(0, 12)}-02.jpg`]);
+		expect(stills[0].grid?.url).toMatch(/\/files\/stored\/tests\/\d{4}\/\d{2}_\d{2}\/[0-9a-f]{64}\/grid-.+\.png$/);
+		expect(existsSync(join(deps.projectRoot, project.project_id, 'files'))).toBeFalse();
 		const again = await quoteGrids(deps, settled.project, 'g1');
 		expect(again.ok && again.grids).toEqual([]);
 	});

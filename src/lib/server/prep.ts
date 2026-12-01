@@ -14,6 +14,8 @@ import { quoteStill, sendStill, settleStill, type StillDeps } from './stills';
 import { cachedReference, uploadReference, type ReferenceFileDeps } from './reference-files';
 import type { NotionApi } from './notion';
 import type { SeriesRecord, SeriesStore } from './series';
+import type { StudioStore } from './studio-store';
+import { storeArrival, workingCopy } from './take-intake';
 import { joeyPrerequisites, joeyPromptIssues } from '$lib/domain/joey-prep';
 import { characterSheetInputsSchema, fillCharacterSheet, type CharacterSheetInputs } from '$lib/domain/character-sheet';
 
@@ -39,6 +41,9 @@ export interface PrepDeps extends StillDeps {
 	stamp: (file: string, name: string, out: string) => Promise<string>;
 	/** Builds a visual comparison of original pixels and the generated front, using uniform scaling only. */
 	scaleCheck?: (sheet: string, out: string, reference?: string) => Promise<{ ok: boolean; stretch?: number; zoom?: number; fit?: number; width_ratio: number; feet_offset: number; verdict: string }>;
+	/** ADR 0016 (#117): where a dropped source image goes; absent = the old folder under files/prep/sources. */
+	studio?: StudioStore | null;
+	testCopy?: boolean;
 }
 type Failure = { ok: false; status: number; message: string; reasons?: string[] };
 const fail = (status: number, message: string, reasons?: string[]): Failure => ({ ok: false, status, message, ...(reasons ? { reasons } : {}) });
@@ -93,7 +98,7 @@ export async function update(root: string, projectId: string, key: string, chang
 export interface PrepVersion { id: string; name?: string; url: string; made_at: string; outside: boolean; current: boolean; removed?: boolean }
 export interface PrepView { entry: PrepEntry; state: PrepState; template: string; current: { url: string } | null; versions: PrepVersion[] }
 
-type PrepContextDeps = Pick<PrepDeps, 'projectRoot' | 'series'> & Partial<Pick<PrepDeps, 'store'>>;
+type PrepContextDeps = Pick<PrepDeps, 'projectRoot' | 'series'> & Partial<Pick<PrepDeps, 'store' | 'studio'>>;
 export async function prepContext(deps: PrepContextDeps, project: Project) {
 	const sourceId = project.production.story_plan?.prep_source_project_id;
 	const source = sourceId && sourceId !== project.project_id ? await deps.store?.readProject(sourceId) : null;
@@ -136,7 +141,7 @@ function mergeEntries(entries: PrepEntry[], more: PrepEntry[]): PrepEntry[] {
 
 export async function prepView(deps: PrepContextDeps, project: Project): Promise<{ ok: true; items: PrepView[]; props: string[]; scenes: PrepScene[]; prep: PrepFile; reference_project: { project_id: string; title: string } | null } | Failure> {
 	const { source, record, inherited, scenes } = await prepContext(deps, project);
-	const prep = await readPrep(deps.projectRoot, project.project_id);
+	const prep = await withSourceCopies(deps, await readPrep(deps.projectRoot, project.project_id));
 	const entries = source ? mergeEntries(ownEntries(scenes, record, prep), await referenceProjectEntries(deps, source, inherited)) : ownEntries(scenes, record, prep);
 	const folder = join(deps.projectRoot, project.project_id, 'files', 'prep', 'made');
 	const names = await readdir(folder).catch((cause: NodeJS.ErrnoException) => { if (cause.code === 'ENOENT') return []; throw cause; });
@@ -240,24 +245,46 @@ export async function setBodySource(deps: Pick<PrepDeps, 'projectRoot'>, project
 	return { ok: true, prep: await update(deps.projectRoot, projectId, key, (current) => ({ ...current, body_source_url: url, prompt: null, prompt_edited: false })) };
 }
 
-/** A source image dropped onto an entry; kept under files/prep/sources, never attached to shots. */
-export async function addSource(deps: Pick<PrepDeps, 'projectRoot'> & Partial<Pick<PrepDeps, 'prepareReference'>>, projectId: string, key: string, input: { file_name: string; bytes: Uint8Array }): Promise<{ ok: true; prep: PrepFile } | Failure> {
+/**
+ * A source's `file` is a working copy of its studio-store object (#117): kept in the system temp folder, so it is
+ * re-made from the store whenever this computer has none (another machine, a reboot).
+ */
+async function withSourceCopies(deps: Partial<Pick<PrepDeps, 'studio'>>, prep: PrepFile): Promise<PrepFile> {
+	if (!deps.studio) return prep;
+	const entries = Object.fromEntries(await Promise.all(Object.entries(prep.entries).map(async ([key, state]) => [key, state.sources.some((source) => source.store_key)
+		? { ...state, sources: await Promise.all(state.sources.map(async (source) => source.store_key ? { ...source, file: (await workingCopy({ studio: deps.studio ?? null }, { store_key: source.store_key, name: source.name }).catch(() => null)) ?? source.file } : source)) }
+		: state] as const)));
+	return { ...prep, entries };
+}
+
+const SOURCE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+
+/** A source image dropped onto an entry; it goes to the studio store (ADR 0016), never attached to shots. */
+export async function addSource(deps: Pick<PrepDeps, 'projectRoot'> & Partial<Pick<PrepDeps, 'prepareReference' | 'studio' | 'testCopy'>>, projectId: string, key: string, input: { file_name: string; bytes: Uint8Array }): Promise<{ ok: true; prep: PrepFile } | Failure> {
 	const ext = extname(input.file_name).toLowerCase();
 	if (!IMAGE_EXT.has(ext)) return fail(400, 'A source image is a PNG, JPEG or WebP');
+	if (deps.studio) {
+		const arrived = await storeArrival({ studio: deps.studio, test: deps.testCopy ?? true, probe: async () => ({}) }, { projectId, fileName: input.file_name, bytes: input.bytes, type: SOURCE_TYPES[ext] ?? 'image/png' });
+		const file = (await workingCopy({ studio: deps.studio }, { store_key: arrived.store_key, name: input.file_name })) ?? '';
+		if (file) await deps.prepareReference?.(file);
+		return { ok: true, prep: await update(deps.projectRoot, projectId, key, (state) => withSource(state, { name: input.file_name.slice(0, 300), file: file || arrived.url, url: arrived.url, store_key: arrived.store_key, added_at: new Date().toISOString() })) };
+	}
 	const folder = join(deps.projectRoot, projectId, 'files', 'prep', 'sources', safe(key));
 	await mkdir(folder, { recursive: true });
 	const name = `${Date.now().toString(36)}-${safe(input.file_name.replace(/\.[^.]+$/, ''))}${ext}`;
 	await writeFile(join(folder, name), input.bytes);
 	await deps.prepareReference?.(join(folder, name));
 	const url = `/api/projects/${projectId}/files/prep/sources/${safe(key)}/${name}`;
-	const prep = await update(deps.projectRoot, projectId, key, (state) => ({
-		...state, sources: [...state.sources, { name: input.file_name.slice(0, 300), file: join(folder, name), url, added_at: new Date().toISOString() }].slice(-12),
-		body_source_url: state.sources.slice(-11).some((source) => source.url === state.body_source_url) ? state.body_source_url : null,
-		// The spec stays (Redraft is there for a fresh one); only the prompt goes, since it numbers the images.
-		prompt: null, prompt_edited: false, ...(state.workflow ? { workflow: { ...state.workflow, confirmed: false } } : {})
-	}));
+	const prep = await update(deps.projectRoot, projectId, key, (state) => withSource(state, { name: input.file_name.slice(0, 300), file: join(folder, name), url, added_at: new Date().toISOString() }));
 	return { ok: true, prep };
 }
+
+const withSource = (state: PrepState, source: PrepState['sources'][number]): PrepState => ({
+	...state, sources: [...state.sources, source].slice(-12),
+	body_source_url: state.sources.slice(-11).some((entry) => entry.url === state.body_source_url) ? state.body_source_url : null,
+	// The spec stays (Redraft is there for a fresh one); only the prompt goes, since it numbers the images.
+	prompt: null, prompt_edited: false, ...(state.workflow ? { workflow: { ...state.workflow, confirmed: false } } : {})
+});
 
 /** Take one source image off an entry (its copy under files/prep/sources goes too); the spec stays, the prompt is rewritten. */
 export async function removeSource(deps: Pick<PrepDeps, 'projectRoot'>, projectId: string, key: string, url: string): Promise<{ ok: true; prep: PrepFile } | Failure> {

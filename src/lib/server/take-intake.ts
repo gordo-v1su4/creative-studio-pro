@@ -13,8 +13,8 @@ import { pushTake, type PushDeps } from './review-room-takes';
 /**
  * Every file that arrives goes to the server, never to `files/` (ADR 0016, #117). It lands in the studio store as an
  * unstored take; a take on a coded shot of a connected project is then pushed on to Review Room. The take plays at
- * `/api/projects/<id>/files/store/<sha>/<file name>`, an address the media route resolves through the take's
- * `store_key`, so nothing is written under the project folder. The file name is the one it arrived with.
+ * `/api/projects/<id>/files/stored/[tests/]YYYY/MM_DD/<sha256>/<file name>`, an address the media route maps straight
+ * to the store key, so nothing is written under the project folder. The file name is the one it arrived with.
  */
 export interface ArrivalDeps {
 	studio: StudioStore | null;
@@ -22,6 +22,8 @@ export interface ArrivalDeps {
 	test: boolean;
 	probe: (file: string) => Promise<MediaProbe>;
 	now?: () => Date;
+	/** Makes a video's poster, strip and playback copy beside it in the store (#118, `makeDerived`); runs in the background. */
+	derive?: (key: string, bytes: Uint8Array) => Promise<void>;
 }
 
 export class NoStudioStoreError extends Error {
@@ -40,6 +42,7 @@ export async function storeArrival(deps: ArrivalDeps, input: { projectId: string
 	const sha256 = createHash('sha256').update(input.bytes).digest('hex');
 	const store_key = studioStoreKey({ sha256, ext, at: deps.now?.() ?? new Date(), test: deps.test });
 	await deps.studio.put(store_key, input.bytes, input.type);
+	void deps.derive?.(store_key, input.bytes);
 	const work = await mkdtemp(join(tmpdir(), 'csp-arrival-'));
 	let probe: MediaProbe;
 	try {
@@ -49,8 +52,14 @@ export async function storeArrival(deps: ArrivalDeps, input: { projectId: string
 	} finally {
 		await rm(work, { recursive: true, force: true });
 	}
-	const urlName = extname(fileName) ? fileName : `${fileName}.${ext}`;
-	return { store_key, url: `/api/projects/${input.projectId}/files/store/${sha256.slice(0, 16)}/${encodeURIComponent(urlName)}`, probe };
+	return { store_key, url: storedUrl(input.projectId, store_key, extname(fileName) ? fileName : `${fileName}.${ext}`), probe };
+}
+
+/** The address a studio-store object plays at: the key's day and digest, then the file's own name (`storeKeyOfPath`). */
+export function storedUrl(projectId: string, key: string, fileName: string): string {
+	const match = /^(tests\/)?media-uploads\/(\d{4}\/\d{2}_\d{2}\/[0-9a-f]{64})\/original\.[a-z0-9]+$/.exec(key);
+	if (!match) throw new Error(`Not a studio store key: ${key}`);
+	return `/api/projects/${projectId}/files/stored/${match[1] ?? ''}${match[2]}/${encodeURIComponent(safeFileName(fileName))}`;
 }
 
 export interface DropDeps extends ArrivalDeps {
