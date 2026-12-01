@@ -1,0 +1,7 @@
+# Hosted Studio's route on the App VM's Caddy edge (/opt/caddy-edge/Caddyfile, container caddy-edge), ADR 0017.
+# Appended there by hand on the operator's word; proxmox-home infra/caddy/Caddyfile tracks the live file.
+# The app signs the operator in and refuses anonymous requests itself; Caddy only terminates TLS and forwards.
+# Caddy replaces any X-Forwarded-For an outside client sends, which the sign-in throttle relies on.
+studio.v1su4.com {
+	reverse_proxy 127.0.0.1:18110
+}

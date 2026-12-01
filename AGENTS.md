@@ -101,8 +101,11 @@ names that port when it reports. The browser pane is shared with the operator: a
 size set for a check shows on their screen, so reset it straight after, judge
 at their own pane size too, and leave the app on the stage it was on.
 
-**Publishing.** A push to `main` redeploys only the sign-in gateway. The app on
-the App VM is a separate release: `docs/operations/hosted-studio.md`, "Releasing".
+**Publishing.** A push to `main` releases the app on the App VM, which serves
+`studio.v1su4.com` and signs the operator in itself (ADR 0017; no Vercel). Until
+that cut-over is finished, the Vercel gateway still fronts the domain and the
+app may still be released by hand: `docs/operations/hosted-studio.md`,
+"Releasing" and its cut-over list.
 
 Backend and hosting URLs come from environment variables in `.env.local`
 (git-ignored); never hardcode or commit them.
