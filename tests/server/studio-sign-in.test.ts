@@ -3,7 +3,7 @@ import { guardHostedStudio, hostedCacheControl, resetSignInThrottle, safeNext, S
 
 const signIn: HostedStudioConfig = {
 	required: true,
-	gatewayToken: 'gateway-proof',
+	scriptToken: 'operator-token',
 	email: 'op@example.com',
 	password: 'correct horse',
 	sessionSecret: 'a-long-session-secret-for-tests'
@@ -44,16 +44,14 @@ test('anonymous API calls and writes get 401; anonymous pages go to the sign-in 
 	expect(page?.headers.get('cache-control')).toBe('no-store');
 });
 
-test('with only the gateway proof configured (today\'s origin), anonymous pages still get 401, not a sign-in page', async () => {
-	const gatewayOnly = { required: true, gatewayToken: 'gateway-proof' };
-	expect((await guardHostedStudio(at('/'), gatewayOnly))?.status).toBe(401);
-	expect((await guardHostedStudio(at('/sign-in'), gatewayOnly))?.status).toBe(503);
-	expect(await guardHostedStudio(at('/', { headers: { 'x-csp-gateway': 'gateway-proof' } }), gatewayOnly)).toBeNull();
+test('the operator token alone is not enough to run the hosted studio: no sign-in, no studio', async () => {
+	const tokenOnly = { required: true, scriptToken: 'operator-token' };
+	for (const path of ['/', '/api/projects', '/sign-in']) expect((await guardHostedStudio(at(path), tokenOnly))?.status).toBe(503);
 });
 
-test('the gateway proof still lets a request through, and must match exactly', async () => {
-	expect(await guardHostedStudio(at('/api/projects', { headers: { 'x-csp-gateway': 'gateway-proof' } }), signIn)).toBeNull();
-	for (const value of ['wrong', 'gateway-proox', 'gateway-proof extra']) {
+test('the studio\'s own scripts get through with the operator token, which must match exactly', async () => {
+	expect(await guardHostedStudio(at('/api/projects', { headers: { 'x-csp-gateway': 'operator-token' } }), signIn)).toBeNull();
+	for (const value of ['wrong', 'operator-tokex', 'operator-token extra']) {
 		expect((await guardHostedStudio(at('/api/projects', { headers: { 'x-csp-gateway': value } }), signIn))?.status).toBe(401);
 	}
 });

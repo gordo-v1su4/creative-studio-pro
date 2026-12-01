@@ -54,8 +54,7 @@ activate() {
 
 state="$(activate "creative-studio-pro:$sha" | tail -1)"
 anonymous="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18110/api/projects)"
-# The domain, signed out: the API refuses and a page goes to sign-in. Until studio.v1su4.com leaves Vercel, its own
-# sign-in (302 to vercel.com/sso-api) also counts; ADR 0017's last cut-over step makes this the App VM's alone.
+# The domain, signed out, answered by this App VM (ADR 0017): the API refuses and a page goes to the app's sign-in.
 domain_api="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$domain/api/projects" || true)"
 domain_page="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 20 "$domain/" || true)"
 echo "image    ${image#sha256:}" | cut -c1-21
@@ -67,8 +66,8 @@ echo "domain   api $domain_api, page $domain_page"
 ok=1
 [ "$state" = healthy ] || ok=0
 [ "$anonymous" = 401 ] || ok=0
-case "$domain_api" in 401|302) ;; *) ok=0 ;; esac
-case "$domain_page" in 302\ *sign-in*|302\ *sso-api*) ;; *) ok=0 ;; esac
+[ "$domain_api" = 401 ] || ok=0
+case "$domain_page" in 302\ */sign-in*) ;; *) ok=0 ;; esac
 if [ "$ok" = 1 ]; then
 	echo "Released $sha."
 	exit 0

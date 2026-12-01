@@ -15,7 +15,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const hosted = env.CSP_REQUIRE_GATEWAY === '1';
 	const answered = await guardHostedStudio(event.request, {
 		required: hosted,
-		gatewayToken: env.CSP_OPERATOR_TOKEN,
+		scriptToken: env.CSP_OPERATOR_TOKEN,
 		email: env.CSP_OPERATOR_EMAIL,
 		password: env.CSP_OPERATOR_PASSWORD,
 		sessionSecret: env.CSP_SESSION_SECRET

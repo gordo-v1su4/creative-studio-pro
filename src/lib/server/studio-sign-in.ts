@@ -3,12 +3,15 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 /**
  * Hosted Studio's own sign-in (ADR 0017): one operator, email and password, a signed session cookie.
  * The origin serves the sign-in page itself, with no app code, so an anonymous visitor gets nothing of the app
- * but the built client assets adapter-node serves before this hook runs (code, never data or keys). The Vercel gateway's proof header is still accepted until that gateway is removed.
+ * but the built client assets adapter-node serves before this hook runs (code, never data or keys).
+ * The studio's own maintenance scripts (run inside the container against its listener) send the operator
+ * token as `x-csp-gateway` instead of a session.
  */
 export type HostedStudioConfig = {
-	/** Hosted (CSP_REQUIRE_GATEWAY=1): every request needs a session or the gateway proof. */
+	/** Hosted (CSP_REQUIRE_GATEWAY=1): every request needs a session (or, from the studio's own scripts, the operator token). */
 	required: boolean;
-	gatewayToken?: string;
+	/** CSP_OPERATOR_TOKEN: the studio's own scripts send it as `x-csp-gateway` instead of signing in. */
+	scriptToken?: string;
 	email?: string;
 	password?: string;
 	sessionSecret?: string;
@@ -114,16 +117,15 @@ const denied = () => new Response('Sign in through the studio domain', { status:
 export async function guardHostedStudio(request: Request, config: HostedStudioConfig): Promise<Response | null> {
 	if (!config.required) return null;
 	const now = config.now?.() ?? Date.now();
-	const gatewayToken = config.gatewayToken?.trim();
+	const scriptToken = config.scriptToken?.trim();
 	const credentials = credentialsFrom(config);
-	if (!gatewayToken && !credentials) return notConfigured();
+	if (!credentials) return notConfigured();
 
 	const url = new URL(request.url);
 	const reading = request.method === 'GET' || request.method === 'HEAD';
-	const signedIn = credentials !== null && validSession(cookieFrom(request, SESSION_COOKIE), credentials, now);
+	const signedIn = validSession(cookieFrom(request, SESSION_COOKIE), credentials, now);
 
 	if (url.pathname === '/sign-in' || url.pathname === '/sign-out') {
-		if (!credentials) return notConfigured();
 		if (url.pathname === '/sign-out' && request.method === 'POST') {
 			return new Response(null, { status: 303, headers: { location: '/sign-in', 'set-cookie': `${SESSION_COOKIE}=; ${COOKIE_ATTRIBUTES}; Max-Age=0`, ...noStore } });
 		}
@@ -137,11 +139,11 @@ export async function guardHostedStudio(request: Request, config: HostedStudioCo
 	}
 
 	if (signedIn) return null;
-	if (gatewayToken) {
+	if (scriptToken) {
 		const supplied = request.headers.get('x-csp-gateway');
-		if (supplied !== null && sameBytes(supplied, gatewayToken)) return null;
+		if (supplied !== null && sameBytes(supplied, scriptToken)) return null;
 	}
-	if (reading && !url.pathname.startsWith('/api/') && credentials) {
+	if (reading && !url.pathname.startsWith('/api/')) {
 		const location = `/sign-in?next=${encodeURIComponent(url.pathname + url.search)}`;
 		return new Response(null, { status: 302, headers: { location, ...noStore } });
 	}
@@ -184,7 +186,7 @@ async function signInAttempt(request: Request, credentials: Credentials, now: nu
 }
 
 /**
- * What the Vercel gateway used to add: nothing hosted is kept anywhere except the derived media a signed-in
+ * Nothing hosted is kept anywhere (no shared cache on the way) except the derived media a signed-in
  * browser may keep, which carries the app's own Cache-Control (private, a day at most).
  */
 export function hostedCacheControl(url: URL, response: Response): Response {

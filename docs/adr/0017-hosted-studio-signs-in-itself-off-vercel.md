@@ -25,5 +25,5 @@ Pushing to `main` stays on the operator's word.
 - `studio.v1su4.com` is a Caddy route on the App VM to `127.0.0.1:18110`.
 - Until the cut-over's last step, the origin also accepts the Vercel gateway's proof header, so this change can be released with nothing live changing.
 - The origin sets `Cache-Control: private, no-store` on everything except the derived media the signed-in browser may keep, which the Vercel gateway used to do.
-- Once DNS has moved and the Vercel project is removed, the proof header, `CSP_STUDIO_ORIGIN`, `vercel.json`, `scripts/build-studio-gateway.ts` and the `studio-origin.v1su4.dev` route go too.
+- Once DNS has moved and the Vercel project is removed, `CSP_STUDIO_ORIGIN`, `vercel.json`, `scripts/build-studio-gateway.ts` and the `studio-origin.v1su4.dev` route go too. The `x-csp-gateway` header stays only as the studio's own maintenance scripts' credential (the operator token), since they run in the container against its listener (done 2026-12-01).
 - The domain becomes reachable only through the home edge, so the studio is down whenever the App VM or the home connection is, as Review Room already is.

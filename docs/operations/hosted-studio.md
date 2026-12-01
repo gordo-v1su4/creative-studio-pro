@@ -1,33 +1,19 @@
 # Hosted editable studio
 
-`studio.v1su4.com` is the app itself, on the App VM, behind the App VM's Caddy edge (ADR 0017). The app signs the
-one operator in (email and password, a signed 30-day session cookie) and refuses everyone else: signed out, a page
-goes to `/sign-in` and an API call or a write gets 401. Only the built client assets (`/_app/…`, code with no
-data or keys) answer anyone, because adapter-node serves them before the app's hook. A push to `main`
-releases it ("Releasing" below). There is no Vercel in the path once the cut-over below is finished.
-
-**Cut-over from Vercel (ADR 0017), each step on the operator's word, in order:**
-1. Add `CSP_OPERATOR_EMAIL`, `CSP_OPERATOR_PASSWORD` and `CSP_SESSION_SECRET` to the origin's `private.env`;
-   release this code. The origin still accepts the Vercel gateway's proof header, so nothing live changes. Check
-   sign-in on `https://studio-origin.v1su4.dev/sign-in`.
-2. Register the runner and the `production-app-vm` environment; land the deploy workflow on `main`; watch one run.
-   The runner runs as `gordo`, like the manual release: it must write `/opt/creative-studio-pro/releases/`
-   (archives and `.release.lock`, shared with `release-studio.sh`) and run `sudo -n docker`.
-3. Add `infra/studio/Caddyfile.studio` to the edge's Caddyfile and reload it. Confirm the origin's adapter-node
-   `ORIGIN` is exactly `https://studio.v1su4.com`; otherwise SvelteKit refuses the app's own form and upload POSTs.
-4. Point Porkbun's `studio` record at the home edge instead of Vercel, **DNS-only** (not through Cloudflare's
-   proxy: the sign-in throttle counts tries per visitor address, and behind a proxy every visitor shares one);
-   check sign-in on the domain.
-5. Remove the Vercel project and its `_vercel` TXT record, the `studio-origin.v1su4.dev` route, `vercel.json`,
-   `scripts/build-studio-gateway.ts`, the proof header in `studio-sign-in.ts` and `CSP_STUDIO_ORIGIN`; tighten
-   `release-on-vm.sh`'s domain check to the App VM's own answers.
-Where it stands is recorded in proxmox-home `docs/creative-studio-pro-hosting.md`.
+`studio.v1su4.com` is the app itself, on the App VM, behind the App VM's Caddy edge (ADR 0017): Porkbun A record
+`studio` → `136.28.79.31` (DNS-only) → `caddy-edge` → loopback `127.0.0.1:18110`. The app signs the one operator in
+(email and password, a signed 30-day session cookie) and refuses everyone else: signed out, a page goes to
+`/sign-in` and an API call or a write gets 401. Only the built client assets (`/_app/…`, code with no data or keys)
+answer anyone, because adapter-node serves them before the app's hook. The studio's own maintenance scripts, run in
+the container against its listener, send the operator token as `x-csp-gateway` instead of signing in. A push to
+`main` releases it ("Releasing" below). Until 2026-12-01 the domain was a Vercel gateway with Vercel Authentication;
+proxmox-home `docs/creative-studio-pro-hosting.md` records the cut-over.
 
 The app's ledger, Prep state, series cache and working files live outside the container image. Review Room
 remains the media upload destination and owns its RustFS bucket. Hosting does not automatically publish existing
 Prep files to Review Room. Workstation originals are preserved during migration.
 
-Caching, decided 2026-11-23 (and kept by the origin since ADR 0017): nothing is kept on the way. The signed-in
+Caching, decided 2026-11-23 (set by the origin's hook since ADR 0017): nothing is kept on the way. The signed-in
 browser may keep derived media only: a take's 480p proxy (`?proxy=1`), poster (`?poster=1`) and frame strip
 (`?strip=1`), and a picture's thumbnail (`?variant=`), each on a project file. Those keep the app's own
 `Cache-Control` (`private`, a day at most; an hour for thumbnails); errors carry no such header and are not kept.
@@ -39,9 +25,8 @@ fail closed (503). Provider, Notion and Review Room keys live only on the origin
 | --- | --- |
 | `CSP_OPERATOR_EMAIL` | none (not secret; the operator's email, as in Review Room) |
 | `CSP_OPERATOR_PASSWORD` | existing `PROXMOX_HOME_SHARED_OPERATOR_APP_PASSWORD` |
-| `CSP_SESSION_SECRET` | `CREATIVE_STUDIO_PRO_SESSION_SECRET` (new at cut-over step 1) |
-| `CSP_OPERATOR_TOKEN` (API bearer; Vercel proof until step 5) | existing `CREATIVE_STUDIO_PRO_OPERATOR_TOKEN` |
-| Vercel `CSP_STUDIO_ORIGIN` (until step 5) | `CREATIVE_STUDIO_PRO_STUDIO_ORIGIN` |
+| `CSP_SESSION_SECRET` | `CREATIVE_STUDIO_PRO_SESSION_SECRET` |
+| `CSP_OPERATOR_TOKEN` (API bearer; scripts' `x-csp-gateway`) | existing `CREATIVE_STUDIO_PRO_OPERATOR_TOKEN` |
 | `CSP_REQUIRE_GATEWAY` (hosted: sign-in required) | `CREATIVE_STUDIO_PRO_REQUIRE_GATEWAY` |
 | `CSP_PROJECT_ROOT` | `CREATIVE_STUDIO_PRO_HOSTED_PROJECT_ROOT` |
 | Adapter-node `ORIGIN` | `CREATIVE_STUDIO_PRO_HOSTED_ORIGIN` |
@@ -89,7 +74,7 @@ files and prepares the disposable cache; it does not edit the project or its Pre
 selections. The script reports original and medium-thumbnail byte totals.
 
 Build an exact commit with `infra/studio/Dockerfile`; exclude secrets and data.
-Do not set `VERCEL` or `CSP_PUBLIC_SITE=1` on the origin. Local behavior is
+Do not set `CSP_PUBLIC_SITE=1` on the origin (it turns the app into the read-only watch site). Local behavior is
 unchanged when `CSP_REQUIRE_GATEWAY` is unset: a local copy has no sign-in.
 
 App VM owns `/opt/creative-studio-pro/compose.yaml`, mode-600 `private.env`, and
@@ -107,12 +92,12 @@ Roll back the image without replacing its persistent data volume.
 
 ## Releasing
 
-A push to `main` releases the app (`.github/workflows/deploy-app-vm.yml`, once cut-over step 2 is done). The job
+A push to `main` releases the app (`.github/workflows/deploy-app-vm.yml`). The job
 runs on this repository's own runner on the App VM (label `creative-studio-pro-production`, environment
 `production-app-vm`, `main` only), so no credential is stored in GitHub. It archives the exact commit into
 `/opt/creative-studio-pro/releases/` and runs `scripts/release-on-vm.sh`, which matches the checksum, builds the
 image, keeps the running image as `rollback-<its commit>`, switches `:production`, and checks health, an anonymous
-401 from the origin, and the signed-out domain (API 401, a page 302 to sign-in). If a check fails it puts the
+401 from the origin, and the signed-out domain (API 401, a page 302 to the app's `/sign-in`). If a check fails it puts the
 previous image back and the run fails, red in GitHub's Actions tab. It never touches `data/`. Pushing to `main` is
 on the operator's word, every time.
 
