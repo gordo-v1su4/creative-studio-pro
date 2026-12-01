@@ -24,9 +24,9 @@ made into the studio store on first ask (#118); `video-posters/`, `video-proxies
 `prep.json`, `canvas-layout.json`); it reads takes from Review Room and other files from the studio store through
 the same route, and anything it adds goes under the bucket's `tests/` prefix. On 2026-12-01 every file in the Mac's
 and the PC's `data/projects/*/files` whose sha256 Review Room or the studio store holds was deleted, with their
-poster/strip/proxy caches. Files found only on one computer were kept for the operator: 16 TR110 files on the Mac
-(65 MB) and 790 on the PC (4.4 GB, mostly the TR100 pool's `trailer/hf-1080p-review-2026-11-21`, `new-renders`,
-`refs` and inboxes). The App VM's old folders sit renamed as `files.aside-20261201` (and
+poster/strip/proxy caches. The files found only on one computer (16 TR110 files on the Mac, 790 on the PC, mostly
+TR100 pool Higgsfield review renders, refs and inboxes) were deleted on the operator's word: their sources are in
+Higgsfield. Both computers' project folders now hold JSON only. The App VM's old folders sit renamed as `files.aside-20261201` (and
 `video-*.aside-20261201`, `reference-variants.aside-20261201`) until their removal on 2026-12-08.
 
 Server tools that still write or read a project's `files/` on disk (Prep made/checks/references/intake, sound and
