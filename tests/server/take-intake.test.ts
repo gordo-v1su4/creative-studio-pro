@@ -53,7 +53,7 @@ function fakeGateway() {
 }
 
 function fakeRoom() {
-	const uploads: Array<{ assetCode: string; name: string; folderId: string; bytes?: Uint8Array }> = [];
+	const uploads: Array<{ assetCode: string; name: string; folderId: string; bytes?: Uint8Array; metadata?: Record<string, unknown> }> = [];
 	const versions: ChangeFeed['versions'] = [];
 	const client = {
 		changes: async () => ({ cursor: String(versions.length), assets: [], removedAssets: [], versions: versions.map((entry) => ({ ...entry })) }),
@@ -63,7 +63,7 @@ function fakeRoom() {
 			versions.push({ versionId: `ver${uploads.length}`, assetId: 'asset-shot', version: versions.length + 1, isCurrent: true, processingState: 'processing', mimeType: 'video/mp4', createdAt: 1 });
 			return { assetId: 'asset-shot' };
 		},
-		putMetadata: async () => {},
+		putMetadata: async (_versionId: string, metadata: Record<string, unknown>) => { uploads.at(-1)!.metadata = metadata; },
 		setCurrentVersion: async () => {}
 	} as unknown as ReviewRoomClient;
 	return { client, uploads, versions };
@@ -204,15 +204,36 @@ describe('a finished render', () => {
 		const current = (await t.store.readProject(t.project.project_id))!;
 		const withGeneration = await t.store.updateProject(current.project_id, current.version, (p) => ({ ...p, production: { ...p.production,
 			generations: [{ request_id: 'hf_job_1234', card_id: 'uncoded', provider: 'higgsfield', model: 'seedance', resolution: '480p', duration_s: 5, prompt: 'clip', status: 'queued', estimate_credits: 15, draft: false, submitted_at: '2026-12-01T05:00:00.000Z' }] } }));
-		const generator = { status: async () => ({ status: 'completed', video_url: 'https://cdn.test/out.mp4' }) } as unknown as VideoGenerator;
+		const generator = { status: async () => ({ status: 'completed', video_url: 'https://cdn.test/hf_20261201_050000_job1234.mp4' }) } as unknown as VideoGenerator;
 		const deps: AnimateDeps = { gateway: t.gateway, store: t.store, projectRoot: t.root, generator, probe: t.push.probe, download: async () => BYTES, studio: t.push.studio, testCopy: true };
 		const polled = await pollGenerations(deps, withGeneration.project_id);
 		if (!polled.ok) throw new Error(polled.message);
 		const take = polled.project.production.assets[0];
 		expect(take).toMatchObject({ kind: 'video', job_id: 'hf_job_1234', width: 1920 });
-		expect(take.url).toEndWith('/hf_job_1234.mp4');
+		expect(take.url).toEndWith('/hf_20261201_050000_job1234.mp4');
 		expect(t.objects.get(take.store_key!)).toEqual(BYTES);
 		expect(await filesFolder(t.root, t.project.project_id)).toBeFalse();
+
+		// Its shot gets a code: Review Room's Original filename is the hf_ file name, and the job id rides as hf_job_id.
+		const now = (await t.store.readProject(t.project.project_id))!;
+		await t.store.updateProject(now.project_id, now.version, (p) => ({ ...p, review_room: { ...p.review_room!, shots: { ...p.review_room!.shots, uncoded: { code: 'BLR_TR130_SHT_0020', folder_id: 'shot-folder-2' } } } }));
+		expect((await pushCodedUnstored(t.push, t.project.project_id)).stored).toBe(1);
+		expect(t.room.uploads[0].name).toBe('hf_20261201_050000_job1234.mp4');
+		expect(t.room.uploads[0].metadata?.customFields).toContainEqual({ id: 'hf_job_id', label: 'hf job id', kind: 'text', value: 'hf_job_1234' });
+	});
+
+	test('a store-backed take is uploaded under its own name, never the store key\'s original.mp4, with its job id', async () => {
+		const t = await setup();
+		const name = 'hf_20261014_063259_6f1c2d3e-0000-4000-8000-000000000001.mp4';
+		const arrived = await storeArrival(t.drops, { projectId: t.project.project_id, fileName: name, bytes: BYTES, type: 'video/mp4' });
+		const now = (await t.store.readProject(t.project.project_id))!;
+		const added = await t.gateway.addTake({ command: 'add_take', project_id: now.project_id, expected_version: now.version, card_id: 'coded',
+			take: { asset_id: 'hf-take', kind: 'video', name, mime_type: 'video/mp4', url: arrived.url, store_key: arrived.store_key, job_id: '6f1c2d3e-0000-4000-8000-000000000001', created_at: '2026-12-01T05:00:00.000Z' } });
+		if (!added.ok) throw new Error(added.error.message);
+		expect((await pushCodedUnstored(t.push, t.project.project_id)).stored).toBe(1);
+		expect(t.room.uploads[0].name).toBe(name);
+		expect(t.room.uploads[0].name).not.toBe('original.mp4');
+		expect(t.room.uploads[0].metadata?.customFields).toContainEqual({ id: 'hf_job_id', label: 'hf job id', kind: 'text', value: '6f1c2d3e-0000-4000-8000-000000000001' });
 	});
 
 	test('a copy with no studio store leaves the render pending rather than writing it to disk', async () => {
@@ -220,7 +241,7 @@ describe('a finished render', () => {
 		const current = (await t.store.readProject(t.project.project_id))!;
 		await t.store.updateProject(current.project_id, current.version, (p) => ({ ...p, production: { ...p.production,
 			generations: [{ request_id: 'hf_job_1234', card_id: 'uncoded', provider: 'higgsfield', model: 'seedance', resolution: '480p', duration_s: 5, prompt: 'clip', status: 'queued', estimate_credits: 15, draft: false, submitted_at: '2026-12-01T05:00:00.000Z' }] } }));
-		const generator = { status: async () => ({ status: 'completed', video_url: 'https://cdn.test/out.mp4' }) } as unknown as VideoGenerator;
+		const generator = { status: async () => ({ status: 'completed', video_url: 'https://cdn.test/hf_20261201_050000_job1234.mp4' }) } as unknown as VideoGenerator;
 		const polled = await pollGenerations({ gateway: t.gateway, store: t.store, projectRoot: t.root, generator, probe: t.push.probe, download: async () => BYTES, studio: null }, t.project.project_id);
 		if (!polled.ok) throw new Error(polled.message);
 		expect(polled.project.production.assets).toHaveLength(0);

@@ -277,6 +277,12 @@ export async function sendSceneBatch(deps: AnimateDeps, input: { project_id: str
 	return { ok: true, project, sent, failed };
 }
 
+/** A render's file name as Higgsfield gave it (hf_<date>_<time>_<job>.mp4), else hf_<job id>.mp4: never renamed. */
+function renderName(url: string, requestId: string): string {
+	try { const base = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? ''); if (/\.[a-z0-9]{2,4}$/i.test(base)) return base; } catch { /* fall through */ }
+	return `hf_${requestId}.mp4`;
+}
+
 /** Check every pending generation once; finished ones land as takes. Returns the latest project. */
 export async function pollGenerations(deps: AnimateDeps, projectId: string): Promise<{ ok: true; project: Project } | Failure> {
 	let project = await deps.store.readProject(projectId);
@@ -294,7 +300,7 @@ export async function pollGenerations(deps: AnimateDeps, projectId: string): Pro
 			// The render goes to the studio store (ADR 0016); the animate route pushes it on when its shot is coded.
 			let arrived;
 			try {
-				arrived = await storeArrival({ studio: deps.studio ?? null, test: deps.testCopy ?? true, probe: deps.probe }, { projectId, fileName: `${generation.request_id}.mp4`, bytes: await deps.download(status.video_url), type: 'video/mp4' });
+				arrived = await storeArrival({ studio: deps.studio ?? null, test: deps.testCopy ?? true, probe: deps.probe }, { projectId, fileName: renderName(status.video_url, generation.request_id), bytes: await deps.download(status.video_url), type: 'video/mp4' });
 			} catch (cause) { console.warn(`Render ${generation.request_id} could not be stored: ${cause instanceof Error ? cause.message : cause}`); continue; }
 			take = {
 				asset_id: takeId, kind: 'video' as const, name: `Animate ${generation.resolution} · ${generation.duration_s}s`,

@@ -217,6 +217,13 @@ export async function shotTarget(deps: Pick<PushDeps, 'series'>, project: Projec
 	return { ok: true, remoteProject: record.review_room.project_id, folderId, code, sceneTitle: scene.title, record };
 }
 
+/** The take's own file name; a take labelled without one (an Animate render) goes by the file name in its address. */
+function uploadName(take: ProductionAsset): string {
+	if (extname(take.name)) return take.name;
+	const last = take.url.split(/[?#]/)[0].split('/').pop() ?? '';
+	try { return decodeURIComponent(last) || take.name; } catch { return last || take.name; }
+}
+
 /** The take's bytes as a file in `work`: from the studio store for an unstored take, else the old local file. */
 async function takeFile(deps: PushDeps, projectId: string, take: ProductionAsset, work: string): Promise<{ ok: true; path: string } | { ok: false; status: number; message: string }> {
 	if (take.store_key) {
@@ -257,10 +264,11 @@ export async function pushTake(deps: PushDeps, projectId: string, takeId: string
 		await deps.poster(path, posterPath);
 		const probed = await deps.probe(path);
 		const stored = await uploadTake(deps.client, {
-			projectId: remoteProject, folderId, assetCode: code, name: take.name, type: take.mime_type,
+			// Review Room's Original filename: the name the file arrived with (an hf_ render keeps its job id in it).
+			projectId: remoteProject, folderId, assetCode: code, name: uploadName(take), type: take.mime_type,
 			bytes: new Uint8Array(await readFile(path)), poster: new Uint8Array(await readFile(posterPath)),
 			durationSec: take.kind === 'image' ? 0 : probed.duration_s ?? take.duration_s ?? 0, width: probed.width ?? take.width ?? 0, height: probed.height ?? take.height ?? 0,
-			metadata: { model: take.generation?.model ?? '', prompt: take.generation?.prompt ?? (take.kind === 'image' ? card.image_prompt : card.video_prompt), sourceLabel: 'Creative Studio Pro', notes: `${card.title} · ${sceneTitle}\n${card.beat}\n${card.purpose}` },
+			metadata: { model: take.generation?.model ?? '', prompt: take.generation?.prompt ?? (take.kind === 'image' ? card.image_prompt : card.video_prompt), sourceLabel: 'Creative Studio Pro', notes: `${card.title} · ${sceneTitle}\n${card.beat}\n${card.purpose}`, ...(take.job_id ? { hf_job_id: take.job_id } : {}) },
 			makeCurrent: pickFor(project.production, card)?.asset_id === takeId
 		});
 		const marked = await deps.gateway.markTakeStored(projectId, project.version, takeId, { asset_id: stored.assetId, version_id: stored.versionId, version: stored.version, code });
