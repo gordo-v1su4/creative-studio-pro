@@ -39,6 +39,7 @@ import { createNotionApi } from '$lib/server/notion';
 import { ReferenceVariantCache } from '$lib/server/reference-variants';
 import { createStudioStore, type StudioStore } from '$lib/server/studio-store';
 import { createDerivedMaker, derivedFolderOf, isVideoKey, type DerivedMaker } from '$lib/server/studio-derived';
+import { workingCopy } from '$lib/server/take-intake';
 import { createFileLocator, createVersionMediaCache, type ProjectFileDeps } from '$lib/server/project-files';
 import { normalizeReferenceSheet } from '$lib/server/reference-sheet';
 
@@ -305,6 +306,7 @@ export function getReferenceFileDeps(): ReferenceFileDeps | null {
 	if (!config) return null;
 	return {
 		client: createReviewRoomClient(config), store: getSeriesStore(), cacheDir: getReferenceCacheDir(), sourceDir: getReferenceSourceDir(), probe: probeMedia,
+		studio: getStudioStore(), testCopy: isTestCopy(),
 		poster: (input, output) => runFfmpeg(['-y', '-i', input, '-frames:v', '1', '-vf', 'scale=min(1280\\,iw):-2', '-q:v', '3', output]),
 		prepareReference: prepareReferenceVariants, normalizeSheet: normalizeReferenceSheet
 	};
@@ -317,6 +319,7 @@ export async function getPushDeps(): Promise<PushDeps | null> {
 	return {
 		store: getProjectStore(), gateway: getGateway(), series: getSeriesStore(), projectRoot: getProjectRoot(),
 		client: createReviewRoomClient(config), probe: probeMedia,
+		studio: getStudioStore(),
 		poster: (input, output) => runFfmpeg(['-y', '-i', input, '-frames:v', '1', '-vf', 'scale=min(1280\\,iw):-2', '-q:v', '3', output])
 	};
 }
@@ -345,6 +348,9 @@ export async function getAnimateDeps(): Promise<AnimateDeps> {
 		generator: getVideoGenerator(),
 		probe: probeMedia,
 		referenceFiles: (() => { const refs = getReferenceFileDeps(); return refs ? reviewRoomReferenceFiles(refs) : undefined; })(),
+		studio: getStudioStore(),
+		testCopy: isTestCopy(),
+		workingCopy: (take) => workingCopy({ studio: getStudioStore(), versionMedia: (() => { const rr = getReviewRoomConfig(); const client = rr && createReviewRoomClient(rr); return client ? (id: string) => client.versionMedia(id) : null; })() }, take),
 		download: async (url) => {
 			const response = await fetch(url);
 			if (!response.ok) throw new Error(`Download failed: ${response.status}`);

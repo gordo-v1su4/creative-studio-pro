@@ -1,0 +1,148 @@
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, extname, join } from 'node:path';
+import type { ProjectCommandGateway } from '$lib/application/gateway';
+import type { Project } from '$lib/domain/schemas';
+import { safeFileName } from '$lib/domain/media';
+import { uuid7ish } from '$lib/domain/ids';
+import type { MediaProbe } from './media-probe';
+import { studioStoreKey, type StudioStore } from './studio-store';
+import { pushTake, type PushDeps } from './review-room-takes';
+
+/**
+ * Every file that arrives goes to the server, never to `files/` (ADR 0016, #117). It lands in the studio store as an
+ * unstored take; a take on a coded shot of a connected project is then pushed on to Review Room. The take plays at
+ * `/api/projects/<id>/files/store/<sha>/<file name>`, an address the media route resolves through the take's
+ * `store_key`, so nothing is written under the project folder. The file name is the one it arrived with.
+ */
+export interface ArrivalDeps {
+	studio: StudioStore | null;
+	/** A copy that is not Hosted Studio writes under the store's `tests/`. */
+	test: boolean;
+	probe: (file: string) => Promise<MediaProbe>;
+	now?: () => Date;
+}
+
+export class NoStudioStoreError extends Error {
+	constructor() { super('The studio store is not set up on this copy (CSP_MEDIA_GATEWAY_URL, _TOKEN, _BUCKET)'); }
+}
+
+const EXT_BY_TYPE: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' };
+
+export interface Arrived { store_key: string; url: string; probe: MediaProbe }
+
+/** Put one arrived file into the studio store and probe it (in a temporary folder, removed after). */
+export async function storeArrival(deps: ArrivalDeps, input: { projectId: string; fileName: string; bytes: Uint8Array; type: string }): Promise<Arrived> {
+	if (!deps.studio) throw new NoStudioStoreError();
+	const fileName = safeFileName(input.fileName);
+	const ext = extname(fileName).slice(1).toLowerCase() || EXT_BY_TYPE[input.type] || 'bin';
+	const sha256 = createHash('sha256').update(input.bytes).digest('hex');
+	const store_key = studioStoreKey({ sha256, ext, at: deps.now?.() ?? new Date(), test: deps.test });
+	await deps.studio.put(store_key, input.bytes, input.type);
+	const work = await mkdtemp(join(tmpdir(), 'csp-arrival-'));
+	let probe: MediaProbe;
+	try {
+		const file = join(work, extname(fileName) ? fileName : `${fileName}.${ext}`);
+		await writeFile(file, input.bytes);
+		probe = await deps.probe(file);
+	} finally {
+		await rm(work, { recursive: true, force: true });
+	}
+	const urlName = extname(fileName) ? fileName : `${fileName}.${ext}`;
+	return { store_key, url: `/api/projects/${input.projectId}/files/store/${sha256.slice(0, 16)}/${encodeURIComponent(urlName)}`, probe };
+}
+
+export interface DropDeps extends ArrivalDeps {
+	gateway: ProjectCommandGateway;
+	/** Review Room, when this copy is linked to it; a drop on a coded shot of a connected project is pushed there. */
+	push: PushDeps | null;
+}
+
+export type DropInput = {
+	projectId: string; name: string; kind: 'image' | 'video'; type: string; bytes: Uint8Array; expectedVersion: number;
+	cardId?: string | null; groupId?: string | null; benched?: boolean;
+};
+
+export type DroppedTake = { asset_id: string; kind: 'image' | 'video'; name: string; mime_type: string; url: string; store_key: string; created_at: string } & MediaProbe;
+
+type Outcome = Awaited<ReturnType<ProjectCommandGateway['addTake']>>;
+export type DropResult =
+	| { ok: true; outcome: Extract<Outcome, { ok: true }>; take: DroppedTake; beatId: string; stored: { code: string; version: number } | null; storeMessage: string | null }
+	| { ok: false; outcome: Extract<Outcome, { ok: false }> };
+
+/**
+ * A file dropped on the board (AD-1, AD-3): into the studio store, then a take on `cardId` (add_take) or a new beat
+ * (add_beat). On a connected project, a drop on a coded shot is pushed to Review Room like a render (the 2026-11-23
+ * gap); a shot with no code yet keeps it unstored until it gets one.
+ */
+export async function receiveDrop(deps: DropDeps, input: DropInput): Promise<DropResult> {
+	const takeId = uuid7ish();
+	const arrived = await storeArrival(deps, { projectId: input.projectId, fileName: input.name, bytes: input.bytes, type: input.type });
+	const take: DroppedTake = { asset_id: takeId, kind: input.kind, name: input.name, mime_type: input.type, url: arrived.url, store_key: arrived.store_key, ...arrived.probe, created_at: (deps.now?.() ?? new Date()).toISOString() };
+	const beatId = input.cardId ?? uuid7ish();
+	const outcome = input.cardId
+		? await deps.gateway.addTake({ command: 'add_take', project_id: input.projectId, expected_version: input.expectedVersion, card_id: input.cardId, take })
+		: await deps.gateway.addBeat({
+			command: 'add_beat', project_id: input.projectId, expected_version: input.expectedVersion, card_id: beatId,
+			title: input.name.replace(/\.[^.]+$/, '').slice(0, 200) || 'Dropped file', take, ...(input.groupId ? { group_id: input.groupId } : {}),
+			...(input.benched === false ? { benched: false } : {})
+		});
+	// The stored object stays: keys are content-addressed, and the same bytes may already back another take.
+	if (!outcome.ok) return { ok: false, outcome };
+	let stored: { code: string; version: number } | null = null, storeMessage: string | null = null;
+	if (input.cardId && deps.push && isConnected(outcome.data)) {
+		try {
+			const pushed = await pushTake(deps.push, input.projectId, takeId);
+			if (pushed.ok) { stored = { code: pushed.code, version: pushed.version }; outcome.data = pushed.project; }
+			else storeMessage = pushed.message;
+		} catch (cause) { storeMessage = cause instanceof Error ? cause.message : 'Review Room did not take the file'; }
+	}
+	return { ok: true, outcome, take, beatId, stored, storeMessage };
+}
+
+const isConnected = (project: Project) => Boolean(project.series || project.review_room);
+
+export interface WorkingCopyDeps {
+	studio: StudioStore | null;
+	/** Review Room's signed links for a stored take's version, when this copy is linked to it. */
+	versionMedia?: ((versionId: string) => Promise<{ original: { url: string } }>) | null;
+	fetch?: typeof fetch;
+	/** Where working copies are kept; the system temp folder by default, never a project folder. */
+	dir?: string;
+}
+
+/**
+ * A take's bytes as a file a tool can read (ffmpeg, the Higgsfield CLI): an unstored take from the studio store, a
+ * stored one from Review Room. Copies are named by content key or version, so one never goes stale; null when the
+ * take is in neither (an old local file is read where it is).
+ */
+export async function workingCopy(deps: WorkingCopyDeps, take: { store_key?: string; review_room?: { version_id: string }; name: string }): Promise<string | null> {
+	const dir = deps.dir ?? join(tmpdir(), 'csp-working-copies');
+	const ext = extname(take.store_key ?? take.name).toLowerCase();
+	if (take.store_key && deps.studio) {
+		const file = join(dir, `${take.store_key.split('/').at(-2)}${ext}`);
+		if (await exists(file)) return file;
+		const object = await deps.studio.read(take.store_key);
+		if (!object) return null;
+		return save(file, new Uint8Array(await object.arrayBuffer()));
+	}
+	if (take.review_room && deps.versionMedia) {
+		const file = join(dir, `rr-${safeFileName(take.review_room.version_id)}${ext}`);
+		if (await exists(file)) return file;
+		const media = await deps.versionMedia(take.review_room.version_id);
+		const response = await (deps.fetch ?? fetch)(media.original.url);
+		if (!response.ok) throw new Error(`Review Room media answered ${response.status}`);
+		return save(file, new Uint8Array(await response.arrayBuffer()));
+	}
+	return null;
+}
+
+const exists = (file: string) => stat(file).then((info) => info.isFile(), () => false);
+async function save(file: string, bytes: Uint8Array): Promise<string> {
+	await mkdir(dirname(file), { recursive: true });
+	const partial = `${file}.${process.pid}.part`;
+	await writeFile(partial, bytes);
+	await rename(partial, file);
+	return file;
+}

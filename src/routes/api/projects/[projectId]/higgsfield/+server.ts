@@ -1,13 +1,10 @@
 import { json } from '@sveltejs/kit';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { uuid7ish } from '$lib/domain/ids';
-import { isUnder2K, safeFileName } from '$lib/domain/media';
-import { getAnimateDeps, getGateway, getHiggsfieldRunner, getProjectRoot, getProjectStore } from '$lib/server/config';
-import { prepareVideoProxy } from '$lib/server/video-proxies';
-import { prepareVideoStrip } from '$lib/server/video-strips';
+import { isUnder2K } from '$lib/domain/media';
+import { getAnimateDeps, getGateway, getHiggsfieldRunner, getProjectStore, getStudioStore, isTestCopy } from '$lib/server/config';
+import { NoStudioStoreError, storeArrival } from '$lib/server/take-intake';
 import { commandStatus } from '$lib/server/http';
 import { probeMedia } from '$lib/server/media-probe';
 import { getRender, renderFileName } from '$lib/server/higgsfield-renders';
@@ -16,7 +13,7 @@ const fail = (status: number, message: string) => json({ ok: false, error: { cod
 
 /**
  * Import one finished Higgsfield render (?job_id=) as a new shot, benched like a dropped file (?benched=0 to add
- * it unbenched; ?group_id= for the board's group). The render is read fresh through the CLI and its file downloaded into the project; the
+ * it unbenched; ?group_id= for the board's group). The render is read fresh through the CLI and its file put in the studio store; the
  * take keeps the job id and prompt. A render already in the project is refused.
  */
 export const POST: RequestHandler = async ({ params, url }) => {
@@ -40,22 +37,17 @@ export const POST: RequestHandler = async ({ params, url }) => {
 
 	const takeId = uuid7ish();
 	const name = renderFileName(render);
-	const fileName = `${takeId.slice(-8)}-${safeFileName(name)}`;
-	const folder = join(getProjectRoot(), projectId.data, 'files', 'board');
-	const target = join(folder, fileName);
-	await mkdir(folder, { recursive: true });
+	const type = render.kind === 'video' ? 'video/mp4' : `image/${name.split('.').pop()?.toLowerCase().replace('jpg', 'jpeg') ?? 'png'}`;
+	// The render goes to the studio store under its own file name (ADR 0016), never the project folder.
+	let arrived;
 	try {
-		await writeFile(target, await (await getAnimateDeps()).download(render.result_url));
+		arrived = await storeArrival({ studio: getStudioStore(), test: isTestCopy(), probe: probeMedia }, { projectId: projectId.data, fileName: name, bytes: await (await getAnimateDeps()).download(render.result_url), type });
 	} catch (cause) {
-		await rm(target, { force: true });
-		return fail(502, cause instanceof Error ? cause.message : 'Download failed');
+		return fail(cause instanceof NoStudioStoreError ? 503 : 502, cause instanceof Error ? cause.message : 'Download failed');
 	}
-	if (/\.(mp4|mov|webm)$/i.test(target)) { prepareVideoProxy(target, getProjectRoot()); prepareVideoStrip(target, getProjectRoot()); }
 	const take = {
-		asset_id: takeId, kind: render.kind, name,
-		mime_type: render.kind === 'video' ? 'video/mp4' : `image/${name.split('.').pop()?.toLowerCase().replace('jpg', 'jpeg') ?? 'png'}`,
-		url: `/api/projects/${projectId.data}/files/board/${encodeURIComponent(fileName)}`,
-		...(await probeMedia(target)),
+		asset_id: takeId, kind: render.kind, name, mime_type: type, url: arrived.url, store_key: arrived.store_key,
+		...arrived.probe,
 		job_id: render.job_id,
 		generation: { provider: 'higgsfield', model: render.model, resolution: render.resolution ?? 'unknown', prompt: render.prompt || '(no prompt)', ...(render.duration_s ? { duration_s: render.duration_s } : {}) },
 		created_at: new Date().toISOString()
@@ -66,9 +58,6 @@ export const POST: RequestHandler = async ({ params, url }) => {
 		command: 'add_beat', project_id: projectId.data, expected_version: expectedVersion, card_id: beatId,
 		title, take, ...(groupId ? { group_id: groupId } : {}), ...(url.searchParams.get('benched') === '0' ? { benched: false } : {})
 	});
-	if (!outcome.ok) {
-		await rm(target, { force: true });
-		return json(outcome, { status: commandStatus(outcome.error) });
-	}
+	if (!outcome.ok) return json(outcome, { status: commandStatus(outcome.error) });
 	return json({ ...outcome, take: { ...take, under_2k: isUnder2K(take) }, beat_id: beatId });
 };

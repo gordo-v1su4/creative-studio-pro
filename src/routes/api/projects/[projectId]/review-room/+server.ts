@@ -5,7 +5,7 @@ import { idSchema } from '$lib/domain/schemas';
 import { getProjectStore, getPushDeps } from '$lib/server/config';
 import { connectTrailer } from '$lib/server/review-room-trailer';
 import { join, resolve, sep } from 'node:path';
-import { pullTakes, pushDeliverable, pushTake } from '$lib/server/review-room-takes';
+import { pullTakes, pushCodedUnstored, pushDeliverable, pushTake } from '$lib/server/review-room-takes';
 import { reviewTake } from '$lib/server/review-room-review';
 import { idempotencyKey } from '$lib/server/review-room';
 import { pickFor } from '$lib/domain/takes';
@@ -102,7 +102,10 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	}
 	if (body.data.action === 'pull') {
 		const pulled = await pullTakes(deps, projectId.data);
-		return pulled.ok ? json({ ok: true, data: pulled.project, added: pulled.added, picked: pulled.picked, misfiled: pulled.misfiled, changed: pulled.changed }) : fail(pulled.status, pulled.message);
+		if (!pulled.ok) return fail(pulled.status, pulled.message);
+		// Unstored takes whose shot has since got a code go on to Review Room (ADR 0016); the next pull frees their store copy.
+		const pushed = await pushCodedUnstored(deps, projectId.data);
+		return json({ ok: true, data: pushed.project ?? pulled.project, added: pulled.added, picked: pulled.picked, misfiled: pulled.misfiled, changed: pulled.changed, stored: pushed.stored });
 	}
 	if (body.data.action === 'push_deliverable') {
 		const { take_id, kind, index, cut, qc_cut } = body.data;

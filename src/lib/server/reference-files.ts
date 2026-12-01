@@ -1,12 +1,13 @@
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { MIN_LONG_EDGE } from '$lib/domain/media';
 import { referenceCode, referenceFolderKey } from '$lib/domain/series-tree';
 import type { MediaProbe } from './media-probe';
 import { fileNameHasName, type ReferenceFiles, type SeriesReferenceItem } from './references';
 import { uploadTake, type ReviewRoomClient } from './review-room';
 import type { SeriesRecord, SeriesStore } from './series';
+import { studioStoreKey, type StudioStore } from './studio-store';
 
 /**
  * Reference images in Review Room (V1S-326, ADR 0001: no local master). The operator uploads each vetted
@@ -26,6 +27,9 @@ export interface ReferenceFileDeps {
 	probe: (file: string) => Promise<MediaProbe>;
 	/** Writes a JPEG poster of the image at `input` to `output`. */
 	poster: (input: string, output: string) => Promise<void>;
+	/** ADR 0016: the kept full-size file goes to the studio store, not `sourceDir`, when the store is set up. */
+	studio?: StudioStore | null;
+	testCopy?: boolean;
 }
 
 type Failure = { ok: false; status: number; message: string };
@@ -35,9 +39,9 @@ const fail = (status: number, message: string): Failure => ({ ok: false, status,
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
 type ReferenceFile = NonNullable<SeriesRecord['reference_files']>[string];
-/** The kept full-size file of a reference sent at 2K (ADR 0012), or null when the sheet was sent as it was. */
+/** The kept full-size file of a reference sent at 2K (ADR 0012) on disk, or null when the sheet was sent as it was or the file is in the studio store (`source_image.store_key`). */
 export function referenceSourcePath(sourceDir: string, file: ReferenceFile): string | null {
-	return file.source_image ? join(sourceDir, file.source_image.folder, file.source_image.file_name) : null;
+	return file.source_image && !file.source_image.store_key ? join(sourceDir, file.source_image.folder, file.source_image.file_name) : null;
 }
 
 /**
@@ -80,8 +84,13 @@ export async function uploadReference(deps: ReferenceFileDeps, seriesId: string,
 	// Kept only when Review Room gets a smaller copy than the operator's file (ADR 0012: Pindeck keeps its originals).
 	const keep = original.width > 0 && original.height > 0 && Math.max(original.width, original.height) > Math.max(probed.width, probed.height);
 	// Copied before the upload, so a failed copy never leaves a Review Room version the record does not know.
-	const sourceImage = keep ? { folder: join(input.page_id, `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`), file_name: original.file_name, mime_type: original.mime_type, width: original.width, height: original.height } : undefined;
-	if (sourceImage) {
+	const sourceImage: ReferenceFile['source_image'] = keep ? { folder: join(input.page_id, `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`), file_name: original.file_name, mime_type: original.mime_type, width: original.width, height: original.height } : undefined;
+	if (sourceImage && deps.studio) {
+		// Content-addressed under media-uploads/ like every other file; the record keeps its own name for it.
+		const bytes = new Uint8Array(await readFile(original.path));
+		sourceImage.store_key = studioStoreKey({ sha256: createHash('sha256').update(bytes).digest('hex'), ext: extname(original.file_name) || '.png', at: new Date(), test: deps.testCopy ?? true });
+		await deps.studio.put(sourceImage.store_key, bytes, original.mime_type);
+	} else if (sourceImage) {
 		await mkdir(join(deps.sourceDir, sourceImage.folder), { recursive: true });
 		await copyFile(original.path, join(deps.sourceDir, sourceImage.folder, sourceImage.file_name));
 	}

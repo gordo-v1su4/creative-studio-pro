@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { ProjectStore } from '$lib/adapters/project-store';
@@ -13,6 +13,8 @@ import { generateStructured, type AgentModelClient } from './model-provider';
 import { lintPrompt } from '$lib/domain/prompt-lint';
 import { bannedTerms } from '$lib/domain/brief-rules';
 import type { MediaProbe } from './media-probe';
+import type { StudioStore } from './studio-store';
+import { storeArrival } from './take-intake';
 import { compileForSend, PREVIOUS_FRAME, seriesReferences, shotAttachments, type CompiledForSend, type ReferenceFiles } from './references';
 import { ghostQc } from '$lib/domain/ghost-qc';
 
@@ -36,6 +38,12 @@ export interface AnimateDeps {
 	download: (url: string) => Promise<Uint8Array>;
 	/** Reference files to attach (V1S-326); absent = none available, so a prompt using a handle is blocked. */
 	referenceFiles?: ReferenceFiles;
+	/** Where a finished render lands (ADR 0016): the studio store, never the project folder. */
+	studio?: StudioStore | null;
+	/** A copy that is not Hosted Studio writes under the store's `tests/`. */
+	testCopy?: boolean;
+	/** A still that lives in the studio store or Review Room, as a file the send can attach. */
+	workingCopy?: (take: Take) => Promise<string | null>;
 }
 
 /** YOLO spend per browser session, held by the server so the cap can't be talked around. */
@@ -47,11 +55,13 @@ type Failure = { ok: false; status: number; code: string; message: string; reaso
 const failure = (status: number, code: string, message: string, reasons?: string[]): Failure => ({ ok: false, status, code, message, ...(reasons ? { reasons } : {}) });
 
 /** The beat's still pick and where it lives in the project folder. */
-function stillOf(deps: AnimateDeps, project: Project, cardId: string): { ok: true; card: StoryCard; still: Take; path: string } | Failure {
+function stillOf(deps: AnimateDeps, project: Project, cardId: string): { ok: true; card: StoryCard; still: Take; path: string | null } | Failure {
 	const card = project.production.cards.find((entry) => entry.card_id === cardId);
 	if (!card) return failure(404, 'NOT_FOUND', `Beat ${cardId} not on this project`);
 	const still = pickFor(project.production, card);
 	if (!still || still.kind !== 'image') return failure(400, 'INVALID_COMMAND', 'Animate needs a shot whose pick is a still');
+	// On the server (ADR 0016): fetched as a working copy when it is needed.
+	if (still.store_key || still.review_room) return { ok: true, card, still, path: null };
 	const files = resolve(join(deps.projectRoot, project.project_id, 'files'));
 	const prefix = `/api/projects/${project.project_id}/files/`;
 	if (!still.url.startsWith(prefix)) return failure(400, 'INVALID_COMMAND', 'Animate needs a still stored in the project folder');
@@ -108,10 +118,21 @@ export async function draftAnimatePrompt(
 	return generateStructured(client, { system, prompt: `${context}\n\nYour draft:\n${first}\n\nThe prompt linter rejected it:\n${fixes}\nRewrite it to pass. Return JSON only: {"prompt": string}.`, images, maxOutputTokens: 1200 }, parse);
 }
 
+/** The still's file: where it is, or a working copy of one on the server. */
+async function stillFile(deps: AnimateDeps, found: { still: Take; path: string | null }): Promise<{ ok: true; path: string } | Failure> {
+	if (found.path) return { ok: true, path: found.path };
+	try {
+		const path = await deps.workingCopy?.(found.still);
+		return path ? { ok: true, path } : failure(503, 'NOT_CONFIGURED', `${found.still.name} is on the server, which this copy cannot reach`);
+	} catch (cause) { return failure(502, 'PROVIDER_ERROR', `Could not fetch ${found.still.name}: ${cause instanceof Error ? cause.message : cause}`); }
+}
+
 export async function readStill(deps: AnimateDeps, project: Project, cardId: string) {
 	const found = stillOf(deps, project, cardId);
 	if (!found.ok) return found;
-	return { ...found, bytes: new Uint8Array(await readFile(found.path)) };
+	const file = await stillFile(deps, found);
+	if (!file.ok) return file;
+	return { ...found, path: file.path, bytes: new Uint8Array(await readFile(file.path)) };
 }
 
 export interface SendInput {
@@ -144,8 +165,10 @@ export async function sendAnimate(deps: AnimateDeps, input: SendInput): Promise<
 	const reasons = [...animateGate({ prompt: settings.prompt, still: found.still, estimate_credits: priced.estimate.credits, mode, banned, references, qc }), ...compiled.blocked];
 	if (reasons.length) return failure(422, 'GATE_BLOCKED', 'Blocked before any spend', reasons);
 
+	const still = await stillFile(deps, found);
+	if (!still.ok) return still;
 	// Gate passed: from here on money can move.
-	const request = { ...seedanceRequest(settings, found.path), ...(compiled.files.length ? { image_references: compiled.files } : {}) };
+	const request = { ...seedanceRequest(settings, still.path), ...(compiled.files.length ? { image_references: compiled.files } : {}) };
 	let requestId: string;
 	try {
 		({ job_id: requestId } = await deps.generator!.submit(request));
@@ -254,6 +277,12 @@ export async function sendSceneBatch(deps: AnimateDeps, input: { project_id: str
 	return { ok: true, project, sent, failed };
 }
 
+/** A render's file name as Higgsfield gave it (hf_<date>_<time>_<job>.mp4), else hf_<job id>.mp4: never renamed. */
+function renderName(url: string, requestId: string): string {
+	try { const base = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? ''); if (/\.[a-z0-9]{2,4}$/i.test(base)) return base; } catch { /* fall through */ }
+	return `hf_${requestId}.mp4`;
+}
+
 /** Check every pending generation once; finished ones land as takes. Returns the latest project. */
 export async function pollGenerations(deps: AnimateDeps, projectId: string): Promise<{ ok: true; project: Project } | Failure> {
 	let project = await deps.store.readProject(projectId);
@@ -268,16 +297,15 @@ export async function pollGenerations(deps: AnimateDeps, projectId: string): Pro
 		if (status.status === 'completed') {
 			if (!status.video_url) continue;
 			const takeId = uuid7ish();
-			const fileName = `${takeId.slice(-8)}-animate-${generation.card_id.slice(-12)}.mp4`;
-			const folder = join(deps.projectRoot, projectId, 'files', 'board');
-			const target = join(folder, fileName);
-			await mkdir(folder, { recursive: true });
-			try { await writeFile(target, await deps.download(status.video_url)); }
-			catch { await rm(target, { force: true }); continue; }
+			// The render goes to the studio store (ADR 0016); the animate route pushes it on when its shot is coded.
+			let arrived;
+			try {
+				arrived = await storeArrival({ studio: deps.studio ?? null, test: deps.testCopy ?? true, probe: deps.probe }, { projectId, fileName: renderName(status.video_url, generation.request_id), bytes: await deps.download(status.video_url), type: 'video/mp4' });
+			} catch (cause) { console.warn(`Render ${generation.request_id} could not be stored: ${cause instanceof Error ? cause.message : cause}`); continue; }
 			take = {
 				asset_id: takeId, kind: 'video' as const, name: `Animate ${generation.resolution} · ${generation.duration_s}s`,
-				mime_type: 'video/mp4', url: `/api/projects/${projectId}/files/board/${encodeURIComponent(fileName)}`,
-				...(await deps.probe(target)), job_id: generation.request_id,
+				mime_type: 'video/mp4', url: arrived.url, store_key: arrived.store_key,
+				...arrived.probe, job_id: generation.request_id,
 				generation: { provider: generation.provider, model: generation.model, resolution: generation.resolution, prompt: generation.prompt, duration_s: generation.duration_s },
 				created_at: new Date().toISOString()
 			};

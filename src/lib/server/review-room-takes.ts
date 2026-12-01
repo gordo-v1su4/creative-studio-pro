@@ -1,15 +1,17 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { uuid7ish } from '$lib/domain/ids';
-import { join, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { ProjectStore } from '$lib/adapters/project-store';
-import type { Project } from '$lib/domain/schemas';
+import type { Project, ProductionAsset, StoryCard } from '$lib/domain/schemas';
+import { safeFileName } from '$lib/domain/media';
 import { DELIVERABLE_KINDS, episodeCode, formatDeliverableCode, formatShotCode, parseShotCode, type DeliverableKind } from '$lib/domain/shot-codes';
 import { applyRejectTake, applyRestoreTake, pickFor } from '$lib/domain/takes';
-import type { SeriesStore } from './series';
+import type { SeriesRecord, SeriesStore } from './series';
 import { idempotencyKey, uploadTake, type ReviewRoomClient } from './review-room';
 import type { MediaProbe } from './media-probe';
+import type { StudioStore } from './studio-store';
 import { qcHeadline, qcNotes, type QcReport } from '$lib/domain/qc';
 
 /** The QC report (V1S-505) under the deliverable's notes, and its verdict as fields, so Review Room shows whether the cut passed. */
@@ -26,6 +28,8 @@ export interface PushDeps {
 	probe: (file: string) => Promise<MediaProbe>;
 	/** Writes a JPEG poster of `input` to `output` (a frame of a video, or the still itself). */
 	poster: (input: string, output: string) => Promise<void>;
+	/** The studio store (ADR 0016): where an unstored take's bytes are read from, and deleted once Review Room confirms them. */
+	studio?: StudioStore | null;
 }
 
 /**
@@ -133,12 +137,9 @@ export async function pullTakes(deps: PushDeps, projectId: string): Promise<{ ok
 		// A version still processing has no media yet: skip it and keep the cursor so the next pull takes it.
 		if (feed.versions.some((entry) => entry.assetId === asset.assetId && !known.has(entry.versionId) && entry.processingState !== 'ready' && entry.processingState !== 'failed')) processing = true;
 		for (const version of feed.versions.filter((entry) => entry.assetId === asset.assetId && !known.has(entry.versionId) && entry.processingState === 'ready').toSorted((a, b) => a.version - b.version)) {
-			const media = await deps.client.versionMedia(version.versionId);
+			// The take plays from Review Room by its version (ADR 0016): nothing is downloaded here.
 			const ext = (version.mimeType.split('/')[1] ?? 'bin').replace('jpeg', 'jpg').replace('quicktime', 'mov');
 			const name = `${asset.assetCode}_v${String(version.version).padStart(3, '0')}.${ext}`;
-			const folder = join(deps.projectRoot, projectId, 'files', 'review-room');
-			await mkdir(folder, { recursive: true });
-			await writeFile(join(folder, name), await deps.client.download(media.original.url));
 			const kind = version.mimeType.startsWith('image/') ? 'image' as const : 'video' as const;
 			const outcome = await deps.gateway.addTake({ command: 'add_take', project_id: projectId, expected_version: project.version, card_id: card.card_id,
 				take: { asset_id: uuid7ish(), kind, name, mime_type: version.mimeType, url: `/api/projects/${projectId}/files/review-room/${encodeURIComponent(name)}`, created_at: new Date(version.createdAt).toISOString(), review_room: { asset_id: asset.assetId, version_id: version.versionId, version: version.version, code: asset.assetCode! } } });
@@ -146,9 +147,21 @@ export async function pullTakes(deps: PushDeps, projectId: string): Promise<{ ok
 			project = outcome.data; known.add(version.versionId); added += 1; touched.add(card.card_id);
 		}
 	}
+	// A take pushed from the studio store keeps its object there until Review Room's feed shows the version ready;
+	// then the object is deleted (ADR 0016). Until then the cursor is held so the next pull sees the version again.
+	const freed = new Set<string>();
+	for (const take of project.production.assets) {
+		if (!take.store_key || !take.review_room) continue;
+		const version = feed.versions.find((entry) => entry.versionId === take.review_room!.version_id);
+		if (!version) continue;
+		if (version.processingState !== 'ready') { if (version.processingState !== 'failed') processing = true; continue; }
+		if (!deps.studio) continue;
+		try { await deps.studio.delete(take.store_key); freed.add(take.asset_id); }
+		catch (cause) { processing = true; console.warn(`Could not delete ${take.store_key} from the studio store: ${cause instanceof Error ? cause.message : cause}`); }
+	}
 	// Apply a feed's review decisions in one save. Project snapshots are ledger entries, so
 	// saving each shot separately makes a large review refresh needlessly expensive.
-	let reviewed = project.production;
+	let reviewed = freed.size ? { ...project.production, assets: project.production.assets.map((entry) => (freed.has(entry.asset_id) ? withoutStoreKey(entry) : entry)) } : project.production;
 	for (const version of feed.versions.filter((entry) => entry.excluded !== undefined)) {
 		const take = reviewed.assets.find((entry) => entry.review_room?.version_id === version.versionId);
 		if (!take || !!take.rejected === version.excluded) continue;
@@ -183,6 +196,52 @@ export async function pullTakes(deps: PushDeps, projectId: string): Promise<{ ok
 	return { ok: true, project, added, picked, misfiled, changed: [...touched] };
 }
 
+const withoutStoreKey = <T extends { store_key?: string }>(take: T): T => { const { store_key: _gone, ...rest } = take; return rest as T; };
+
+type Target = { ok: true; remoteProject: string; folderId: string; code: string; sceneTitle: string; record: SeriesRecord | null } | { ok: false; status: number; message: string };
+
+/** Where a shot's takes go in Review Room: its code and folder, or why it has none yet (no code, no folder). */
+export async function shotTarget(deps: Pick<PushDeps, 'series'>, project: Project, card: StoryCard): Promise<Target> {
+	const record = project.series ? await deps.series.read(project.series.series_id) : null;
+	if (project.review_room) {
+		const shot = project.review_room.shots[card.card_id];
+		if (!shot) return { ok: false, status: 400, message: 'Sync trailer folders to register this shot first' };
+		return { ok: true, remoteProject: project.review_room.project_id, folderId: shot.folder_id, code: shot.code, sceneTitle: project.production.groups?.find((group) => group.group_id === card.group_id)?.name ?? project.title, record };
+	}
+	if (!record?.review_room || !record.show_code || !project.series) return { ok: false, status: 400, message: 'Link this series to Review Room and set its show code first' };
+	const scene = project.series.scenes.find((entry) => entry.group_id === card.group_id);
+	if (!scene?.code || !card.shot_number) return { ok: false, status: 400, message: `${card.title} has no shot code yet` };
+	const folderId = record.review_room.folders[`scene:${scene.page_id}`];
+	if (!folderId) return { ok: false, status: 400, message: `${scene.title} has no Review Room folder yet` };
+	const code = formatShotCode({ show: record.show_code, episode: episodeCode(project.series.season ?? null, project.series.episode_number), scene: scene.code, shot: card.shot_number });
+	return { ok: true, remoteProject: record.review_room.project_id, folderId, code, sceneTitle: scene.title, record };
+}
+
+/** The take's own file name; a take labelled without one (an Animate render) goes by the file name in its address. */
+function uploadName(take: ProductionAsset): string {
+	if (extname(take.name)) return take.name;
+	const last = take.url.split(/[?#]/)[0].split('/').pop() ?? '';
+	try { return decodeURIComponent(last) || take.name; } catch { return last || take.name; }
+}
+
+/** The take's bytes as a file in `work`: from the studio store for an unstored take, else the old local file. */
+async function takeFile(deps: PushDeps, projectId: string, take: ProductionAsset, work: string): Promise<{ ok: true; path: string } | { ok: false; status: number; message: string }> {
+	if (take.store_key) {
+		if (!deps.studio) return { ok: false, status: 503, message: 'The studio store is not set up on this copy' };
+		const object = await deps.studio.read(take.store_key);
+		if (!object) return { ok: false, status: 404, message: `${take.name} is not in the studio store` };
+		const path = join(work, safeFileName(take.name) + (extname(take.name) ? '' : extname(take.store_key)));
+		await writeFile(path, new Uint8Array(await object.arrayBuffer()));
+		return { ok: true, path };
+	}
+	const files = resolve(join(deps.projectRoot, projectId, 'files'));
+	const prefix = `/api/projects/${projectId}/files/`;
+	if (!take.url.startsWith(prefix)) return { ok: false, status: 400, message: 'The take is not stored in the project folder' };
+	const path = resolve(join(files, decodeURIComponent(take.url.slice(prefix.length))));
+	if (!path.startsWith(files + sep)) return { ok: false, status: 400, message: 'Take path escapes the project folder' };
+	return { ok: true, path };
+}
+
 export async function pushTake(deps: PushDeps, projectId: string, takeId: string): Promise<Pushed> {
 	const project = await deps.store.readProject(projectId);
 	if (!project) return { ok: false, status: 404, message: 'Project not found' };
@@ -192,39 +251,24 @@ export async function pushTake(deps: PushDeps, projectId: string, takeId: string
 	if (!take || !card) return { ok: false, status: 404, message: 'Take not found' };
 	if (take.review_room) return { ok: true, project, code: take.review_room.code, version: take.review_room.version };
 	if (take.kind === 'audio') return { ok: false, status: 400, message: 'Audio takes stay with the sound stage' };
-	let remoteProject: string, folderId: string, code: string, sceneTitle: string;
-	let record = project.series ? await deps.series.read(project.series.series_id) : null;
-	if (project.review_room) {
-		const shot = project.review_room.shots[card.card_id];
-		if (!shot) return { ok: false, status: 400, message: 'Sync trailer folders to register this shot first' };
-		remoteProject = project.review_room.project_id; folderId = shot.folder_id; code = shot.code;
-		sceneTitle = project.production.groups?.find((group) => group.group_id === card.group_id)?.name ?? project.title;
-	} else {
-		if (!record?.review_room || !record.show_code || !project.series) return { ok: false, status: 400, message: 'Link this series to Review Room and set its show code first' };
-		const scene = project.series.scenes.find((entry) => entry.group_id === card.group_id);
-		if (!scene?.code || !card.shot_number) return { ok: false, status: 400, message: `${card.title} has no shot code yet` };
-		folderId = record.review_room.folders[`scene:${scene.page_id}`];
-		if (!folderId) return { ok: false, status: 400, message: `${scene.title} has no Review Room folder yet` };
-		remoteProject = record.review_room.project_id; sceneTitle = scene.title;
-		code = formatShotCode({ show: record.show_code, episode: episodeCode(project.series.season ?? null, project.series.episode_number), scene: scene.code, shot: card.shot_number });
-	}
-
-	const files = resolve(join(deps.projectRoot, projectId, 'files'));
-	const prefix = `/api/projects/${projectId}/files/`;
-	if (!take.url.startsWith(prefix)) return { ok: false, status: 400, message: 'The take is not stored in the project folder' };
-	const path = resolve(join(files, decodeURIComponent(take.url.slice(prefix.length))));
-	if (!path.startsWith(files + sep)) return { ok: false, status: 400, message: 'Take path escapes the project folder' };
+	const target = await shotTarget(deps, project, card);
+	if (!target.ok) return target;
+	const { remoteProject, folderId, code, sceneTitle, record } = target;
 
 	const work = await mkdtemp(join(tmpdir(), 'csp-poster-'));
 	try {
+		const source = await takeFile(deps, projectId, take, work);
+		if (!source.ok) return source;
+		const path = source.path;
 		const posterPath = join(work, 'poster.jpg');
 		await deps.poster(path, posterPath);
 		const probed = await deps.probe(path);
 		const stored = await uploadTake(deps.client, {
-			projectId: remoteProject, folderId, assetCode: code, name: take.name, type: take.mime_type,
+			// Review Room's Original filename: the name the file arrived with (an hf_ render keeps its job id in it).
+			projectId: remoteProject, folderId, assetCode: code, name: uploadName(take), type: take.mime_type,
 			bytes: new Uint8Array(await readFile(path)), poster: new Uint8Array(await readFile(posterPath)),
 			durationSec: take.kind === 'image' ? 0 : probed.duration_s ?? take.duration_s ?? 0, width: probed.width ?? take.width ?? 0, height: probed.height ?? take.height ?? 0,
-			metadata: { model: take.generation?.model ?? '', prompt: take.generation?.prompt ?? (take.kind === 'image' ? card.image_prompt : card.video_prompt), sourceLabel: 'Creative Studio Pro', notes: `${card.title} · ${sceneTitle}\n${card.beat}\n${card.purpose}` },
+			metadata: { model: take.generation?.model ?? '', prompt: take.generation?.prompt ?? (take.kind === 'image' ? card.image_prompt : card.video_prompt), sourceLabel: 'Creative Studio Pro', notes: `${card.title} · ${sceneTitle}\n${card.beat}\n${card.purpose}`, ...(take.job_id ? { hf_job_id: take.job_id } : {}) },
 			makeCurrent: pickFor(project.production, card)?.asset_id === takeId
 		});
 		const marked = await deps.gateway.markTakeStored(projectId, project.version, takeId, { asset_id: stored.assetId, version_id: stored.versionId, version: stored.version, code });
@@ -234,4 +278,25 @@ export async function pushTake(deps: PushDeps, projectId: string, takeId: string
 	} finally {
 		await rm(work, { recursive: true, force: true });
 	}
+}
+
+/**
+ * An unstored take whose shot now has a code and a folder in the series tree is pushed to Review Room (ADR 0016);
+ * its studio-store object goes once the changes feed confirms the version (pullTakes). Shots still without a code
+ * are left as they are, so this is cheap to run after every sync or pull.
+ */
+export async function pushCodedUnstored(deps: PushDeps, projectId: string): Promise<{ project: Project | null; stored: number; failed: Array<{ take_id: string; message: string }> }> {
+	let project = await deps.store.readProject(projectId);
+	if (!project || (!project.series && !project.review_room)) return { project, stored: 0, failed: [] };
+	let stored = 0;
+	const failed: Array<{ take_id: string; message: string }> = [];
+	for (const take of project.production.assets.filter((asset) => asset.store_key && !asset.review_room && asset.kind !== 'audio' && !asset.rejected)) {
+		const card = project.production.cards.find((entry) => entry.card_id === take.card_id);
+		if (!card || !(await shotTarget(deps, project, card)).ok) continue;
+		try {
+			const pushed = await pushTake(deps, projectId, take.asset_id);
+			if (pushed.ok) { project = pushed.project; stored += 1; } else failed.push({ take_id: take.asset_id, message: pushed.message });
+		} catch (cause) { failed.push({ take_id: take.asset_id, message: cause instanceof Error ? cause.message : 'Review Room did not take the file' }); }
+	}
+	return { project, stored, failed };
 }
