@@ -152,12 +152,15 @@ test('the Agent shows it is working: in the Story chat and on the pitch (V1S-570
 	expect(story).toContain('const activity = $derived(agentActivity(chat.messages, chat.status));');
 	expect(story).toContain('{#if activity}<ThinkingLine label={activity} />{/if}');
 	// Where each action was asked: the pitch, three more / pick / brief, the teaser, the brief sheet, the plan's propose.
-	expect(pitch).toContain("<AgentStatus projectId={project.project_id} keys={['pitch', 'pick', 'brief']} />");
-	expect(pitch).toContain("<AgentStatus projectId={project.project_id} keys={['teaser']} />");
-	expect(sheet).toContain("<AgentStatus projectId={project.project_id} keys={['brief']} />");
-	expect(read('src/lib/ui/StoryPlan.svelte')).toContain("<AgentStatus projectId={project.project_id} keys={['propose']} />");
+	expect(pitch).toContain("<AgentStatus projectId={project.project_id} keys={['pitch', 'pick', 'brief']} context={{ picked: !!project.trailer_house?.picked, inSeries: !!project.series }} />");
+	expect(pitch).toContain("<AgentStatus projectId={project.project_id} keys={['teaser']} context={{ picked: !!project.trailer_house?.picked, inSeries: !!project.series }} />");
+	expect(sheet).toContain("<AgentStatus projectId={project.project_id} keys={['brief']} context={{ picked: !!project.trailer_house?.picked, inSeries: !!project.series }} />");
+	expect(read('src/lib/ui/StoryPlan.svelte')).toContain("<AgentStatus projectId={project.project_id} keys={['propose']} context={{ picked: !!project.trailer_house?.picked, inSeries: !!project.series }} />");
 	// The status stays once done (still, with the next step) and shows the newest line only.
-	expect(read('src/lib/ui/story/AgentStatus.svelte')).toContain("still={line.state !== 'doing'}");
+	const status = read('src/lib/ui/story/AgentStatus.svelte');
+	expect(status).toContain("still={line.state !== 'doing'}");
+	// Once done it rolls through what came of it and the next steps; a failure stays on its reason.
+	expect(status).toContain("line.state === 'done' ? [line.text, ...nextHints(line.key, context)]");
 	expect(work).toContain('const last = this.lines.findLast((line) => line.projectId === projectId) ?? null;');
 	// The top bar stays clean, only its square lights while the Agent works; the words live in the page.
 	const page = read('src/routes/+page.svelte');
