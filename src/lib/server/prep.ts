@@ -11,7 +11,7 @@ import { IMAGE_MODELS, WORDING_26, highFrequencyWords, needsCleanWording, saidOu
 import { generateStructured, type AgentModelClient, type ModelImage } from './model-provider';
 import { readAgentSkill, readPromptingGuide } from './agent-skills';
 import { quoteStill, sendStill, settleStill, type StillDeps } from './stills';
-import { cachedReference, uploadReference, type ReferenceFileDeps } from './reference-files';
+import { cachedReference, mirrorReferenceVersions, uploadReference, type ReferenceFileDeps } from './reference-files';
 import type { NotionApi } from './notion';
 import type { SeriesRecord, SeriesStore } from './series';
 import type { StudioStore } from './studio-store';
@@ -638,7 +638,41 @@ async function land(deps: PrepDeps, project: Project, view: PrepView, file: stri
 	}
 	const bodySource = view.state.sources.find((source) => source.url === view.state.body_source_url);
 	const scale = view.entry.kind === 'character' && bodySource && !view.state.workflow ? await checkScale(deps, project, view, stamped, bodySource.file) : undefined;
-	return update(deps.projectRoot, project.project_id, view.entry.key, (state) => ({ ...state, job: null, sheet_names: [...new Set([...state.sheet_names, sheetNameOf(file)])].slice(-20), result: { file: stamped, source_file: file, url, made_at: new Date().toISOString(), outside, uploaded, note, ...(scale ? { scale } : {}), ...(!outside && state.job ? { job_id: state.job.job_id } : {}) } }));
+	const landed = await update(deps.projectRoot, project.project_id, view.entry.key, (state) => ({ ...state, job: null, sheet_names: [...new Set([...state.sheet_names, sheetNameOf(file)])].slice(-20), result: { file: stamped, source_file: file, url, made_at: new Date().toISOString(), outside, uploaded, note, ...(scale ? { scale } : {}), ...(!outside && state.job ? { job_id: state.job.job_id } : {}) } }));
+	// #120: the entry's other kept sheets follow as versions; a failure here never undoes the landing.
+	if (uploaded) await mirrorPrepEntry(deps, project, view.entry.key).then((done) => { if (!done.ok || done.failed.length) console.warn(`[prep] ${view.entry.name}: ${done.ok ? done.failed.map((f) => `${f.name}: ${f.message}`).join('; ') : done.message}`); }, (cause) => console.warn(`[prep] ${view.entry.name}: ${cause instanceof Error ? cause.message : cause}`));
+	return landed;
+}
+
+/**
+ * #120: Review Room mirrors this entry's sheets: every sheet kept here (not removed) is a version of its reference,
+ * the current one current, and a removed one deleted there. Needs the series' Notion page and its current sheet sent.
+ */
+export async function mirrorPrepEntry(deps: PrepDeps, project: Project, key: string): Promise<Awaited<ReturnType<typeof mirrorReferenceVersions>>> {
+	if (!deps.references) return fail(503, 'Review Room is not configured here');
+	const found = await findEntry(deps, project, key);
+	if (!found.ok) return found;
+	const { record } = await prepContext(deps, project);
+	const pageId = found.view.entry.reference_page_id;
+	if (!record || !pageId) return fail(409, `${found.view.entry.name} has no Notion reference in a series`);
+	const folder = join(deps.projectRoot, project.project_id, 'files', 'prep', 'made');
+	const kept = found.view.versions.filter((version) => !version.removed && !version.current).map((version) => ({ id: version.id, file: join(folder, version.id), name: version.name ?? version.id }));
+	return mirrorReferenceVersions(deps.references, record.series_id, pageId, kept);
+}
+
+/** #120: the same for every entry of the project that has a sheet in Review Room. */
+export async function mirrorPrep(deps: PrepDeps, project: Project): Promise<{ ok: true; results: Array<{ name: string; code?: string; sent: string[]; deleted: number[]; failed: Array<{ name: string; message: string }>; message?: string }> } | Failure> {
+	const listed = await prepView(deps, project);
+	if (!listed.ok) return listed;
+	const { record } = await prepContext(deps, project);
+	const results = [];
+	for (const item of listed.items) {
+		const page = item.entry.reference_page_id;
+		if (!page || !record?.reference_files?.[page]) continue;
+		const done = await mirrorPrepEntry(deps, project, item.entry.key);
+		results.push(done.ok ? { name: item.entry.name, code: done.code, sent: done.sent, deleted: done.deleted, failed: done.failed } : { name: item.entry.name, sent: [], deleted: [], failed: [], message: done.message });
+	}
+	return { ok: true, results };
 }
 
 /** Reuse an existing saved output without generating or deleting anything. */
@@ -665,6 +699,9 @@ export async function setPrepVersionRemoved(deps: PrepContextDeps, project: Proj
 		removed_versions: removed ? [...new Set([...(state.removed_versions ?? []), versionId])] : (state.removed_versions ?? []).filter(id => id !== versionId),
 		...(removed && version.current ? { result: null } : {})
 	}));
+	// #120: a sheet removed here is deleted in Review Room, a restored one sent back (best effort; never undoes this).
+	const full = deps as Partial<PrepDeps>;
+	if (full.references && !version.current) await mirrorPrepEntry(full as PrepDeps, project, key).catch((cause) => console.warn(`[prep] ${found.view.entry.name}: ${cause instanceof Error ? cause.message : cause}`));
 	return { ok: true, prep };
 }
 

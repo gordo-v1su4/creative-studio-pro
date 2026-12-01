@@ -8,7 +8,7 @@ import { RENAME_CHOICES } from '$lib/domain/drift';
 import { answerDrift } from '$lib/server/drift-batch';
 import { linkSheet } from '$lib/server/drift-link';
 import { deleteOlderReferenceVersions } from '$lib/server/reference-files';
-import { prepContext } from '$lib/server/prep';
+import { mirrorPrep, prepContext } from '$lib/server/prep';
 import { probeMedia } from '$lib/server/media-probe';
 
 /**
@@ -40,6 +40,8 @@ const choiceSchema = z.discriminatedUnion('choice', [
 	z.object({ choice: z.literal('delete'), asset_id: z.string().min(1).max(64) }),
 	// #120: every reference keeps only its own sheet in Review Room; the series' other reference versions are deleted.
 	z.object({ choice: z.literal('delete_old_versions') }),
+	// #120: Review Room mirrors every sheet kept in this project's Prep (sent as versions; removed ones deleted).
+	z.object({ choice: z.literal('sync_versions') }),
 	z.object({ choice: z.literal('link'), page_id: z.string().min(1).max(64), asset_id: z.string().min(1).max(64).nullable().optional(), former_names: z.array(z.string().trim().min(1).max(200)).max(10).optional() }),
 	// Drift 06: a rename in Notion, answered by putting the old name back or making a new reference. Never a rename.
 	z.object({ choice: z.enum(RENAME_CHOICES), page_id: z.string().min(1).max(64) })
@@ -72,6 +74,10 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		const c = choice.data;
 		const client = getReferenceFileDeps()?.client ?? null;
 		try {
+			if (c.choice === 'sync_versions') {
+				const result = await mirrorPrep(deps, project);
+				return result.ok ? json({ ok: true, data: result }) : json({ ok: false, error: { message: result.message } }, { status: result.status });
+			}
 			if (c.choice === 'delete_old_versions') {
 				const references = getReferenceFileDeps();
 				if (!references) return json({ ok: false, error: { message: 'Review Room is not configured here, so nothing was deleted' } }, { status: 503 });

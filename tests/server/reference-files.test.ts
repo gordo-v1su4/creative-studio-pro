@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
-import { deleteOlderReferenceVersions, referenceSourcePath, reviewRoomReferenceFiles, uploadReference, type ReferenceFileDeps } from '../../src/lib/server/reference-files';
+import { deleteOlderReferenceVersions, mirrorReferenceVersions, referenceSourcePath, reviewRoomReferenceFiles, uploadReference, type ReferenceFileDeps } from '../../src/lib/server/reference-files';
 import { referenceCode } from '../../src/lib/domain/series-tree';
 import type { ReviewRoomClient } from '../../src/lib/server/review-room';
 
@@ -222,5 +222,54 @@ describe('#120: what is not in CSP is not kept (one version per reference in Rev
 		const out = await deleteOlderReferenceVersions(deps, 's1');
 		expect(deleted).toEqual([]);
 		expect(out).toMatchObject({ ok: true, deleted: [], failed: [{ code: 'BLR_REF_CHR_KAI_HOODIE_SANTANA', message: expect.stringContaining('not current') }] });
+	});
+});
+
+describe('#120: Review Room mirrors every sheet kept in Prep', () => {
+	async function withFile() {
+		const ctx = await setup();
+		await ctx.store.upsert('s1', (now) => ({ ...now!, reference_files: { r1: { asset_id: 'a1', version_id: 'v-cur', version: 5, code: 'BLR_REF_CHR_KAI_HOODIE_SANTANA', file_name: 'k.png', mime_type: 'image/png', width: 2048, height: 1152, uploaded_at: '2026-12-01T00:00:00.000Z' } } }));
+		const dir = join(ctx.deps.cacheDir, '..', 'made'); await mkdir(dir, { recursive: true });
+		for (const name of ['a.png', 'b.png']) await writeFile(join(dir, name), name);
+		let next = 6;
+		const versions = [{ versionId: 'v-old', assetId: 'a1', version: 4, isCurrent: false }, { versionId: 'v-cur', assetId: 'a1', version: 5, isCurrent: true }];
+		const deleted: string[] = [], begun: string[] = [];
+		const client = ctx.deps.client as unknown as Record<string, unknown>;
+		client.changes = async () => ({ cursor: String(next), assets: [], versions: versions.map((v) => ({ ...v, processingState: 'ready', mimeType: 'image/png', createdAt: v.version })), removedAssets: [] });
+		client.beginUpload = async (input: { assetCode: string; name: string; keepCurrentVersion?: boolean }) => { begun.push(`${input.assetCode} ${input.name} keep=${input.keepCurrentVersion}`); versions.push({ versionId: `v${next}`, assetId: 'a1', version: next, isCurrent: false }); next++; return { sessionId: 's', url: 'u', posterUrl: 'p', assetId: 'a1' }; };
+		client.deleteVersion = async (id: string) => { deleted.push(id); const at = versions.findIndex((v) => v.versionId === id); if (at >= 0) versions.splice(at, 1); };
+		return { ...ctx, dir, deleted, begun };
+	}
+
+	test('kept sheets go up as non-current versions; a version Prep does not have is deleted; the current stays', async () => {
+		const { deps, store, dir, deleted, begun } = await withFile();
+		const out = await mirrorReferenceVersions(deps, 's1', 'r1', [{ id: 'a.png', file: join(dir, 'a.png'), name: 'hf_a.png' }, { id: 'b.png', file: join(dir, 'b.png'), name: 'hf_b.png' }]);
+		expect(out).toMatchObject({ ok: true, sent: ['hf_a.png', 'hf_b.png'], deleted: [4], failed: [] });
+		expect(begun).toEqual(['BLR_REF_CHR_KAI_HOODIE_SANTANA hf_a.png keep=true', 'BLR_REF_CHR_KAI_HOODIE_SANTANA hf_b.png keep=true']);
+		expect(deleted).toEqual(['v-old']);
+		const file = (await store.read('s1'))!.reference_files!.r1;
+		expect(file.version_id).toBe('v-cur');
+		expect(Object.keys(file.others!)).toEqual(['a.png', 'b.png']);
+	});
+
+	test('run again it sends nothing; a sheet removed in Prep is deleted in Review Room', async () => {
+		const { deps, store, dir, deleted, begun } = await withFile();
+		const both = [{ id: 'a.png', file: join(dir, 'a.png'), name: 'hf_a.png' }, { id: 'b.png', file: join(dir, 'b.png'), name: 'hf_b.png' }];
+		await mirrorReferenceVersions(deps, 's1', 'r1', both);
+		begun.length = 0; deleted.length = 0;
+		const again = await mirrorReferenceVersions(deps, 's1', 'r1', [both[0]]);
+		expect(again).toMatchObject({ ok: true, sent: [] });
+		expect(begun).toEqual([]);
+		const removedVersion = Object.values((await store.read('s1'))!.reference_files!.r1.others!);
+		expect(removedVersion).toHaveLength(1);
+		expect(deleted).toHaveLength(1);
+	});
+
+	test('a sheet under 2K is not sent and is said; nothing goes up before the current sheet is sent', async () => {
+		const { deps, dir } = await withFile();
+		deps.probe = async () => ({ width: 1678, height: 944 }) as never;
+		const out = await mirrorReferenceVersions(deps, 's1', 'r1', [{ id: 'a.png', file: join(dir, 'a.png'), name: 'small.png' }]);
+		expect(out).toMatchObject({ ok: true, sent: [], failed: [{ name: 'small.png', message: expect.stringContaining('2048') }] });
+		expect(await mirrorReferenceVersions(deps, 's1', 'nope', [])).toMatchObject({ ok: false, status: 409 });
 	});
 });

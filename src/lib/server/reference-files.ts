@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { MIN_LONG_EDGE } from '$lib/domain/media';
@@ -107,14 +107,18 @@ export async function uploadReference(deps: ReferenceFileDeps, seriesId: string,
 	const cached = join(deps.cacheDir, `${uploaded.versionId}${extname(input.file_name).toLowerCase()}`);
 	await writeFile(cached, input.bytes);
 	await deps.prepareReference?.(cached);
-	const file: ReferenceFile = { asset_id: uploaded.assetId, version_id: uploaded.versionId, version: uploaded.version, code, file_name: input.file_name, mime_type: type, width: probed.width, height: probed.height, uploaded_at: new Date().toISOString(), ...(sourceImage ? { source_image: sourceImage } : {}) };
+	const before = record.reference_files?.[reference.page_id];
+	// #120: the other kept Prep sheets stay as Review Room versions; only the one now current leaves that list.
+	const others = Object.fromEntries(Object.entries(before?.asset_id === uploaded.assetId ? before.others ?? {} : {}).filter(([, other]) => other.version_id !== uploaded.versionId));
+	const file: ReferenceFile = { asset_id: uploaded.assetId, version_id: uploaded.versionId, version: uploaded.version, code, file_name: input.file_name, mime_type: type, width: probed.width, height: probed.height, uploaded_at: new Date().toISOString(), ...(sourceImage ? { source_image: sourceImage } : {}), ...(Object.keys(others).length ? { others } : {}) };
 	// V1S-518: saved onto the record as it is now, so a re-check or another write during the upload is kept.
 	const saved = await deps.store.upsert(seriesId, (current) => ({ ...(current ?? record), reference_files: { ...((current ?? record).reference_files ?? {}), [reference.page_id]: file } }));
-	// #120: what is not in CSP is not kept: the reference's earlier versions go once this one is current. A delete
-	// Review Room refuses never undoes the send; the next send or `deleteOlderReferenceVersions` tries again.
+	// #120: what is not in CSP is not kept: versions that are neither this sheet nor another kept Prep sheet go once this
+	// one is current. A delete Review Room refuses never undoes the send; the next send or the mirror tries again.
+	const keepVersions = new Set([uploaded.versionId, ...Object.values(others).map((other) => other.version_id)]);
 	try {
 		const feed = await deps.client.changes(record.review_room.project_id, 0);
-		for (const version of feed.versions.filter((entry) => entry.assetId === uploaded.assetId && entry.versionId !== uploaded.versionId && !entry.isCurrent)) {
+		for (const version of feed.versions.filter((entry) => entry.assetId === uploaded.assetId && !keepVersions.has(entry.versionId) && !entry.isCurrent)) {
 			await deps.client.deleteVersion(version.versionId).catch((cause) => console.warn(`[references] ${code} v${version.version} was not deleted: ${cause instanceof Error ? cause.message : cause}`));
 		}
 	} catch (cause) { console.warn(`[references] ${code}: older versions not read: ${cause instanceof Error ? cause.message : cause}`); }
@@ -137,7 +141,8 @@ export async function deleteOlderReferenceVersions(deps: Pick<ReferenceFileDeps,
 		const versions = feed.versions.filter((entry) => entry.assetId === file.asset_id);
 		const own = versions.find((entry) => entry.versionId === file.version_id);
 		if (!own?.isCurrent) { failed.push({ code: file.code, message: `its sheet (v${file.version}) is not current in Review Room, so nothing of it was deleted` }); continue; }
-		for (const version of versions.filter((entry) => entry.versionId !== file.version_id).toSorted((x, y) => x.version - y.version)) {
+		const keep = new Set([file.version_id, ...Object.values(file.others ?? {}).map((other) => other.version_id)]);
+		for (const version of versions.filter((entry) => !keep.has(entry.versionId)).toSorted((x, y) => x.version - y.version)) {
 			try { await deps.client.deleteVersion(version.versionId); deleted.push({ code: file.code, version: version.version }); }
 			catch (cause) { failed.push({ code: file.code, version: version.version, message: cause instanceof Error ? cause.message : String(cause) }); }
 		}
@@ -173,4 +178,69 @@ export function reviewRoomReferenceFiles(deps: Pick<ReferenceFileDeps, 'client' 
 		}
 		return null;
 	};
+}
+
+/**
+ * #120: Review Room mirrors a reference's sheets in Prep. Every sheet kept in Prep (not removed) is a version of the
+ * reference's asset; the current one stays current (`uploadReference` sends it); a sheet removed in Prep is deleted
+ * there, and so is any version Prep does not have. Sending is idempotent by content, so running it again adds nothing.
+ * A sheet under 2K is not sent (said), as on every reference path.
+ */
+export async function mirrorReferenceVersions(deps: ReferenceFileDeps, seriesId: string, pageId: string, kept: Array<{ id: string; file: string; name: string }>): Promise<{ ok: true; code: string; sent: string[]; deleted: number[]; failed: Array<{ name: string; message: string }> } | Failure> {
+	const record = await deps.store.read(seriesId);
+	if (!record?.review_room) return fail(409, 'The series is not linked to Review Room');
+	const reference = record.references?.items.find((item) => item.page_id === pageId);
+	const file = record.reference_files?.[pageId];
+	if (!reference || !file) return fail(409, 'Send its current sheet first; the other sheets go up beside it');
+	const folderKey = referenceFolderKey(reference.kind);
+	const folderId = folderKey ? record.review_room.folders[folderKey] : undefined;
+	if (!folderKey || !folderId) return fail(409, `${reference.name} has no _References folder in Review Room`);
+	const others = { ...(file.others ?? {}) };
+	const sent: string[] = [];
+	const failed: Array<{ name: string; message: string }> = [];
+	await mkdir(deps.cacheDir, { recursive: true });
+	for (const sheet of kept) {
+		if (others[sheet.id]) continue;
+		try {
+			const type = IMAGE_TYPES[extname(sheet.file).toLowerCase()];
+			if (!type) { failed.push({ name: sheet.name, message: 'not a PNG, JPEG or WebP' }); continue; }
+			let path = sheet.file, sendType = type, name = sheet.name;
+			let size = await deps.probe(path);
+			if (deps.normalizeSheet && folderKey !== 'refs:props' && Math.max(size.width ?? 0, size.height ?? 0) > MIN_LONG_EDGE) {
+				path = await deps.normalizeSheet(sheet.file, join(deps.cacheDir, `other-${randomUUID().slice(0, 8)}.png`));
+				sendType = 'image/png'; name = name.replace(/\.[^.]+$/, '') + '.png';
+				size = await deps.probe(path);
+			}
+			if (Math.max(size.width ?? 0, size.height ?? 0) < MIN_LONG_EDGE) { failed.push({ name: sheet.name, message: `${size.width}×${size.height} is under ${MIN_LONG_EDGE} px; remake it at 2K` }); continue; }
+			const poster = join(deps.cacheDir, `other-${randomUUID().slice(0, 8)}.poster.jpg`);
+			await deps.poster(path, poster);
+			const up = await uploadTake(deps.client, {
+				projectId: record.review_room.project_id, folderId, assetCode: file.code, name, type: sendType,
+				bytes: new Uint8Array(await readFile(path)), poster: new Uint8Array(await readFile(poster)), durationSec: 0, width: size.width ?? 0, height: size.height ?? 0,
+				metadata: { reference: reference.name, kind: reference.kind, notion_page_id: reference.page_id, prep_version: sheet.id }, makeCurrent: false
+			});
+			await rm(poster, { force: true });
+			if (up.versionId === file.version_id) continue;
+			others[sheet.id] = { version_id: up.versionId, version: up.version };
+			sent.push(sheet.name);
+		} catch (cause) { failed.push({ name: sheet.name, message: cause instanceof Error ? cause.message : String(cause) }); }
+	}
+	const keptIds = new Set(kept.map((sheet) => sheet.id));
+	for (const id of Object.keys(others)) if (!keptIds.has(id)) delete others[id];
+	const saved = await deps.store.upsert(seriesId, (current) => {
+		const now = current ?? record;
+		const mine = now.reference_files?.[pageId];
+		if (!mine || mine.asset_id !== file.asset_id) return now;
+		const { others: _old, ...rest } = mine;
+		return { ...now, reference_files: { ...now.reference_files, [pageId]: { ...rest, ...(Object.keys(others).length ? { others } : {}) } } };
+	});
+	const own = saved.reference_files?.[pageId] ?? file;
+	const keep = new Set([own.version_id, ...Object.values(own.others ?? {}).map((other) => other.version_id)]);
+	const deleted: number[] = [];
+	const feed = await deps.client.changes(record.review_room.project_id, 0);
+	for (const version of feed.versions.filter((entry) => entry.assetId === file.asset_id && !keep.has(entry.versionId) && !entry.isCurrent)) {
+		try { await deps.client.deleteVersion(version.versionId); deleted.push(version.version); }
+		catch (cause) { failed.push({ name: `v${version.version}`, message: cause instanceof Error ? cause.message : String(cause) }); }
+	}
+	return { ok: true, code: file.code, sent, deleted, failed };
 }
