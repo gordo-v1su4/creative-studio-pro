@@ -9,7 +9,7 @@ import { safeFileName } from '$lib/domain/media';
 import { DELIVERABLE_KINDS, episodeCode, formatDeliverableCode, formatShotCode, parseShotCode, type DeliverableKind } from '$lib/domain/shot-codes';
 import { applyRejectTake, applyRestoreTake, pickFor } from '$lib/domain/takes';
 import type { SeriesRecord, SeriesStore } from './series';
-import { idempotencyKey, uploadTake, type ReviewRoomClient } from './review-room';
+import { idempotencyKey, kindMismatch, uploadTake, type ChangeFeed, type ReviewRoomClient } from './review-room';
 import type { MediaProbe } from './media-probe';
 import type { StudioStore } from './studio-store';
 import { qcHeadline, qcNotes, type QcReport } from '$lib/domain/qc';
@@ -290,9 +290,16 @@ export async function pushCodedUnstored(deps: PushDeps, projectId: string): Prom
 	if (!project || (!project.series && !project.review_room)) return { project, stored: 0, failed: [] };
 	let stored = 0;
 	const failed: Array<{ take_id: string; message: string }> = [];
+	const feeds = new Map<string, Promise<ChangeFeed | null>>();
 	for (const take of project.production.assets.filter((asset) => asset.store_key && !asset.review_room && asset.kind !== 'audio' && !asset.rejected)) {
 		const card = project.production.cards.find((entry) => entry.card_id === take.card_id);
-		if (!card || !(await shotTarget(deps, project, card)).ok) continue;
+		const target = card && (await shotTarget(deps, project, card));
+		if (!target?.ok) continue;
+		// A still on a video shot (or the reverse) stays in the studio by #122's rule: say why, without reading its
+		// bytes or making a poster on every pull.
+		if (!feeds.has(target.remoteProject)) feeds.set(target.remoteProject, deps.client.changes(target.remoteProject, 0).catch(() => null));
+		const mismatch = kindMismatch(await feeds.get(target.remoteProject)!, target.code, take.mime_type);
+		if (mismatch) { failed.push({ take_id: take.asset_id, message: mismatch.message }); continue; }
 		try {
 			const pushed = await pushTake(deps, projectId, take.asset_id);
 			if (pushed.ok) { project = pushed.project; stored += 1; } else failed.push({ take_id: take.asset_id, message: pushed.message });

@@ -71,6 +71,7 @@ function fakeReviewRoom(options: { failUpload?: Error; failMark?: Error } = {}) 
 				case 'completeUpload': return async () => { log('completeUpload'); return { assetId: 'a-vane', jobId: 'j' }; };
 				case 'setCurrentVersion': return async () => { log('setCurrentVersion'); };
 				case 'putMetadata': return async (versionId: string) => { log(`putMetadata ${versionId}`); };
+				case 'setVersionOriginalFilename': return async (versionId: string) => { log(`setVersionOriginalFilename ${versionId}`); return {}; };
 				case 'deleteAsset': return async (assetId: string) => {
 					log(`deleteAsset ${assetId}`);
 					if (assetId === 'a-bryson') { if (options.failMark) throw options.failMark; marks.push({ assetId }); }

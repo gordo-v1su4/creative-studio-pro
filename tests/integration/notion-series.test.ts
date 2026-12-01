@@ -223,7 +223,7 @@ describe('Notion series: connect, check, import an episode', () => {
 		const client = {
 			changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: false, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] }),
 			beginUpload: async (input: Record<string, unknown>) => { uploads.push(input); return { sessionId: 's', url: 'u', posterUrl: 'p' }; },
-			putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a1' }), putMetadata: async () => {}, setCurrentVersion: async () => {}
+			putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a1' }), setVersionOriginalFilename: async () => ({}), putMetadata: async () => {}, setCurrentVersion: async () => {}
 		} as unknown as ReviewRoomClient;
 		const pushed = await pushTake({ store, gateway, series, projectRoot: join(root, 'projects'), client, probe: async () => ({ width: 2048, height: 1152 }), poster: async (_input, output) => { await writeFile(output, new Uint8Array([9])); } }, project.project_id, 'still');
 		if (!pushed.ok) throw new Error(pushed.message);

@@ -168,7 +168,7 @@ describe('a rename in Notion after the code is set (Drift 06)', () => {
 		const uploader = {
 			changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v-new', assetId: 'a-new', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] }),
 			beginUpload: async (input: { assetCode: string }) => { begun.push(input.assetCode); return { sessionId: 's', url: 'u', posterUrl: 'p', assetId: 'a-new' }; },
-			putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a-new', jobId: 'j' }), putMetadata: async () => {}, setCurrentVersion: async () => {}
+			putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a-new', jobId: 'j' }), setVersionOriginalFilename: async () => ({}), putMetadata: async () => {}, setCurrentVersion: async () => {}
 		} as unknown as ReviewRoomClient;
 		const sent = await uploadReference({ client: uploader, store: series, cacheDir: join(root, 'cache'), sourceDir: join(root, 'sources'), probe: async () => ({ width: 2048, height: 1152 }), poster: async (_input, output) => { await writeFile(output, 'jpg'); } }, 'ser1', { page_id: 'rlucian', file_name: 'Lucian Blaise.png', bytes: new Uint8Array([1]) });
 		expect(sent.ok).toBe(true);

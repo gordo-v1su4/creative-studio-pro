@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { bareTitle, planTree, seriesTree, type RemoteFolder } from '../../src/lib/domain/series-tree';
-import { createReviewRoomClient, idempotencyKey, syncSeriesTree, uploadTake } from '../../src/lib/server/review-room';
+import { createReviewRoomClient, idempotencyKey, MediaKindMismatch, syncSeriesTree, uploadTake } from '../../src/lib/server/review-room';
+import originalFilenameReply from '../fixtures/review-room/version-original-filename.json';
 
 const episodes = [{
 	episode_page_id: 'e1', number: 1, season: 1, title: 'EP01 — The Late Shift',
@@ -43,7 +44,7 @@ describe('series tree', () => {
 });
 
 describe('uploadTake against a fake Review Room', () => {
-	function fakeUploads() {
+	function fakeUploads(assets: Array<{ assetId: string; assetCode: string; copiedFromAssetId?: string | null }> = []) {
 		const calls: Array<{ method: string; path: string; auth: boolean; body: unknown; key?: string }> = [];
 		const versions: Array<{ versionId: string; assetId: string; version: number; isCurrent: boolean; processingState: string; mimeType: string; createdAt: number }> = [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'video/mp4', createdAt: 1 }];
 		const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -54,7 +55,10 @@ describe('uploadTake against a fake Review Room', () => {
 			if (u.startsWith('https://storage.test')) return new Response(null, { status: 200 });
 			// Like Review Room: every write except completing an upload needs a valid Idempotency-Key.
 			if (method !== 'GET' && !u.endsWith('/complete') && !/^[a-zA-Z0-9._:-]{8,128}$/.test(headers['idempotency-key'] ?? '')) return new Response(JSON.stringify({ error: 'Invalid idempotency key' }), { status: 400 });
-			if (u.includes('/changes')) return new Response(JSON.stringify({ cursor: '5', assets: [], versions, removedAssets: [] }));
+			if (u.includes('/changes')) return new Response(JSON.stringify({ cursor: '5', assets: assets.map((a) => ({ copiedFromAssetId: null, ...a })), versions, removedAssets: [] }));
+			// Review Room refuses an upload whose kind differs from the asset's (#117's live attempt, automation-http.ts).
+			if (method === 'POST' && u.endsWith('/api/v1/uploads') && assets.length && !String(body?.type).startsWith('video/')) return new Response(JSON.stringify({ error: 'Upload class does not match the existing asset' }), { status: 400 });
+			if (method === 'PUT' && u.endsWith('/original-filename')) return new Response(JSON.stringify({ ...originalFilenameReply, versionId: u.split('/').at(-2), originalFilename: body.originalFilename }));
 			if (method === 'POST' && u.endsWith('/api/v1/uploads')) return new Response(JSON.stringify({ sessionId: 's1', url: 'https://storage.test/o', posterUrl: 'https://storage.test/p', assetId: 'a1' }), { status: 201 });
 			if (u.endsWith('/complete')) { versions.push({ versionId: 'v2', assetId: 'a1', version: 2, isCurrent: false, processingState: 'processing', mimeType: 'video/mp4', createdAt: 2 }); return new Response(JSON.stringify({ assetId: 'a1', jobId: 'j1' })); }
 			return new Response(JSON.stringify({ ok: true }));
@@ -72,6 +76,35 @@ describe('uploadTake against a fake Review Room', () => {
 		expect(calls.filter((c) => c.path === '/o' || c.path === '/p').every((c) => !c.auth)).toBeTrue();
 		expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/v1/versions/v2/metadata')).toBeTrue();
 		expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/v1/assets/a1/current-version')).toBeTrue();
+	});
+
+	test('the new version gets its own original filename (#122), so it stops showing the first version\'s', async () => {
+		const { client, calls } = fakeUploads();
+		await uploadTake(client, { ...take, name: 'hf_20261201_101500_abc.mp4', makeCurrent: true });
+		const set = calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/versions/v2/original-filename')!;
+		expect(set.body).toEqual({ originalFilename: 'hf_20261201_101500_abc.mp4' });
+		expect(set.key).toMatch(/^[a-zA-Z0-9._:-]{8,128}$/);
+	});
+
+	test('the client sends the setter in Review Room\'s shape and returns its reply', async () => {
+		const { client, calls } = fakeUploads();
+		const reply = await client.setVersionOriginalFilename('v9', 'G5-mara-grabs-kai-v1.mp4');
+		expect(reply).toEqual({ versionId: 'v9', assetId: originalFilenameReply.assetId, originalFilename: 'G5-mara-grabs-kai-v1.mp4' });
+		expect(calls.at(-1)).toMatchObject({ method: 'PUT', path: '/api/v1/versions/v9/original-filename', auth: true });
+	});
+
+	test('a still on a shot whose asset holds videos is not uploaded (#122): no upload is begun', async () => {
+		const { client, calls } = fakeUploads([{ assetId: 'a1', assetCode: 'BLR_EP101_PAR_0020' }]);
+		const still = { ...take, name: 'kai.webp', type: 'image/webp', durationSec: 0 };
+		const refused = await uploadTake(client, { ...still, makeCurrent: false }).catch((cause) => cause);
+		expect(refused).toBeInstanceOf(MediaKindMismatch);
+		expect(refused.message).toBe('BLR_EP101_PAR_0020 holds videos in Review Room, so this still stays in the studio');
+		expect(calls.some((c) => c.path === '/api/v1/uploads')).toBeFalse();
+	});
+
+	test('a video on the same shot still goes up as its next version', async () => {
+		const { client } = fakeUploads([{ assetId: 'a1', assetCode: 'BLR_EP101_PAR_0020' }]);
+		expect(await uploadTake(client, { ...take, makeCurrent: false })).toMatchObject({ assetId: 'a1', version: 2 });
 	});
 
 	test('a take that is not the pick keeps the current version', async () => {

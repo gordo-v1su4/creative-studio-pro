@@ -55,8 +55,11 @@ function fakeGateway() {
 function fakeRoom() {
 	const uploads: Array<{ assetCode: string; name: string; folderId: string; bytes?: Uint8Array; metadata?: Record<string, unknown> }> = [];
 	const versions: ChangeFeed['versions'] = [];
+	const assets: ChangeFeed['assets'] = [];
+	const named: Array<{ versionId: string; originalFilename: string }> = [];
 	const client = {
-		changes: async () => ({ cursor: String(versions.length), assets: [], removedAssets: [], versions: versions.map((entry) => ({ ...entry })) }),
+		changes: async () => ({ cursor: String(versions.length), assets: assets.map((entry) => ({ ...entry })), removedAssets: [], versions: versions.map((entry) => ({ ...entry })) }),
+		setVersionOriginalFilename: async (versionId: string, originalFilename: string) => { named.push({ versionId, originalFilename }); return { versionId, assetId: 'asset-shot', originalFilename }; },
 		beginUpload: async (input: { assetCode: string; name: string; folderId: string }) => { uploads.push({ assetCode: input.assetCode, name: input.name, folderId: input.folderId }); return { sessionId: `s${uploads.length}`, url: `https://put/${uploads.length}`, posterUrl: `https://poster/${uploads.length}` }; },
 		putSigned: async (url: string, bytes: Uint8Array) => { if (url.startsWith('https://put/')) uploads.at(-1)!.bytes = bytes; },
 		completeUpload: async () => {
@@ -66,7 +69,7 @@ function fakeRoom() {
 		putMetadata: async (_versionId: string, metadata: Record<string, unknown>) => { uploads.at(-1)!.metadata = metadata; },
 		setCurrentVersion: async () => {}
 	} as unknown as ReviewRoomClient;
-	return { client, uploads, versions };
+	return { client, uploads, versions, assets, named };
 }
 
 const card = (id: string, order: number) => ({ card_id: id, order, title: id, beat: `${id} happens`, purpose: 'Story', duration_ms: 3000, image_prompt: 'still', video_prompt: 'clip', status: 'draft' as const });
@@ -113,6 +116,27 @@ describe('a file dropped on the board', () => {
 		expect(await filesFolder(t.root, t.project.project_id)).toBeFalse();
 	});
 
+	test('a still on a coded shot whose Review Room asset holds videos stays an unstored take, with the rule\'s note (#122)', async () => {
+		const t = await setup();
+		t.room.assets.push({ assetId: 'asset-shot', folderId: 'shot-folder', assetCode: 'BLR_TR130_SHT_0010', title: 'BLR_TR130_SHT_0010', currentVersionId: 'ver0', misfiled: false, copiedFromAssetId: null, updatedAt: 1 });
+		t.room.versions.push({ versionId: 'ver0', assetId: 'asset-shot', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'video/mp4', createdAt: 1 });
+		const dropped = await receiveDrop(t.drops, { projectId: t.project.project_id, name: 'kai.webp', kind: 'image', type: 'image/webp', bytes: BYTES, expectedVersion: t.project.version, cardId: 'coded' });
+		if (!dropped.ok) throw new Error(dropped.outcome.error.message);
+		expect(dropped.stored).toBeNull();
+		expect(dropped.storeMessage).toBe('BLR_TR130_SHT_0010 holds videos in Review Room, so this still stays in the studio');
+		expect(t.room.uploads).toHaveLength(0);
+		const take = dropped.outcome.data.production.assets[0];
+		expect(take).toMatchObject({ card_id: 'coded', name: 'kai.webp' });
+		expect(take.review_room).toBeUndefined();
+		expect(t.objects.get(take.store_key!)).toEqual(BYTES);
+	});
+
+	test('a pushed take\'s new version is given its own original filename (#122)', async () => {
+		const t = await setup();
+		await receiveDrop(t.drops, { projectId: t.project.project_id, name: 'hf_20261201_101500_abc.mp4', kind: 'video', type: 'video/mp4', bytes: BYTES, expectedVersion: t.project.version, cardId: 'coded' });
+		expect(t.room.named).toEqual([{ versionId: 'ver1', originalFilename: 'hf_20261201_101500_abc.mp4' }]);
+	});
+
 	test('on an uncoded shot: an unstored take in the studio store, played through the media route', async () => {
 		const t = await setup();
 		const dropped = await receiveDrop(t.drops, { projectId: t.project.project_id, name: 'door.png', kind: 'image', type: 'image/png', bytes: BYTES, expectedVersion: t.project.version, cardId: 'uncoded' });
@@ -147,6 +171,23 @@ describe('a file dropped on the board', () => {
 });
 
 describe('an unstored take whose shot gets a code', () => {
+	test('a still whose shot holds videos in Review Room stays unstored after each pull, with the rule\'s note and no upload (#122)', async () => {
+		const t = await setup();
+		const dropped = await receiveDrop(t.drops, { projectId: t.project.project_id, name: 'kai.webp', kind: 'image', type: 'image/webp', bytes: BYTES, expectedVersion: t.project.version, cardId: 'uncoded' });
+		if (!dropped.ok) throw new Error(dropped.outcome.error.message);
+		t.room.assets.push({ assetId: 'asset-shot', folderId: 'shot-folder-2', assetCode: 'BLR_TR130_SHT_0020', title: 'BLR_TR130_SHT_0020', currentVersionId: 'ver0', misfiled: false, copiedFromAssetId: null, updatedAt: 1 });
+		t.room.versions.push({ versionId: 'ver0', assetId: 'asset-shot', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'video/mp4', createdAt: 1 });
+		const current = (await t.store.readProject(t.project.project_id))!;
+		await t.store.updateProject(current.project_id, current.version, (p) => ({ ...p, review_room: { ...p.review_room!, shots: { ...p.review_room!.shots, uncoded: { code: 'BLR_TR130_SHT_0020', folder_id: 'shot-folder-2' } } } }));
+		let posters = 0;
+		const pushed = await pushCodedUnstored({ ...t.push, poster: async () => { posters += 1; } }, t.project.project_id);
+		expect(pushed.stored).toBe(0);
+		expect(pushed.failed).toEqual([{ take_id: dropped.take.asset_id, message: 'BLR_TR130_SHT_0020 holds videos in Review Room, so this still stays in the studio' }]);
+		expect(posters).toBe(0);
+		expect(t.room.uploads).toHaveLength(0);
+		expect(t.objects.has(dropped.take.store_key!)).toBeTrue();
+	});
+
 	test('is pushed from the studio store, and its store object is deleted once the feed shows the version ready', async () => {
 		const t = await setup();
 		const dropped = await receiveDrop(t.drops, { projectId: t.project.project_id, name: 'door.mp4', kind: 'video', type: 'video/mp4', bytes: BYTES, expectedVersion: t.project.version, cardId: 'uncoded' });
