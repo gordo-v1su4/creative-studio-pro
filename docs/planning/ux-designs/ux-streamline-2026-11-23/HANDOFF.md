@@ -3,6 +3,40 @@
 Written 2026-11-24 so each remaining slice can be carried on in its own thread. Read this first, then the slice's
 section in `PLAN.md` (same folder), which holds the dated status notes for everything already built.
 
+## Now (2026-11-30): start here
+
+Everything below this section is the dated record. Where it names branches or a "Next", this section wins.
+
+**Where the code is.** `main` = `ux-streamline` = `2e783bf` on GitHub. Those are the only two branches, locally and
+on GitHub; there are no tags and no other worktrees. `prototype/shots-look-v2`, `slice-6-prep-intake` and the
+`claude/…` branches named further down are gone (their work is in `main`, or was superseded). Work still lands on
+`ux-streamline` and goes to `main` on the operator's word. **The App VM release is not done**, and the operator is
+fixing the automatic deployment from another computer (`docs/operations/hosted-studio.md`, "Releasing").
+
+**Built and merged since 2026-11-28:**
+- Cut editing (#75, tickets #76–#83), Approval fix 1–2 (#84, #85).
+- Higgsfield filing (#67, #68–#71, #87).
+- Live chat (#88 / V1S-565, ADR 0014): GPT-Live talks, the Agent (Kimi) works, a fast model (`gpt-5-nano`) turns
+  speech into moves, the voice gets a story brief. Tickets 1–14 (#98, #89–#97, #99–#102) all closed.
+- The Editor (#103 / V1S-580, ADR 0015): Gemini Pro edits a copy of a locked cut and leaves markers; Picture ·
+  Editor · Sound · Deliver. Tickets E1–E10 (#104–#113) all closed.
+- The retro (`fa3619f`): a realtime-model tracer ticket ends with the operator's watched live run; BWS fetch command
+  in `AGENTS.md`; command allow-list and vite-watch tests.
+
+**Open, in order of what's next:**
+1. **Third watched Live chat call** (about $0.30, the operator's word): checks ticket 14. Closes #88 / V1S-565 if it passes.
+2. **"Make the series" Notion run** (T5's first live write, one item, watched): needs the operator's yes.
+3. **App VM release**, after the deployment fix.
+4. Operator checks: Shots look 9 (#55), Prep look 6 (#61); then the bottom band + Story design round (Shots look 8, #54).
+5. Ready for an agent: #45 free live smoke check, #46 Prep dev script. On hold: #42 four TR110 location sheets
+   (three exist at 2K on the PC, see its comment). #28 (drift check spec) closes with #42.
+6. Retro items 5–8 (not applied).
+7. Grills, one at a time: Suno score stage, the from-scratch cheerleading test, dump-everything intake, tagging TR130
+   takes for find-by-description. (The Gemini review and cut versions items are done as the Editor.)
+
+**Keys** are in `.env.local` and BWS: `CSP_OPENAI_API_KEY`, `KIMI_*`, `GEMINI_API_KEY`. Look there first; fetch
+with the command in `AGENTS.md`.
+
 ## Start here: the change of course on 2026-11-24 (evening)
 
 The operator looked at the local copy beside the agreed mocks and said the app is "a mix of a hot mess": new pieces around old screens, wrong names, and stale test material. Everything below this section is still true as a record of what was built, but **the way of working has changed**. Read this section first; it wins where it disagrees with the rest.
