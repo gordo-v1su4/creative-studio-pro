@@ -8,7 +8,6 @@ import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
 import type { NotionApi } from '../../src/lib/server/notion';
 import { ReviewRoomError, type ChangeFeed, type ReviewRoomClient } from '../../src/lib/server/review-room';
 import type { NotionPage } from '../../src/lib/domain/notion-series';
-import { markedOld } from '../../src/lib/domain/drift';
 import { answerRename, checkDrift } from '../../src/lib/server/drift';
 import { uploadReference } from '../../src/lib/server/reference-files';
 
@@ -54,10 +53,10 @@ function fakeReviewRoom(options: { failWrite?: Error } = {}) {
 		get: (_, name: string) => {
 			if (name === 'changes') return async (projectId: string, since: string) => { calls.push(`changes ${projectId} ${since}`); return feed; };
 			if (name === 'versionMetadata') return async (versionId: string) => { calls.push(`versionMetadata ${versionId}`); return { metadata: metadata[versionId], updatedAt: 7 }; };
-			if (name === 'putMetadata') return async (versionId: string, next: Record<string, unknown>) => {
-				calls.push(`putMetadata ${versionId}`);
+			if (name === 'deleteAsset') return async (assetId: string) => {
+				calls.push(`deleteAsset ${assetId}`);
 				if (options.failWrite) throw options.failWrite;
-				metadata[versionId] = next;
+				feed.assets = feed.assets.filter((entry) => entry.assetId !== assetId);
 			};
 			return async () => { calls.push(name); throw new Error(`${name} must not be called`); };
 		}
@@ -109,7 +108,7 @@ describe('a rename in Notion after the code is set (Drift 06)', () => {
 			renamed: { page_id: 'rlucian', from: 'Lucian Vale', to: 'Lucian Blaise', sheets: [{ asset_id: 'a-vale', code: 'BLR_REF_CHR_LUCIAN_VALE' }] }
 		})]);
 		expect(notion.calls).toEqual(['query src-refs']);
-		expect(room.calls.filter((call) => call.startsWith('putMetadata'))).toEqual([]);
+		expect(room.calls.filter((call) => call.startsWith('deleteAsset'))).toEqual([]);
 	});
 
 	test('"put the old name back" writes only the Name in Notion, and nothing in Review Room', async () => {
@@ -120,7 +119,7 @@ describe('a rename in Notion after the code is set (Drift 06)', () => {
 		expect(answered).toMatchObject({ ok: true, name: 'Lucian Vale', marked: [] });
 		expect(notion.updates).toEqual([{ page: 'rlucian', properties: { Name: { title: [{ type: 'text', text: { content: 'Lucian Vale' } }] } } }]);
 		expect(notion.calls.filter((call) => !call.startsWith('query'))).toEqual(['update rlucian']);
-		expect(room.calls.filter((call) => call.startsWith('putMetadata'))).toEqual([]);
+		expect(room.calls.filter((call) => call.startsWith('deleteAsset'))).toEqual([]);
 		const record = (await series.read('ser1'))!;
 		expect(record.reference_files?.rlucian).toEqual(lucianFile);
 		expect(record.references!.items.find((ref) => ref.page_id === 'rlucian')!.name).toBe('Lucian Vale');
@@ -145,15 +144,14 @@ describe('a rename in Notion after the code is set (Drift 06)', () => {
 		expect(await series.read('ser1')).toEqual(before);
 	});
 
-	test('"make it a new reference" leaves Notion alone, marks the old sheet old as its history, and the next send makes the new code', async () => {
+	test('"make it a new reference" leaves Notion alone, deletes the old sheet in Review Room, and the next send makes the new code', async () => {
 		const notion = fakeNotion();
 		const room = fakeReviewRoom();
 		const { deps, project, series, root } = await setup(notion.api, room.client);
 		const answered = await answerRename(deps, project, { page_id: 'rlucian', choice: 'new_reference' });
 		expect(answered).toMatchObject({ ok: true, name: 'Lucian Blaise', marked: ['BLR_REF_CHR_LUCIAN_VALE'] });
 		expect(notion.calls.filter((call) => !call.startsWith('query'))).toEqual([]);
-		expect(room.calls.filter((call) => call.startsWith('putMetadata'))).toEqual(['putMetadata v-a-vale']);
-		expect(room.metadata['v-a-vale']).toEqual(markedOld(sentMetadata('Lucian Vale', 'r-lucian'), { page_id: 'rlucian', name: 'Lucian Blaise' }));
+		expect(room.calls.filter((call) => call.startsWith('deleteAsset'))).toEqual(['deleteAsset a-vale']);
 
 		const record = (await series.read('ser1'))!;
 		expect(record.reference_files?.rlucian).toBeUndefined();
@@ -177,9 +175,9 @@ describe('a rename in Notion after the code is set (Drift 06)', () => {
 		expect(begun).toEqual(['BLR_REF_CHR_LUCIAN_BLAISE']);
 	});
 
-	test('when Review Room refuses the mark, the reference keeps its sheet and nothing is old', async () => {
+	test('when Review Room refuses the delete, the reference keeps its sheet and nothing is deleted', async () => {
 		const notion = fakeNotion();
-		const room = fakeReviewRoom({ failWrite: new ReviewRoomError(409, 'Metadata changed since your read') });
+		const room = fakeReviewRoom({ failWrite: new ReviewRoomError(409, 'Processing in progress') });
 		const { deps, project, series } = await setup(notion.api, room.client);
 		const answered = await answerRename(deps, project, { page_id: 'rlucian', choice: 'new_reference' });
 		expect(answered).toMatchObject({ ok: false, status: 409 });
@@ -195,6 +193,6 @@ describe('a rename in Notion after the code is set (Drift 06)', () => {
 			expect(await answerRename(deps, project, { page_id: 'rlucian', choice })).toMatchObject({ ok: false, status: 409 });
 		}
 		expect(notion.updates).toEqual([]);
-		expect(room.calls.filter((call) => call.startsWith('putMetadata'))).toEqual([]);
+		expect(room.calls.filter((call) => call.startsWith('deleteAsset'))).toEqual([]);
 	});
 });

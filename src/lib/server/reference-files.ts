@@ -110,7 +110,39 @@ export async function uploadReference(deps: ReferenceFileDeps, seriesId: string,
 	const file: ReferenceFile = { asset_id: uploaded.assetId, version_id: uploaded.versionId, version: uploaded.version, code, file_name: input.file_name, mime_type: type, width: probed.width, height: probed.height, uploaded_at: new Date().toISOString(), ...(sourceImage ? { source_image: sourceImage } : {}) };
 	// V1S-518: saved onto the record as it is now, so a re-check or another write during the upload is kept.
 	const saved = await deps.store.upsert(seriesId, (current) => ({ ...(current ?? record), reference_files: { ...((current ?? record).reference_files ?? {}), [reference.page_id]: file } }));
+	// #120: what is not in CSP is not kept: the reference's earlier versions go once this one is current. A delete
+	// Review Room refuses never undoes the send; the next send or `deleteOlderReferenceVersions` tries again.
+	try {
+		const feed = await deps.client.changes(record.review_room.project_id, 0);
+		for (const version of feed.versions.filter((entry) => entry.assetId === uploaded.assetId && entry.versionId !== uploaded.versionId && !entry.isCurrent)) {
+			await deps.client.deleteVersion(version.versionId).catch((cause) => console.warn(`[references] ${code} v${version.version} was not deleted: ${cause instanceof Error ? cause.message : cause}`));
+		}
+	} catch (cause) { console.warn(`[references] ${code}: older versions not read: ${cause instanceof Error ? cause.message : cause}`); }
 	return { ok: true, record: saved };
+}
+
+/**
+ * #120 clean-up: for every reference with a sheet here, delete its other versions in Review Room, so each asset holds
+ * only the sheet the app has. A reference whose own sheet is not current in Review Room is left alone (said, never
+ * guessed). One refused delete does not stop the rest; each is reported.
+ */
+export async function deleteOlderReferenceVersions(deps: Pick<ReferenceFileDeps, 'client' | 'store'>, seriesId: string): Promise<{ ok: true; deleted: Array<{ code: string; version: number }>; failed: Array<{ code: string; version?: number; message: string }> } | Failure> {
+	const record = await deps.store.read(seriesId);
+	if (!record) return fail(404, 'Series not found');
+	if (!record.review_room) return fail(409, 'The series is not linked to Review Room');
+	const feed = await deps.client.changes(record.review_room.project_id, 0);
+	const deleted: Array<{ code: string; version: number }> = [];
+	const failed: Array<{ code: string; version?: number; message: string }> = [];
+	for (const file of Object.values(record.reference_files ?? {})) {
+		const versions = feed.versions.filter((entry) => entry.assetId === file.asset_id);
+		const own = versions.find((entry) => entry.versionId === file.version_id);
+		if (!own?.isCurrent) { failed.push({ code: file.code, message: `its sheet (v${file.version}) is not current in Review Room, so nothing of it was deleted` }); continue; }
+		for (const version of versions.filter((entry) => entry.versionId !== file.version_id).toSorted((x, y) => x.version - y.version)) {
+			try { await deps.client.deleteVersion(version.versionId); deleted.push({ code: file.code, version: version.version }); }
+			catch (cause) { failed.push({ code: file.code, version: version.version, message: cause instanceof Error ? cause.message : String(cause) }); }
+		}
+	}
+	return { ok: true, deleted, failed };
 }
 
 /** A cached copy of a reference's current image, downloaded from Review Room on first use. */

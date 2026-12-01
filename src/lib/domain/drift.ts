@@ -21,7 +21,7 @@ export interface DriftPrepEntry {
 /** One asset in a Review Room reference folder (`refs:characters`, `refs:locations`, `refs:props`). */
 export interface DriftSheet {
 	asset_id: string; code: string | null; folder_key: string; title: string;
-	/** Marked old (Drift 04): kept as history, never drift. */ old?: boolean;
+	/** Flagged old before #120 (Drift 04): offered only for deletion, never sent again or read as a rename. */ old?: boolean;
 	/** Drift 06: the Notion page the sheet was sent from, and the name it was sent under, from its metadata. */
 	page_id?: string | null; reference_name?: string | null;
 }
@@ -35,7 +35,7 @@ export interface DriftInput { show_code: string | undefined; notion: DriftNotion
  */
 export const RENAME_CHOICES = ['restore_name', 'new_reference'] as const;
 export type RenameChoice = (typeof RENAME_CHOICES)[number];
-export type DriftChoice = 'add_to_notion' | 'link' | 'mark_old' | 'remake' | RenameChoice;
+export type DriftChoice = 'add_to_notion' | 'link' | 'delete' | 'remake' | RenameChoice;
 /** Where an item is missing (it is never found in Notion: anything in Notion is in step or is not drift). */
 export type DriftPlace = 'notion' | 'review_room';
 export interface DriftItem {
@@ -139,7 +139,8 @@ export function driftItems(input: DriftInput): DriftItem[] {
 		groups.set(key, group);
 	}
 
-	const sheets = input.sheets.filter((sheet): sheet is DriftSheet & { code: string } => !!sheet.code && !sheet.old && !!FOLDER_KIND[sheet.folder_key] && !codesInUse.has(sheet.code));
+	// #120: a sheet flagged old before deletes existed is a stray like any other now (it is deleted, not kept as history).
+	const sheets = input.sheets.filter((sheet): sheet is DriftSheet & { code: string } => !!sheet.code && !!FOLDER_KIND[sheet.folder_key] && !codesInUse.has(sheet.code));
 	const claimed = new Set<string>();
 
 	// A rename in Notion (Drift 06): a sheet sent from a Notion page whose name now gives another code, while no
@@ -153,7 +154,7 @@ export function driftItems(input: DriftInput): DriftItem[] {
 		const folder = folderOf(ref.kind);
 		const code = referenceCode(input.show_code, folder, ref.name);
 		if (liveCodes.has(code)) continue;
-		const pageSheets = sheets.filter((sheet) => sheet.folder_key === folder && (sheet.page_id ?? sentBy.get(sheet.asset_id)) === ref.page_id);
+		const pageSheets = sheets.filter((sheet) => !sheet.old && sheet.folder_key === folder && (sheet.page_id ?? sentBy.get(sheet.asset_id)) === ref.page_id);
 		// A sheet the app sent that the check did not read (Review Room not read here) still carries the old code.
 		const sentOnly = sentFiles.filter((file) => file.page_id === ref.page_id && file.code !== code && !codesInUse.has(file.code) && !oldAssets.has(file.asset_id) && !pageSheets.some((sheet) => sheet.asset_id === file.asset_id));
 		const oldCoded = [...pageSheets, ...sentOnly].map(({ asset_id, code: sheetCode }) => ({ asset_id, code: sheetCode }));
@@ -169,7 +170,7 @@ export function driftItems(input: DriftInput): DriftItem[] {
 	const items: DriftItem[] = [...renames, ...[...groups].map(([key, group]) => {
 		const codes = new Set(group.spellings.map((spelling) => referenceCode(input.show_code, folderOf(group.kind), spelling)));
 		// A sheet a rename item already stands for is not offered again under the spelling Prep still holds.
-		const sheet = sheets.find((entry) => !claimed.has(entry.asset_id) && FOLDER_KIND[entry.folder_key] === group.kind && codes.has(entry.code));
+		const sheet = sheets.find((entry) => !entry.old && !claimed.has(entry.asset_id) && FOLDER_KIND[entry.folder_key] === group.kind && codes.has(entry.code));
 		if (sheet) claimed.add(sheet.asset_id);
 		const name = proposed(group.spellings);
 		const link = linkFor(group.kind, name);
@@ -186,11 +187,12 @@ export function driftItems(input: DriftInput): DriftItem[] {
 		const kind = FOLDER_KIND[sheet.folder_key];
 		const title = cleanName(sheet.title);
 		const name = referenceCode(input.show_code, sheet.folder_key, title) === sheet.code ? title : nameOfCode(sheet.code);
-		const link = linkFor(kind, name);
+		// An old sheet was already replaced by its reference's own; it is only deleted, never sent again.
+		const link = sheet.old ? null : linkFor(kind, name);
 		items.push({
 			key: `sheet:${sheet.code}`, kind, type: 'only_in_review_room', name, spellings: [name],
 			found: { prep: [], review_room: { asset_id: sheet.asset_id, code: sheet.code } },
-			missing: ['notion'], link_to: link, choices: link ? ['link', 'mark_old'] : ['mark_old']
+			missing: ['notion'], link_to: link, choices: link ? ['link', 'delete'] : ['delete']
 		});
 	}
 	// Pictures (Drift 08): a Prep sheet under 2048 px on its long edge is its own item, so adding to Notion never waits on it.
@@ -217,7 +219,7 @@ export function driftItems(input: DriftInput): DriftItem[] {
 }
 
 /**
- * Old (Drift 04, GitHub #33 / V1S-511; glossary "Old (reference)"): a sheet no Notion reference uses any more stays
+ * Old (Drift 04, GitHub #33 / V1S-511): before #120 a sheet no Notion reference used any more stayed
  * in Review Room as history, flagged in its current version's metadata as Review Room custom fields: `old`, and the
  * reference it is history of when there is one. Nothing else in the metadata changes.
  */

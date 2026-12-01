@@ -93,6 +93,17 @@ export function createReviewRoomClient(config: ReviewRoomConfig) {
 		},
 		async setVersionExcluded(versionId: string, excluded: boolean): Promise<void> {
 			await request('PUT', `/api/v1/versions/${encodeURIComponent(versionId)}/exclusion`, { excluded }, idempotencyKey('exclusion', versionId, crypto.randomUUID()));
+		},
+		/**
+		 * #120: deletes one asset (every version and its files) in a locked folder this app owns. Review Room refuses an
+		 * asset in any other folder (403). Used for reference sheets the app no longer has: what is not in CSP is not kept.
+		 */
+		async deleteAsset(assetId: string): Promise<void> {
+			await request('DELETE', `/api/v1/assets/${encodeURIComponent(assetId)}`, undefined, idempotencyKey('delete-asset', assetId));
+		},
+		/** #120: deletes one version of such an asset; Review Room refuses its current version (409). */
+		async deleteVersion(versionId: string): Promise<void> {
+			await request('DELETE', `/api/v1/versions/${encodeURIComponent(versionId)}`, undefined, idempotencyKey('delete-version', versionId));
 		}
 	};
 }

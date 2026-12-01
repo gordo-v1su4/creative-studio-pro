@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
-import { referenceSourcePath, reviewRoomReferenceFiles, uploadReference, type ReferenceFileDeps } from '../../src/lib/server/reference-files';
+import { deleteOlderReferenceVersions, referenceSourcePath, reviewRoomReferenceFiles, uploadReference, type ReferenceFileDeps } from '../../src/lib/server/reference-files';
 import { referenceCode } from '../../src/lib/domain/series-tree';
 import type { ReviewRoomClient } from '../../src/lib/server/review-room';
 
@@ -169,5 +169,58 @@ describe('Drift 07: keep the full-size sheet, send 2K (V1S-509)', () => {
 		expect(await uploadReference(deps, 's1', { page_id: 'r1', file_name: 'Kai_Hoodie_Santana.png', bytes: new Uint8Array([1]) })).toMatchObject({ ok: false, message: expect.stringContaining('2048') });
 		expect(sent).toEqual([]);
 		expect((await store.read('s1'))!.reference_files).toBeUndefined();
+	});
+});
+
+describe('#120: what is not in CSP is not kept (one version per reference in Review Room)', () => {
+	const feedWith = (versions: Array<{ id: string; version: number; current: boolean; asset?: string }>) => ({
+		cursor: '5', assets: [],
+		versions: versions.map((v) => ({ versionId: v.id, assetId: v.asset ?? 'a1', version: v.version, isCurrent: v.current, processingState: 'ready', mimeType: 'image/png', createdAt: v.version })),
+		removedAssets: []
+	});
+
+	test('a sent sheet becomes the only version: the older ones are deleted after it is current', async () => {
+		const { deps } = await setup();
+		const deleted: string[] = [];
+		const client = deps.client as unknown as Record<string, unknown>;
+		client.changes = async () => feedWith([{ id: 'v1', version: 1, current: false }, { id: 'v2', version: 2, current: false }, { id: 'v3', version: 3, current: true }, { id: 'x9', version: 9, current: true, asset: 'other' }]);
+		client.deleteVersion = async (id: string) => { deleted.push(id); };
+		const out = await uploadReference(deps, 's1', { page_id: 'r1', file_name: 'Kai_Hoodie_Santana.png', bytes: new Uint8Array([1, 2]) });
+		expect(out.ok).toBeTrue();
+		expect(deleted).toEqual(['v1', 'v2']);
+	});
+
+	test('a delete Review Room refuses never undoes the send; the next send or the clean-up tries again', async () => {
+		const { deps, store } = await setup();
+		const client = deps.client as unknown as Record<string, unknown>;
+		client.changes = async () => feedWith([{ id: 'v1', version: 1, current: false }, { id: 'v2', version: 2, current: true }]);
+		client.deleteVersion = async () => { throw new Error('Processing in progress'); };
+		const out = await uploadReference(deps, 's1', { page_id: 'r1', file_name: 'Kai_Hoodie_Santana.png', bytes: new Uint8Array([1, 2]) });
+		expect(out.ok).toBeTrue();
+		expect((await store.read('s1'))!.reference_files!.r1).toMatchObject({ version_id: 'v2' });
+	});
+
+	test('the clean-up deletes every version but each reference\'s own sheet, and says what it deleted', async () => {
+		const { deps, store } = await setup();
+		await store.upsert('s1', (now) => ({ ...now!, reference_files: { r1: { asset_id: 'a1', version_id: 'v3', version: 3, code: 'BLR_REF_CHR_KAI_HOODIE_SANTANA', file_name: 'k.png', mime_type: 'image/png', width: 2048, height: 1152, uploaded_at: '2026-12-01T00:00:00.000Z' } } }));
+		const deleted: string[] = [];
+		const client = deps.client as unknown as Record<string, unknown>;
+		client.changes = async () => feedWith([{ id: 'v1', version: 1, current: false }, { id: 'v2', version: 2, current: false }, { id: 'v3', version: 3, current: true }, { id: 'x1', version: 1, current: true, asset: 'shot' }]);
+		client.deleteVersion = async (id: string) => { deleted.push(id); if (id === 'v2') throw new Error('Processing in progress'); };
+		const out = await deleteOlderReferenceVersions(deps, 's1');
+		expect(deleted).toEqual(['v1', 'v2']);
+		expect(out).toEqual({ ok: true, deleted: [{ code: 'BLR_REF_CHR_KAI_HOODIE_SANTANA', version: 1 }], failed: [{ code: 'BLR_REF_CHR_KAI_HOODIE_SANTANA', version: 2, message: 'Processing in progress' }] });
+	});
+
+	test('the clean-up never deletes a reference\'s own sheet, even when Review Room has another version current', async () => {
+		const { deps, store } = await setup();
+		await store.upsert('s1', (now) => ({ ...now!, reference_files: { r1: { asset_id: 'a1', version_id: 'v1', version: 1, code: 'BLR_REF_CHR_KAI_HOODIE_SANTANA', file_name: 'k.png', mime_type: 'image/png', width: 2048, height: 1152, uploaded_at: '2026-12-01T00:00:00.000Z' } } }));
+		const deleted: string[] = [];
+		const client = deps.client as unknown as Record<string, unknown>;
+		client.changes = async () => feedWith([{ id: 'v1', version: 1, current: false }, { id: 'v2', version: 2, current: true }]);
+		client.deleteVersion = async (id: string) => { deleted.push(id); };
+		const out = await deleteOlderReferenceVersions(deps, 's1');
+		expect(deleted).toEqual([]);
+		expect(out).toMatchObject({ ok: true, deleted: [], failed: [{ code: 'BLR_REF_CHR_KAI_HOODIE_SANTANA', message: expect.stringContaining('not current') }] });
 	});
 });

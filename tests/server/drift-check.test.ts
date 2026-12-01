@@ -127,7 +127,7 @@ describe('the drift check (Drift 03)', () => {
 		expect(report.read).toEqual({ notion: 2, projects: [{ project_id: project.project_id, title: 'TR110' }, expect.objectContaining({ title: 'TR130' })], sheets: 2, skipped: [] });
 		const byName = Object.fromEntries(report.items.map((item) => [item.name, item]));
 		// Bryson's sheet against Bryson Vane in Notion; Bryson Vane's own missing sheet is not drift.
-		expect(byName.Bryson).toMatchObject({ type: 'only_in_review_room', link_to: { page_id: 'rbryson', name: 'Bryson Vane' }, choices: ['link', 'mark_old'] });
+		expect(byName.Bryson).toMatchObject({ type: 'only_in_review_room', link_to: { page_id: 'rbryson', name: 'Bryson Vane' }, choices: ['link', 'delete'] });
 		// Found in both projects' Prep (named by their scenes), one item.
 		expect(byName['Video Haven'].found.prep.map((found) => found.project_title)).toEqual(['TR110', 'TR130']);
 		// Two spellings kept in TR110's Prep file are one item.
@@ -137,11 +137,11 @@ describe('the drift check (Drift 03)', () => {
 		expect(report.items.map((item) => item.name).toSorted()).toEqual(['Bryson', "Mara's dorm room", 'The Rush', 'Video Haven']);
 	});
 
-	test('skips a sheet marked old in Review Room, so settled drift never comes back (Drift 04)', async () => {
+	test('offers a sheet marked old in Review Room (before #120) only for deletion', async () => {
 		const { deps, project } = await setup(fakeNotion().api, fakeReviewRoom({ old: ['v-a-bryson'] }).client);
 		const checked = await checkDrift(deps, project);
 		if (!checked.ok) throw new Error(checked.message);
-		expect(checked.report.items.map((item) => item.name)).not.toContain('Bryson');
+		expect(checked.report.items.find((item) => item.name === 'Bryson')).toMatchObject({ type: 'only_in_review_room', link_to: null, choices: ['delete'] });
 		expect(checked.report.read.sheets).toBe(2);
 	});
 

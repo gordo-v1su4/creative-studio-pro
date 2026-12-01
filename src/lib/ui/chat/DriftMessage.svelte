@@ -2,10 +2,10 @@
 	/**
 	 * The drift check's one Agent message (Drift 03, GitHub #32 / V1S-510; ADR 0012): each item out of step, where it
 	 * was found and where it is missing, with only its choices, as small actions. "Add to Notion" asks for the exact
-	 * name first (straight apostrophes, no " - "); "mark as old" (Drift 04) asks which Notion reference the sheet is
-	 * history of, if any; "Add all" on a group, or saying "add all six", adds several under their shown names, the
-	 * first alone and checked (Drift 10); "link" (Drift 05) sends a stray sheet under its Notion name, then marks the
-	 * stray old, and points a stray Prep entry at that reference. In the chat's
+	 * name first (straight apostrophes, no " - "); "Delete" (#120) asks once more, then deletes the stray sheet in
+	 * Review Room; "Add all" on a group, or saying "add all six", adds several under their shown names, the
+	 * first alone and checked (Drift 10); "link" (Drift 05) sends a stray sheet under its Notion name, then deletes the
+	 * stray, and points a stray Prep entry at that reference. In the chat's
 	 * decided look: on the panel, no boxes, grey, with the Agent's name in purple. A picture under 2048 px (Drift 08)
 	 * shows its size and offers only a remake, made new in Prep and priced there (GitHub #43 / V1S-521). A rename in Notion (Drift 06) offers putting the old name
 	 * back or making a new reference; the app never follows the rename or offers one.
@@ -36,19 +36,16 @@
 	let name = $state('');
 	const written = $derived(cleanName(name));
 
-	/** The sheet being marked old, and the Notion reference it is history of ('' for none). */
+	/** The sheet waiting for its delete to be confirmed (#120: a delete cannot be undone). */
 	let marking = $state<string | null>(null);
-	let history = $state('');
-	const sameKind = (item: DriftItem) => report?.references.filter((ref) => ref.kind === item.kind) ?? [];
-	function startOld(item: DriftItem) { naming = null; marking = item.key; history = item.link_to?.page_id ?? ''; }
-	async function markOld(item: DriftItem) {
-		const ref = sameKind(item).find((entry) => entry.page_id === history) ?? null;
+	function startDelete(item: DriftItem) { naming = null; marking = item.key; }
+	async function confirmDelete(item: DriftItem) {
 		marking = null;
-		await agentWork.markOld(project, item, ref ? { page_id: ref.page_id, name: ref.name } : null);
+		await agentWork.deleteSheet(project, item);
 	}
 	function linkTitle(item: DriftItem): string {
 		const to = item.link_to?.name ?? 'the reference';
-		const sheet = item.found.review_room ? `Send ${item.found.review_room.code} to Review Room again as ${to}'s next version, then mark ${item.found.review_room.code} as old, as ${to}'s history.` : '';
+		const sheet = item.found.review_room ? `Send ${item.found.review_room.code} to Review Room again as ${to}'s next version, then delete ${item.found.review_room.code} in Review Room.` : '';
 		const prep = item.found.prep.length ? `Point ${item.found.prep[0].project_title}'s Prep entry at ${to} in Notion, keeping its work.` : '';
 		return [sheet, prep].filter(Boolean).join(' ');
 	}
@@ -99,26 +96,22 @@
 							</form>
 							{#if written && written !== name.trim()}<p class="hint">Written as {written}</p>{/if}
 						{:else if marking === item.key}
-							<form class="naming" onsubmit={(event) => { event.preventDefault(); void markOld(item); }}>
-								<select bind:value={history} aria-label="The Notion reference this sheet is history of">
-									<option value="">History of nothing</option>
-									{#each sameKind(item) as ref (ref.page_id)}<option value={ref.page_id}>History of {ref.name}</option>{/each}
-								</select>
-								<button type="submit" class="key" disabled={working}>Mark old</button>
+							<form class="naming" onsubmit={(event) => { event.preventDefault(); void confirmDelete(item); }}>
+								<button type="submit" class="key" disabled={working}>Delete {item.found.review_room?.code ?? item.name}</button>
 								<button type="button" class="tg" onclick={() => (marking = null)}>Cancel</button>
 							</form>
-							<p class="hint">It stays in Review Room, but is never offered for a shot or checked again.</p>
+							<p class="hint">Deleted in Review Room with every version. This cannot be undone.</p>
 						{:else}
 							<div class="choices">
 								{#each item.choices as choice (choice)}
 									{#if choice === 'add_to_notion'}
 										<button type="button" class="tg" disabled={working} onclick={() => startAdd(item)} title="Write its Notion References page (Name and Kind), then list it in Prep. You can change the name first.">Add to Notion</button>
-									{:else if choice === 'mark_old'}
-										<button type="button" class="tg" disabled={working} onclick={() => startOld(item)} title="Flag this Review Room sheet as old: it stays there as history, but is never offered for a shot or checked again.">Mark as old</button>
+									{:else if choice === 'delete'}
+										<button type="button" class="tg" disabled={working} onclick={() => startDelete(item)} title="Delete this sheet in Review Room: no Notion reference uses it, and what is not in Creative Studio Pro is not kept.">Delete</button>
 									{:else if choice === 'restore_name' && item.renamed}
 										<button type="button" class="tg" disabled={working} onclick={() => void agentWork.answerRename(project, item, 'restore_name')} title="Write {item.renamed.from} back as the Name in Notion; nothing else is changed">Put {item.renamed.from} back in Notion</button>
 									{:else if choice === 'new_reference' && item.renamed}
-										<button type="button" class="tg" disabled={working} onclick={() => void agentWork.answerRename(project, item, 'new_reference')} title="Keep {item.renamed.to} in Notion as a new reference: it gets its own code and sheet when it is next sent, and the old sheet is marked old as its history">Make it a new reference</button>
+										<button type="button" class="tg" disabled={working} onclick={() => void agentWork.answerRename(project, item, 'new_reference')} title="Keep {item.renamed.to} in Notion as a new reference: it gets its own code and sheet when it is next sent, and the old sheet is deleted in Review Room">Make it a new reference</button>
 									{:else if choice === 'remake'}
 										<button type="button" class="tg" onclick={() => agentWork.remake(project, item)} title="Make a new sheet in Prep; it is priced there before anything is spent">Remake</button>
 									{:else if choice === 'link'}
@@ -148,8 +141,6 @@
 	.where, .hint { margin: 0; font-size: 11.5px; }
 	.choices { display: flex; flex-wrap: wrap; gap: 1px; margin: 1px 0 0 -6px; }
 	.naming { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
-	.naming select { min-width: 0; flex: 1; border: 0; border-radius: 6px; background: var(--color-raised); padding: 3px 6px; color: var(--color-ink); font: inherit; outline: none; }
-	.naming select:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: -1px; }
 	.naming input { min-width: 0; flex: 1; border: 0; border-radius: 6px; background: var(--color-raised); padding: 3px 8px; color: var(--color-ink); font: inherit; outline: none; }
 	.naming input:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: -1px; }
 </style>

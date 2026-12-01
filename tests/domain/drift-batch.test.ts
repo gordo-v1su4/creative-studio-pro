@@ -17,7 +17,7 @@ const items: DriftItem[] = [
 	item('location', 'Pool'), item('location', 'Campus gym'), item('location', 'Video Haven'),
 	item('prop', 'Amber vials'),
 	// Only in Review Room: it has no "add to Notion", so no batch picks it.
-	item('character', 'Lucian Vale', { key: 'sheet:BLR_REF_CHR_LUCIAN_VALE', type: 'only_in_review_room', found: { prep: [], review_room: { asset_id: 'a1', code: 'BLR_REF_CHR_LUCIAN_VALE' } }, missing: ['notion'], choices: ['mark_old'] })
+	item('character', 'Lucian Vale', { key: 'sheet:BLR_REF_CHR_LUCIAN_VALE', type: 'only_in_review_room', found: { prep: [], review_room: { asset_id: 'a1', code: 'BLR_REF_CHR_LUCIAN_VALE' } }, missing: ['notion'], choices: ['delete'] })
 ];
 const keys = (text: string) => { const answer = batchAnswer(text, items); return answer?.ok ? answer.keys : answer; };
 

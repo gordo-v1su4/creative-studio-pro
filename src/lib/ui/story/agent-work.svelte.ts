@@ -144,20 +144,20 @@ class AgentWork {
 		});
 	}
 
-	/** "Mark as old" on a Review Room sheet (Drift 04): flagged as history in Review Room, optionally of a Notion reference, and never offered again. */
-	markOld(project: Project, item: DriftItem, historyOf: { page_id: string; name: string } | null): Promise<Project | null> {
+	/** "Delete" on a Review Room sheet no Notion reference uses (#120): deleted there, since what is not in CSP is not kept. */
+	deleteSheet(project: Project, item: DriftItem): Promise<Project | null> {
 		const sheet = item.found.review_room;
-		return this.run(project, `drift:${item.key}`, `Marking ${sheet?.code ?? item.name} as old in Review Room…`, async () => {
-			if (!sheet) throw new Error(`${item.name} has no sheet in Review Room to mark old`);
-			await this.post<unknown>(`/api/projects/${project.project_id}/drift`, { choice: 'mark_old', asset_id: sheet.asset_id, history_of: historyOf?.page_id ?? null });
+		return this.run(project, `drift:${item.key}`, `Deleting ${sheet?.code ?? item.name} in Review Room…`, async () => {
+			if (!sheet) throw new Error(`${item.name} has no sheet in Review Room to delete`);
+			await this.post<unknown>(`/api/projects/${project.project_id}/drift`, { choice: 'delete', asset_id: sheet.asset_id });
 			this.settleDrift(project.project_id, item.key);
-			return { project: null, said: `${sheet.code} is marked old in Review Room${historyOf ? `, as ${historyOf.name}'s history` : ''}. It stays there, but is not offered for a shot or checked again.` };
+			return { project: null, said: `${sheet.code} is deleted in Review Room.` };
 		});
 	}
 
 	/**
 	 * "Link" on a drift item (Drift 05): a stray Review Room sheet goes up again under the Notion name as that
-	 * reference's next version, then is marked old as its history; a stray Prep entry is pointed at the Notion page.
+	 * reference's next version, then is deleted in Review Room (#120); a stray Prep entry is pointed at the Notion page.
 	 */
 	link(project: Project, item: DriftItem): Promise<Project | null> {
 		const to = item.link_to;
@@ -181,7 +181,7 @@ class AgentWork {
 			const { sent, marked } = answer.data;
 			const said = [
 				sent ? `${to.name}'s sheet is in Review Room as ${sent.code}, version ${sent.version}.` : '',
-				marked ? `${marked.code} is marked old, as ${to.name}'s history.` : '',
+				marked ? `${marked.code} is deleted in Review Room.` : '',
 				pointed.length ? `${pointed.join(', ')}'s Prep points at ${to.name} now.` : ''
 			].filter(Boolean).join(' ');
 			return { project: null, said };

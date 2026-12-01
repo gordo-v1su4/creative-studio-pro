@@ -4,14 +4,14 @@ import { kindOf, sheetFileName } from '$lib/domain/prep';
 import { referenceCode, referenceFolderKey } from '$lib/domain/series-tree';
 import { readReferences, type NotionApi } from './notion';
 import { addPrepEntry, prepContext, type PrepDeps } from './prep';
-import { markOld, referenceSheets } from './drift';
+import { deleteSheet, referenceSheets } from './drift';
 import { uploadReference, type ReferenceFileDeps } from './reference-files';
 
 /**
  * "Link" on a drift item (Drift 05, GitHub #34 / V1S-515; spec GitHub #28, stories 18-20; ADR 0012): a stray sheet
  * whose name is close to a Notion reference (`BLR_REF_CHR_BRYSON` and Bryson Vane) becomes that reference's. The
  * stray's own file goes up through the reference upload under the Notion name, as that reference's next version,
- * and only once it is in is the stray asset marked old, as that reference's history. If the upload fails or is
+ * and only once it is in is the stray asset deleted in Review Room (#120: what is not in CSP is not kept). If the upload fails or is
  * refused, nothing is marked. A Prep entry under the stray name is then pointed at the Notion page, its work kept.
  * Notion is only read, to be sure the name about to become a code is still the one it gives.
  *
@@ -46,7 +46,7 @@ export type LinkResult = {
 	ok: true; page_id: string; name: string;
 	/** The new version under the Notion name, or null when there was no sheet to send. */
 	sent: { code: string; version: number } | null;
-	/** The stray marked old, or null when there was none. */
+	/** The stray deleted in Review Room, or null when there was none. */
 	marked: { code: string } | null;
 };
 
@@ -83,7 +83,7 @@ export async function linkSheet(deps: LinkDeps, project: Project, input: LinkInp
 		const { asset } = found;
 		const stray = asset.assetCode ?? asset.title;
 		const code = referenceCode(record.show_code, folderKey, target.name);
-		// The same refusals "mark as old" makes, checked before the upload so a link never stops half way for them.
+		// The same refusals "delete" makes, checked before the upload so a link never stops half way for them.
 		if (found.folder_key !== folderKey) return fail(400, `${stray} is not a ${kind} sheet, so it cannot be ${target.name}'s`);
 		if (asset.assetCode === code) return fail(409, `${stray} is already ${target.name}'s sheet`);
 		const user = record.references.items.find((ref) => { const folder = referenceFolderKey(ref.kind); return folder && referenceCode(record.show_code, folder, ref.name) === asset.assetCode; });
@@ -103,19 +103,19 @@ export async function linkSheet(deps: LinkDeps, project: Project, input: LinkInp
 		// Upload first: if it fails or is refused, the stray is left as it was.
 		const upload = await uploadReference(references, record.series_id, { page_id: target.page_id, file_name: `${sheetFileName(target.name)}${ext}`, bytes })
 			.catch((cause): Failure => fail(502, reason(cause)));
-		if (!upload.ok) return fail(upload.status, `${stray} was not sent as ${target.name}: ${reason(upload.message)}. Nothing was marked old.`);
+		if (!upload.ok) return fail(upload.status, `${stray} was not sent as ${target.name}: ${reason(upload.message)}. Nothing was deleted.`);
 		const file = upload.record.reference_files![target.page_id];
 		sent = { code: file.code, version: file.version };
 
-		const old = await markOld({ ...deps, client }, project, { asset_id: asset.assetId, history_of: target.page_id })
+		const old = await deleteSheet({ ...deps, client }, project, { asset_id: asset.assetId })
 			.catch((cause): Failure => fail(502, reason(cause)));
-		if (!old.ok) return fail(old.status, `${target.name}'s sheet is in Review Room as ${file.code} (version ${file.version}), but ${stray} was not marked old: ${reason(old.message)}. Mark it old from the check.`);
+		if (!old.ok) return fail(old.status, `${target.name}'s sheet is in Review Room as ${file.code} (version ${file.version}), but ${stray} was not deleted: ${reason(old.message)}. Delete it from the check.`);
 		marked = { code: old.code };
 	}
 
 	if (formerNames.length) {
 		try { await addPrepEntry(deps, project.project_id, kind, target.name, target.page_id, formerNames); }
-		catch (cause) { return fail(500, `${sent ? `${target.name}'s sheet is in Review Room as ${sent.code}${marked ? ` and ${marked.code} is marked old` : ''}, but ` : ''}${project.title}'s Prep could not be pointed at ${target.name}: ${reason(cause)}`); }
+		catch (cause) { return fail(500, `${sent ? `${target.name}'s sheet is in Review Room as ${sent.code}${marked ? ` and ${marked.code} is deleted` : ''}, but ` : ''}${project.title}'s Prep could not be pointed at ${target.name}: ${reason(cause)}`); }
 	}
 	return { ok: true, page_id: target.page_id, name: target.name, sent, marked };
 }

@@ -331,7 +331,7 @@ A comparison of the series' references in Notion, in each project's Prep and in 
 _Avoid_: Sync, audit, reconcile
 
 **Old (reference)**:
-A sheet in Review Room that no Notion reference uses any more, such as one made under an earlier name; it stays visible as history (unlike an archived asset) but the drift check ignores it and it is never offered for a shot.
+Before 2026-12-01: a sheet in Review Room that no Notion reference used any more, flagged and kept as history. Since ADR 0012's amendment such a sheet is deleted instead; one still flagged old is offered only for deletion.
 _Avoid_: Deleted, retired, stale
 
 **Source image**:

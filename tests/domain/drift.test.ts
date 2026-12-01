@@ -77,7 +77,7 @@ describe('the drift check on TR110', () => {
 		expect(item.type).toBe('only_in_review_room');
 		expect(item.name).toBe('Bryson');
 		expect(item.link_to).toEqual({ page_id: 'r-bryson', name: 'Bryson Vane' });
-		expect(item.choices).toEqual(['link', 'mark_old']);
+		expect(item.choices).toEqual(['link', 'delete']);
 		expect(item.missing).toEqual(['notion']);
 	});
 
@@ -86,7 +86,7 @@ describe('the drift check on TR110', () => {
 		expect(item.type).toBe('only_in_review_room');
 		expect(item.name).toBe('Lucian Vale');
 		expect(item.link_to).toBeNull();
-		expect(item.choices).toEqual(['mark_old']);
+		expect(item.choices).toEqual(['delete']);
 	});
 
 	test('what is in step gives no item: Notion references with sheets, a Prep name matching Notion, Bryson Vane with no sheet', () => {
@@ -149,18 +149,19 @@ describe('the drift rule', () => {
 	});
 });
 
-describe('an old sheet (Drift 04)', () => {
-	test('a sheet marked old in Review Room gives no item, so settled drift never comes back', () => {
+describe('an old sheet (Drift 04, deleted since #120)', () => {
+	test('a sheet marked old before #120 comes back as a stray whose only choice is delete', () => {
 		const old = sheets.map((entry) => (entry.code === 'BLR_REF_CHR_LUCIAN_VALE' ? { ...entry, old: true } : entry));
 		const items = driftItems({ ...tr110, sheets: old });
-		expect(items.some((item) => item.found.review_room?.code === 'BLR_REF_CHR_LUCIAN_VALE')).toBe(false);
+		expect(items.find((item) => item.found.review_room?.code === 'BLR_REF_CHR_LUCIAN_VALE')).toMatchObject({ type: 'only_in_review_room', link_to: null, choices: ['delete'] });
 		expect(items.some((item) => item.found.review_room?.code === 'BLR_REF_CHR_BRYSON')).toBe(true);
 	});
 
 	test('an old sheet no longer claims the Prep entry of the same name: it is offered as missing from Review Room too', () => {
 		const items = driftItems({ show_code: 'BLR', notion: [], prep: [prep('prop', "Kai's Sunglasses")], sheets: [{ ...sheet('BLR_REF_PRP_KAI_S_SUNGLASSES', 'refs:props'), old: true }] });
-		expect(items).toHaveLength(1);
+		expect(items).toHaveLength(2);
 		expect(items[0]).toMatchObject({ type: 'only_in_prep', found: { review_room: null }, missing: ['notion', 'review_room'] });
+		expect(items[1]).toMatchObject({ type: 'only_in_review_room', choices: ['delete'] });
 	});
 
 	test('marking old adds only the flag and the reference it is history of, and keeps every other field', () => {
@@ -270,16 +271,17 @@ describe('a rename in Notion after the code is set (Drift 06)', () => {
 		expect(driftItems({ show_code: 'BLR', notion: [{ page_id: 'r-lucian', name: 'lucian vale', kind: 'Character' }], prep: [], sheets: [valeSheet] })).toEqual([]);
 	});
 
-	test('once the old sheet is marked old and a new one is sent, nothing is left', () => {
+	test('once the old sheet is deleted and a new one is sent, nothing is left; one still flagged old is only offered for deletion', () => {
 		const blaise = { asset_id: 'a-blaise', code: 'BLR_REF_CHR_LUCIAN_BLAISE', folder_key: 'refs:characters', title: 'Lucian Blaise.png', page_id: 'r-lucian', reference_name: 'Lucian Blaise' };
-		expect(driftItems({ show_code: 'BLR', notion: renamed, prep: [], sheets: [{ ...valeSheet, old: true }, blaise] })).toEqual([]);
-		expect(driftItems({ show_code: 'BLR', notion: renamed, prep: [], sheets: [{ ...valeSheet, old: true }] })).toEqual([]);
+		expect(driftItems({ show_code: 'BLR', notion: renamed, prep: [], sheets: [blaise] })).toEqual([]);
+		const flagged = driftItems({ show_code: 'BLR', notion: renamed, prep: [], sheets: [{ ...valeSheet, old: true }, blaise] });
+		expect(flagged).toEqual([expect.objectContaining({ type: 'only_in_review_room', choices: ['delete'] })]);
 	});
 
 	test('a page that already has a sheet under its new name leaves the old one a stray, to mark old', () => {
 		const blaise = { asset_id: 'a-blaise', code: 'BLR_REF_CHR_LUCIAN_BLAISE', folder_key: 'refs:characters', title: 'Lucian Blaise.png' };
 		const [item] = driftItems({ show_code: 'BLR', notion: renamed, prep: [], sheets: [valeSheet, blaise] });
-		expect(item).toMatchObject({ type: 'only_in_review_room', choices: ['mark_old'] });
+		expect(item).toMatchObject({ type: 'only_in_review_room', choices: ['delete'] });
 	});
 
 	test('a page no longer in Notion is not a rename', () => {
