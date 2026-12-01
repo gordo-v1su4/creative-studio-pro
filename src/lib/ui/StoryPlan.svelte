@@ -229,7 +229,7 @@
 			{/if}
 		</span>
 	</div>
-	<AgentStatus projectId={project.project_id} keys={['propose']} />
+	<AgentStatus projectId={project.project_id} keys={['propose']} context={{ picked: !!project.trailer_house?.picked, inSeries: !!project.series }} />
 	<p class={['lockn', said?.bad && 'bad']} aria-live="polite">
 		{#if said}{said.text}
 		{:else if states[level] === 'approved'}<b>Approved</b> · {level === 'brief' ? 'the show code and the project code are fixed' : level === 'scenes' ? 'each scene code is fixed' : level === 'shots' ? 'each shot code is fixed' : 'nothing more to do here'}{#if level === 'brief' || level === 'scenes' || level === 'shots'}; titles can still change{/if}

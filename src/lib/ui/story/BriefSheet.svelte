@@ -105,7 +105,7 @@
 		{#if current && changed}<button type="button" class="key" disabled={busy} onclick={() => fill(current)}>Revert</button>{/if}
 		<button type="button" class="key" disabled={busy || !(current ? changed : started)} onclick={() => void save()}>{saving ? 'Saving…' : 'Save brief'}</button>
 	</div>
-	<AgentStatus projectId={project.project_id} keys={['brief']} />
+	<AgentStatus projectId={project.project_id} keys={['brief']} context={{ picked: !!project.trailer_house?.picked, inSeries: !!project.series }} />
 </section>
 
 <style>
