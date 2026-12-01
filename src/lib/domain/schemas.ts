@@ -438,6 +438,15 @@ export type SoundPlan = z.infer<typeof soundPlanSchema>;
 export const MARKER_KINDS = ['note', 'change', 'technical', 'continuity'] as const;
 export const MARKER_AUTHORS = ['operator', 'editor'] as const;
 export const MARKER_STATES = ['open', 'kept', 'reverted', 'denied'] as const;
+/**
+ * One side of an Editor change (E8): some entries, sitting together just after the first of `after` that the cut still
+ * has (`after` lists the entries before them, nearest first; empty means at the very start).
+ */
+const entryRunSchema = z.object({ entries: z.array(cutEntrySchema).max(4), after: z.array(idSchema).max(12) });
+/** An Editor move as an entry patch: `from` becomes `to`. Keep plays it on the operator's cut; Revert plays it backwards in the copy. */
+export const entryPatchSchema = z.object({ from: entryRunSchema, to: entryRunSchema });
+export type EntryPatch = z.infer<typeof entryPatchSchema>;
+
 export const markerSchema = z.object({
 	marker_id: idSchema,
 	/** The cut version it is pinned to. */
@@ -449,6 +458,10 @@ export const markerSchema = z.object({
 	author: z.enum(MARKER_AUTHORS),
 	note: z.string().max(400),
 	state: z.enum(MARKER_STATES),
+	/** An Editor change marker's move (E8), so Keep can apply it to the operator's cut and Revert undo it in the copy. */
+	change: entryPatchSchema.optional(),
+	/** Where Keep applied the change (the operator's cut and its working version), so the keep can be undone. */
+	kept_in: z.object({ cut_id: idSchema, version: z.number().int().positive() }).optional(),
 	created_at: rfc3339Schema,
 	updated_at: rfc3339Schema
 });
@@ -956,6 +969,7 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.cut_renamed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_duplicated.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_editor_copy_added.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	z.object({ type: z.literal('project.cut_editor_note_answered.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_music_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_score_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_sound_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
@@ -1301,6 +1315,17 @@ export const editorPassCommandSchema = z.object({
 	watched: z.array(z.object({ code: z.string().max(200), take: z.string().max(500), fps: z.number().positive().max(240), duration_s: z.number().positive().nullable(), slate: z.boolean() })).min(1).max(200),
 	reply: z.unknown(),
 	run: z.object({ model: z.string().min(1).max(100), usd: z.number().nonnegative(), input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative(), seconds: z.number().nonnegative() })
+});
+
+/** Keep, revert or deny one Editor's note on its copy, or undo that answer (E8, domain/editor-notes). */
+export const editorNoteCommandSchema = z.object({
+	command: z.literal('answer_editor_note'),
+	project_id: idSchema,
+	expected_version: z.number().int().nonnegative(),
+	/** The Editor's copy the note is on. */
+	cut_id: idSchema,
+	marker_id: idSchema,
+	action: z.enum(['keep', 'revert', 'deny', 'undo'])
 });
 
 /** Lock freezes the cut's picture as its current version; unlock opens the next version from it. */

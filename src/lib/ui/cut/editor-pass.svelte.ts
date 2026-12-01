@@ -1,5 +1,7 @@
 import type { Project } from '$lib/domain/schemas';
 import { ui } from '$lib/ui/app-state.svelte';
+import { cutsOf } from '$lib/domain/cuts';
+import type { PassEnd } from '$lib/domain/live-editor';
 
 /**
  * Editor 5 (#108): "Edit this version". The price is asked for first and shown on the key; a press runs the pass in
@@ -16,6 +18,17 @@ const keyOf = (projectId: string, cutId: string, version: number) => `${projectI
 class EditorPass {
 	quotes = $state<Record<string, EditorQuote | { error: string }>>({});
 	line = $state<PassLine | null>(null);
+	/** Who hears that a pass ended (Editor 10: a Live chat tells the operator). */
+	private listeners = new Set<(end: PassEnd) => void>();
+
+	/** Hear each pass end, done or failed; the returned function stops it. */
+	onEnd(listener: (end: PassEnd) => void): () => void {
+		this.listeners.add(listener);
+		return () => { this.listeners.delete(listener); };
+	}
+	private ended(end: PassEnd) {
+		for (const listener of this.listeners) { try { listener(end); } catch { /* a listener's failure isn't the pass's */ } }
+	}
 
 	busy(): boolean { return this.line?.state === 'doing'; }
 	lineFor(projectId: string, cutId: string): PassLine | null {
@@ -46,11 +59,18 @@ class EditorPass {
 				method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cut_id: cutId, version })
 			});
 			const answer = (await response.json()) as Answer<{ project: Project; copy_cut_id: string | null; copy_name: string | null; usd: number; summary: string }>;
-			if (!answer.ok) { this.line = { key, text: answer.error?.message ?? 'The edit pass failed', state: 'failed', copyId: null }; return; }
+			if (!answer.ok) {
+				this.line = { key, text: answer.error?.message ?? 'The edit pass failed', state: 'failed', copyId: null };
+				this.ended({ ok: false, project_id: project.project_id, label, message: this.line.text });
+				return;
+			}
 			ui.adoptIfOpen(answer.data.project);
 			this.line = { key, text: `${answer.data.copy_name ?? 'The Editor’s copy'} is ready · $${answer.data.usd.toFixed(2)}`, state: 'done', copyId: answer.data.copy_cut_id };
+			const pass = cutsOf(answer.data.project.production).find((cut) => cut.cut_id === answer.data.copy_cut_id)?.edit_pass;
+			this.ended({ ok: true, project_id: project.project_id, label, copy_name: answer.data.copy_name, changes: pass?.applied ?? 0, notes: pass?.notes ?? 0, usd: answer.data.usd });
 		} catch {
 			this.line = { key, text: 'Lost touch with the app; the pass may still finish, so check the copies before running it again', state: 'failed', copyId: null };
+			this.ended({ ok: false, project_id: project.project_id, label, message: this.line.text });
 		} finally {
 			// Today's spend moved: ask again next time.
 			const { [key]: _old, ...rest } = this.quotes;

@@ -2,10 +2,11 @@ import { json } from '@sveltejs/kit';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import { commandStatus } from './http';
 
-const CUT_COMMANDS = new Set(['push_cut', 'edit_cut', 'rename_cut', 'duplicate_cut', 'lock_cut', 'unlock_cut', 'set_cut_music', 'set_score', 'add_marker', 'edit_marker', 'remove_marker']);
+const CUT_COMMANDS = new Set(['push_cut', 'edit_cut', 'rename_cut', 'duplicate_cut', 'lock_cut', 'unlock_cut', 'set_cut_music', 'set_score', 'add_marker', 'edit_marker', 'remove_marker', 'answer_editor_note']);
 
 /**
- * The cuts route's body (AD-1, AD-3): pushing a selection into a cut, and edits to a cut, Duplicate cut among them.
+ * The cuts route's body (AD-1, AD-3): pushing a selection into a cut, and edits to a cut, Duplicate cut among them,
+ * markers (E2) and answers to the Editor's notes (Keep, Revert, Deny, Undo; E8).
  * The route passes its gateway in, so a test runs the same request through a gateway on a temp store.
  */
 export async function handleCutCommand(request: Request, projectId: string, gateway: ProjectCommandGateway): Promise<Response> {

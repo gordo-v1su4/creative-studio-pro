@@ -24,13 +24,14 @@ Only these moves, each on an entry of the list as you watched it (the numbers ne
 - **move**: put the entry just before another entry (`before`), or at the end (`before: null`).
 - **split**: cut the entry in two at a take frame (`at_frame` is the first frame of the second half), so something can go between or one half can move. At most one split per entry.
 - **speed**: a speed-up over the whole kept span, as points across it (`x` from 0 at the first kept frame to 1 at the last, `rate` from 1 to 4). One point is a constant speed; two or more ramp between them. Never slow anything down.
+- **insert**: a missing shot, a shot the cut needs that was never made. It goes just before entry `before` (or at the end, after `entry`, with `before: null`; give `entry` as the entry it follows either way). Describe it in `shot` as a shot spec: `title`, `size` (ECU, CU, MCU, MS or WS), `angle`, `subjects`, `action` (one or two sentences, what happens in order), `dialogue` if it speaks, `location`, `light`, `camera_move`, and `duration_s`, its length in the cut. It plays as a text card in your copy and goes on the board to be made. Only insert what the story can't do without.
 
 Change only what makes the cut better. A pass with three good moves beats one with twenty small ones. Don't move something just to have moved it.
 
 ## What you leave as notes
 
 A note is pinned at an entry and a take frame. Each has a kind:
-- **note**: anything you'd tell the director: a better payoff (a late reveal, someone out of frame, a stronger angle), a beat that doesn't land, a place a missing shot belongs and what it would show.
+- **note**: anything you'd tell the director: a better payoff (a late reveal, someone out of frame, a stronger angle), a beat that doesn't land.
 - **technical**: a take that's wrong in itself: a warped hand or face, a frozen or stuttering stretch, a bad first frame, a lip-sync slip, a glitch. Say what and where; the fix goes into its next take.
 - **continuity**: a break between shots: wardrobe, props, eyeline, screen direction, light or time of day.
 - **change**: leave these to the app. It pins one at every move you make, with your reason.
@@ -42,6 +43,12 @@ Each note is one or two short sentences, under 300 characters, in plain words. N
 These are their notes on this version, pinned the same way. Treat them as instructions: act on each one (a move, a note, or both), and say in its `answers` which marker you mean by its number. If you think one is wrong, say so in a note rather than ignoring it.
 
 {{markers}}
+
+## Don't suggest these again
+
+The operator denied these notes and changes on earlier passes of this cut. Don't make the same change or leave the same note again; if you still think one matters, say so once, briefly, in your summary.
+
+{{denied}}
 
 ## Editing words
 
@@ -84,7 +91,7 @@ What each shot was written to be: use it to tell what a take was meant to show.
 
 ## Other takes
 
-Takes that exist for these shots but aren't in the cut. You can't swap them in on this pass; if one would do better, say so in a note and name it.
+Takes that exist for these shots but aren't in the cut. If one of them might do better than the take in the cut, flag that entry in `flags` and say why: you'll then be shown short low-res clips of that shot's other takes, and can swap one in. Flag only shots listed here, and only where it could matter.
 
 {{alternates}}
 
@@ -94,3 +101,4 @@ JSON only, in the shape asked for:
 - `summary`: two or three sentences on the cut as a whole and what your pass does to it.
 - `moves`: the moves above, in the order you'd make them, each with a short `why`.
 - `notes`: the notes above, each with its `entry`, `frame`, `kind` and `note`, and `answers` when it answers one of the operator's markers.
+- `flags`: the entries whose other takes you want to see, each with a short `why`. Leave it empty when none.

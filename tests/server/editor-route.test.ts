@@ -133,3 +133,125 @@ describe('the edit pass route, on the recorded reply', () => {
 		expect(cutsOf((await store.readProject(project.project_id))!.production)).toHaveLength(1);
 	});
 });
+
+/** The recorded reply with extra moves, hand-made in the same shape (E6, E7). */
+const variant = (extra: { moves?: unknown[]; flags?: unknown[] }) => JSON.stringify({ ...recordedReply, moves: [...recordedReply.moves, ...(extra.moves ?? [])], ...(extra.flags ? { flags: extra.flags } : {}) });
+
+describe('missing shots (E6)', () => {
+	const missing = {
+		op: 'insert', entry: 3, before: 4, why: 'We never see Kai find the drop.',
+		shot: { title: 'Kai finds the drop', size: 'CU', angle: 'high angle', subjects: ['Kai'], action: 'Kai lifts the grate and finds the bag.', location: 'chapel undercroft', duration_s: 2.5 }
+	};
+
+	test('an insert makes a slate entry in the copy and a board shot with its spec, nothing rendered', async () => {
+		const result = await run({ gemini: fakeGemini({ text: variant({ moves: [missing] }) }) });
+		expect(result.status).toBe(200);
+		const after = (await store.readProject(project.project_id))!;
+		const card = after.production.cards.find((c) => c.title === 'Kai finds the drop')!;
+		expect(card).toBeDefined();
+		expect(card.fit?.spec).toMatchObject({ size: 'CU', angle: 'high angle', subjects: ['Kai'], action: 'Kai lifts the grate and finds the bag.', duration_s: 4 });
+		expect(card.fit?.approved_at).toBeUndefined();
+		expect(card.duration_ms).toBe(2500);
+		expect(card.benched).toBeUndefined();
+		// In the scene of the entry it sits before, and off the spine.
+		const neighbour = after.production.cards.find((c) => c.card_id === cut.versions![0].entries[3].card_id)!;
+		expect(card.group_id).toBe(neighbour.group_id);
+		expect(after.production.links?.some((l) => l.from === card.card_id || l.to === card.card_id) ?? false).toBe(false);
+		// No take, no render: the shot is missing until one is made.
+		expect(after.production.assets.some((a) => a.card_id === card.card_id)).toBe(false);
+		expect(after.production.generations?.some((g) => g.card_id === card.card_id) ?? false).toBe(false);
+
+		const copy = cutsOf(after.production).find((c) => c.copied_from?.by === 'editor')!;
+		const at = copy.entries.findIndex((e) => e.card_id === card.card_id);
+		expect(copy.entries[at]).toMatchObject({ asset_id: `slate-${card.card_id}`, in_s: 0, out_s: 2.5 });
+		expect(copy.entries[at + 1].entry_id).toBe(cut.versions![0].entries[3].entry_id);
+		expect(markersOf(copy, 1).some((m) => m.kind === 'change' && m.note.startsWith('Missing shot “Kai finds the drop”'))).toBe(true);
+		// The operator's cut has no slate.
+		expect(cutsOf(after.production).find((c) => c.cut_id === cut.cut_id)!.entries.some((e) => e.card_id === card.card_id)).toBe(false);
+	});
+
+	test('an insert with no shot, or before an entry that is not there, is left out and said why', async () => {
+		const result = await run({ gemini: fakeGemini({ text: variant({ moves: [{ ...missing, shot: null }, { ...missing, before: 99 }] }) }) });
+		expect(result.status).toBe(200);
+		const after = (await store.readProject(project.project_id))!;
+		expect(after.production.cards.some((c) => c.title === 'Kai finds the drop')).toBe(false);
+		const copy = cutsOf(after.production).find((c) => c.copied_from?.by === 'editor')!;
+		expect(markersOf(copy, 1).filter((m) => m.note.startsWith('Not applied') && m.note.includes('Missing shot'))).toHaveLength(2);
+	});
+});
+
+describe('the second look: take swaps (E7)', () => {
+	/** Other takes for entries 23 and 5; only 23 is flagged. */
+	const addOther = async (entry: number, name: string) => {
+		const e = cut.versions![0].entries[entry - 1];
+		project = must(await gateway.handle({ command: 'add_take', project_id: project.project_id, expected_version: project.version, card_id: e.card_id, take: { asset_id: `alt-${entry}-${name.length}`, kind: 'video', name, url: `/api/projects/${project.project_id}/files/${name}`, mime_type: 'video/mp4', created_at: new Date().toISOString(), duration_s: 6 } })) as Project;
+	};
+	const twoLooks = (second: string) => {
+		const requests: Array<Parameters<GeminiClient['generate']>[0]> = [];
+		const gemini: GeminiClient = {
+			async generate(request) {
+				requests.push(request);
+				asked += 1;
+				if (requests.length === 1) return { text: variant({ flags: [{ entry: 23, why: 'The wide reads flat.' }, { entry: 1, why: 'No other takes; never sent.' }] }), usage: geminiUsage(replyBody as never), finish: 'STOP', body: replyBody };
+				return { text: second, usage: { input_tokens: 4_000, output_tokens: 1_000, thought_tokens: 500 }, finish: 'STOP', body: {} };
+			}
+		};
+		return { gemini, requests };
+	};
+	const clipped: string[] = [];
+	const clip: EditorDeps['clip'] = async (_root, _project, input) => { clipped.push(input.asset_id); return { ok: true, file: input.output }; };
+
+	beforeEach(async () => {
+		clipped.length = 0;
+		await addOther(23, 'School-encounter-wide-owner-source.mp4');
+		await addOther(23, 'School-encounter-wide-v2.mp4');
+		await addOther(5, 'Kai-shock-v2.mp4');
+	});
+
+	test('only the flagged shot’s other takes are clipped and shown; the swap names the take and leaves a change marker; both looks are logged', async () => {
+		const { gemini, requests } = twoLooks(JSON.stringify({ swaps: [{ entry: 23, take: 'School-encounter-wide-owner-source.mp4', why: 'Mara enters on a cleaner wide.' }] }));
+		const result = await run({ gemini, clip });
+		expect(result.status).toBe(200);
+		expect(requests).toHaveLength(2);
+		expect(clipped.toSorted()).toEqual(['alt-23-38', 'alt-23-28'].toSorted());
+		expect(requests[1].clips?.map((c) => c.label)).toEqual(expect.arrayContaining([expect.stringContaining('School-encounter-wide-owner-source.mp4')]));
+		expect(requests[1].clips?.some((c) => c.label.includes('Kai-shock'))).toBe(false);
+		expect(requests[1].video).toBeUndefined();
+		expect(requests[1].mediaResolution).toBe('MEDIA_RESOLUTION_LOW');
+
+		const after = (await store.readProject(project.project_id))!;
+		const copy = cutsOf(after.production).find((c) => c.copied_from?.by === 'editor')!;
+		const swappedEntry = copy.entries.find((e) => e.entry_id === cut.versions![0].entries[22].entry_id)!;
+		expect(swappedEntry.asset_id).toBe('alt-23-38');
+		expect(markersOf(copy, 1).some((m) => m.kind === 'change' && m.note.includes('to School-encounter-wide-owner-source.mp4: Mara enters'))).toBe(true);
+
+		const first = editorCost(geminiUsage(replyBody as never));
+		const second = editorCost({ input_tokens: 4_000, output_tokens: 1_000 });
+		expect(copy.edit_pass!.usd).toBeCloseTo(first + second, 9);
+		const [line] = await log.lines();
+		expect(line.usd).toBeCloseTo(first + second, 9);
+		expect(line.message).toContain('second look at 2 takes: 1 swap');
+	});
+
+	test('no flags, no second look; a swap to a take that is not the shot’s is left out', async () => {
+		const quiet = await run({ clip });
+		expect(quiet.status).toBe(200);
+		expect(asked).toBe(1);
+		expect(clipped).toHaveLength(0);
+
+		const { gemini } = twoLooks(JSON.stringify({ swaps: [{ entry: 23, take: 'Kai-shock-v2.mp4', why: 'wrong shot' }] }));
+		const result = await run({ gemini, clip });
+		expect(result.status).toBe(200);
+		const copies = cutsOf((await store.readProject(project.project_id))!.production).filter((c) => c.copied_from?.by === 'editor');
+		const copy = copies.at(-1)!;
+		expect(markersOf(copy, 1).some((m) => m.note.startsWith('Not applied') && m.note.includes('is not another take'))).toBe(true);
+	});
+
+	test('the price shown before a pass includes a second look when shots have other takes', async () => {
+		const quote = await handleEditorQuote(deps({ clip }), project.project_id, new URLSearchParams({ cut_id: cut.cut_id, version: '1' }));
+		const data = (quote.body as { data: { usd: number; second_look_usd: number } }).data;
+		expect(data.second_look_usd).toBeGreaterThan(0);
+		const without = await handleEditorQuote(deps(), project.project_id, new URLSearchParams({ cut_id: cut.cut_id, version: '1' }));
+		expect(data.usd).toBeCloseTo((without.body as { data: { usd: number } }).data.usd + data.second_look_usd, 9);
+	});
+});

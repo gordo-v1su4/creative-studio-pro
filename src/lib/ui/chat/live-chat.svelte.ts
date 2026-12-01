@@ -10,6 +10,8 @@ import { isLoglinesCard, type LoglinesCard } from '$lib/domain/logline-card';
 import { ui } from '$lib/ui/app-state.svelte';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 import { liveSteering } from '$lib/ui/live-steering.svelte';
+import { editorPass } from '$lib/ui/cut/editor-pass.svelte';
+import { editorAnswerCommentary, editorCopyFor, isEditorAsk, passEndCommentary } from '$lib/domain/live-editor';
 
 /**
  * Live chat in the browser (ADR 0014, ticket 6 #93 / V1S-571). One call at a time:
@@ -39,6 +41,10 @@ import { liveSteering } from '$lib/ui/live-steering.svelte';
  * second, and once it has held still for a second (and nothing plays) its line goes to the session with
  * `session.instructions.append`. "What's in this shot?" sends the frame on screen to the Agent (the look route), and
  * "find a better place to cut" the cut point (the cut route), whose trim is applied here as an undoable move.
+ *
+ * The Editor (Editor 10 #113 / V1S-590): when an edit pass ends, the voice is told at once (session-wide commentary);
+ * a question about the Editor's notes ("why did you drop 49?") goes to the Editor itself (`cuts/editor/ask`), and
+ * "keep that" / "deny that" are moves on the note under the playhead.
  */
 export type LiveState = 'off' | 'connecting' | 'on' | 'closing';
 
@@ -57,6 +63,8 @@ const DELEGATION_WAIT_MS = 200_000;
 const WATCH_WAIT_MS = 270_000;
 /** The browser stops waiting for the fast model a little after the server would (6 s); then the Agent has it. */
 const INTENT_WAIT_MS = 8000;
+/** The browser stops waiting for the Editor's answer a little after the server would (90 s). */
+const EDITOR_ASK_WAIT_MS = 100_000;
 /** How often what's on screen is read during a call. */
 const FOLLOW_TICK_MS = 250;
 
@@ -102,6 +110,8 @@ class LiveChat {
 	private followTimer: ReturnType<typeof setInterval> | null = null;
 	private openedLine: string | null = null;
 	private lines = 0;
+	/** Stops hearing edit passes end (set while a call is on). */
+	private unhearPass: (() => void) | null = null;
 
 	get warning() { return this.todayUsd >= this.warnUsd && this.warnUsd > 0; }
 
@@ -212,6 +222,8 @@ class LiveChat {
 		if (this.quietTimer) clearInterval(this.quietTimer);
 		if (this.followTimer) clearInterval(this.followTimer);
 		this.followTimer = null;
+		this.unhearPass?.();
+		this.unhearPass = null;
 		this.follow = null;
 		if (this.saveTimer) clearTimeout(this.saveTimer);
 		this.quietTimer = this.saveTimer = null;
@@ -240,7 +252,14 @@ class LiveChat {
 				this.state = 'on';
 				this.lastSpeechAt = Date.now();
 				// A job the Agent is still on isn't quiet: the call stays up however long it takes.
-				this.quietTimer = setInterval(() => { if (!this.working && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
+				// An edit pass running counts as a job too: the voice says when it ends.
+				this.quietTimer = setInterval(() => { if (!this.working && !editorPass.busy() && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
+				this.unhearPass?.();
+				this.unhearPass = editorPass.onEnd((end) => {
+					if (this.state !== 'on' || end.project_id !== this.projectId) return;
+					this.lastSpeechAt = Date.now();
+					this.send({ type: 'session.commentary.append', event_id: `csp_editor_${Date.now()}`, delegation_id: null, content: passEndCommentary(end) });
+				});
 				this.follow = followStart(this.openedLine, Date.now());
 				this.followTimer = setInterval(() => this.followTick(), FOLLOW_TICK_MS);
 				return;
@@ -330,6 +349,11 @@ class LiveChat {
 			const choice = loglineChoice(task);
 			const picked = choice === null ? null : await this.pickLogline(projectId, choice);
 			if (picked) return answer(picked);
+			// A question about the Editor's notes (Editor 10) goes to the Editor, when it has made a copy here.
+			const project = liveSteering.project();
+			if (isEditorAsk(task) && project?.project_id === projectId && editorCopyFor(project.production, screenNow.cut?.cut_id ?? null)) {
+				return answer(await this.askEditor(projectId, task));
+			}
 			// Pictures (tickets 9 and 13): a cut point ("find a better place to cut"), the frame on screen ("what's in
 			// this shot?"), or the stretch of the cut around the playhead ("let me watch it") go to the Agent as stills.
 			const screen = this.screen();
@@ -364,6 +388,23 @@ class LiveChat {
 		} finally {
 			this.working = Math.max(0, this.working - 1);
 			this.lastSpeechAt = Date.now();
+		}
+	}
+
+	/** The Editor's answer about its notes, as the voice is told it. */
+	private async askEditor(projectId: string, task: string): Promise<string> {
+		const cut = screenNow.stage === 'cut' ? screenNow.cut : null;
+		const playback = liveSteering.playback();
+		try {
+			const response = await fetch(`/api/projects/${projectId}/cuts/editor/ask`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(EDITOR_ASK_WAIT_MS),
+				body: JSON.stringify({ task, cut_id: cut?.cut_id ?? null, time_s: cut && playback?.surface === 'cut' ? Math.max(0, playback.time_s) : null })
+			});
+			const result = await response.json().catch(() => null) as { ok: boolean; data?: { answer: string; copy_name: string }; error?: { message: string } } | null;
+			if (!result?.ok || !result.data) return editorAnswerCommentary({ ok: false, error: result?.error?.message ?? `the request failed (${response.status})` });
+			return editorAnswerCommentary({ ok: true, copy_name: result.data.copy_name, answer: result.data.answer });
+		} catch (cause) {
+			return editorAnswerCommentary({ ok: false, error: (cause as { name?: string })?.name === 'TimeoutError' ? 'it took too long' : cause instanceof Error ? cause.message : String(cause) });
 		}
 	}
 

@@ -45,7 +45,8 @@ export function intentCatalog(state: SteerState): string {
 		shot && state.viewer ? `shot open in the viewer: ${shortName(shot.code)}${state.take_id ? `, take ${shot.takes.indexOf(state.take_id) + 1}` : ''}` : '',
 		playback ? `${playback.surface} ${playback.playing ? 'playing' : 'paused'} at ${clockOf(playback.time_s)} of ${clockOf(playback.length_s)}${playback.looping ? ', looping' : ''}${playback.muted ? ', muted' : ''}` : 'nothing playing',
 		playback?.picked?.length ? `${playback.picked.length} entries selected` : '',
-		state.undo ? `undo would undo ${state.undo.what}` : ''
+		state.undo ? `undo would undo ${state.undo.what}` : '',
+		state.editor_copy && state.editor_copy.cut_id === state.cut_id ? `the open cut is the Editor's copy, ${state.editor_copy.edit_pass?.notes ?? 0} notes` : ''
 	].filter(Boolean).join('; ');
 	const latest = latestCut(state.cuts);
 	const entries = playback?.entries ?? [];
@@ -67,7 +68,7 @@ export function intentSystem(): string {
 	return [
 		'You turn a film director\'s spoken words into moves in their editing app, or hand them to the Agent (the studio\'s writer and editor). Answer JSON only.',
 		`The moves:\n${steeringBrief()}`,
-		'Arguments: open_shot, open_scene and select_take take the code; go_to_stage the stage (${STAGES.map((stage) => stage.id).join(', ')}); select_take the take ("2" or "last"); seek to_s (seconds from the start) or by_s (seconds, negative goes back); select_entries from and to (entry numbers); loop and mute on (true turns it on: mute on silences, mute off brings the sound back); find_shot query (their words for the shot) and codes (the one code from the list that best fits, two only if torn between them, none if nothing fits); put_marker kind (note, change, technical or continuity: a bad render, morphing or artifacts is technical, a prop, wardrobe or screen direction that jumps is continuity) and note (what the marker says, in their words, or null). Leave every other argument null.',
+		'Arguments: open_shot, open_scene and select_take take the code; go_to_stage the stage (${STAGES.map((stage) => stage.id).join(', ')}); select_take the take ("2" or "last"); seek to_s (seconds from the start) or by_s (seconds, negative goes back); select_entries from and to (entry numbers); loop and mute on (true turns it on: mute on silences, mute off brings the sound back); find_shot query (their words for the shot) and codes (the one code from the list that best fits, two only if torn between them, none if nothing fits); put_marker kind (note, change, technical or continuity: a bad render, morphing or artifacts is technical, a prop, wardrobe or screen direction that jumps is continuity) and note (what the marker says, in their words, or null); answer_note action (keep, revert or deny). Leave every other argument null.',
 		[
 			'Rules:',
 			'- The words are transcribed speech, with fillers, repairs and earlier chat. Act on what they ask for now, at the end.',
@@ -80,6 +81,7 @@ export function intentSystem(): string {
 			'- Real work is for the Agent (agent true, no moves): writing or changing story, scenes or prompts; pitching loglines or ideas; judging whether something works ("let me watch it", "does this sequence work?"); looking at what\'s in a picture ("what\'s in this shot?"); a better cut point; questions about the story, the app or anything else; small talk.',
 			'- A move and real work in the same breath goes to the Agent whole (agent true, no moves).',
 			'- "Put a marker here", "mark this frame", "flag this: the cup jumps" is put_marker, at the playhead of the open cut.',
+			'- On the Editor\'s copy, "keep that", "deny that one", "revert that change", "no, reject it" is answer_note, on the Editor\'s note under the playhead. A question about the Editor\'s notes ("why did you drop 49?") is the Agent\'s.',
 			'- When unsure, it goes to the Agent.'
 		].join('\n')
 	].join('\n\n');
@@ -101,7 +103,7 @@ export const INTENT_SCHEMA = {
 			items: {
 				type: 'object',
 				additionalProperties: false,
-				required: ['name', 'code', 'stage', 'take', 'to_s', 'by_s', 'from', 'to', 'on', 'query', 'codes', 'kind', 'note'],
+				required: ['name', 'code', 'stage', 'take', 'to_s', 'by_s', 'from', 'to', 'on', 'query', 'codes', 'kind', 'note', 'action'],
 				properties: {
 					name: { type: 'string', enum: NAMES },
 					code: nullable('string'),
@@ -115,7 +117,8 @@ export const INTENT_SCHEMA = {
 					query: nullable('string'),
 					codes: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 2 },
 					kind: { type: ['string', 'null'], enum: [...MARKER_KINDS, null] },
-					note: nullable('string')
+					note: nullable('string'),
+					action: { type: ['string', 'null'], enum: ['keep', 'revert', 'deny', null] }
 				}
 			}
 		}
@@ -127,7 +130,7 @@ const moveSchema = z.object({
 	code: z.string().nullish(), stage: z.string().nullish(), take: z.union([z.string(), z.number()]).nullish(),
 	to_s: z.number().nullish(), by_s: z.number().nullish(), from: z.number().nullish(), to: z.number().nullish(),
 	on: z.boolean().nullish(), query: z.string().nullish(), codes: z.array(z.string()).nullish(),
-	kind: z.enum(MARKER_KINDS).nullish(), note: z.string().nullish()
+	kind: z.enum(MARKER_KINDS).nullish(), note: z.string().nullish(), action: z.enum(['keep', 'revert', 'deny']).nullish()
 });
 const answerSchema = z.object({ agent: z.boolean(), moves: z.array(moveSchema).max(6) });
 

@@ -32,11 +32,11 @@ const call = (name: SteeringCall['name'], args: Record<string, unknown> = {}): S
 const reason = (result: ReturnType<typeof steer>) => (result.ok ? null : result.reason);
 
 describe('the tool list holds only the moves', () => {
-	test('nineteen moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
-		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'find_shot', 'select_entries', 'loop', 'mute', 'latest_cut', 'put_marker', 'undo']);
+	test('twenty moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
+		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'find_shot', 'select_entries', 'loop', 'mute', 'latest_cut', 'put_marker', 'answer_note', 'undo']);
 		for (const tool of STEERING_TOOLS) expect(tool.type).toBe('function');
 		expect(JSON.stringify(STEERING_TOOLS)).not.toMatch(/render|notion|review room|higgsfield|credit/i);
-		expect(steeringBrief().split('\n')).toHaveLength(19);
+		expect(steeringBrief().split('\n')).toHaveLength(20);
 	});
 });
 

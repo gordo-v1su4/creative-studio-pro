@@ -13,8 +13,12 @@ export type GeminiRequest = {
 	model: string;
 	system: string;
 	text: string;
-	video: string;
-	responseJsonSchema: unknown;
+	/** The cut, as one mp4 (inline, or through the Files API when big). None for a text-only question (E10). */
+	video?: string;
+	/** Short low-res clips, each after a text label (E7: the other takes of a flagged shot). Always inline. */
+	clips?: Array<{ label: string; file: string }>;
+	/** JSON back in this shape; absent: plain text back. */
+	responseJsonSchema?: unknown;
 	mediaResolution?: 'MEDIA_RESOLUTION_LOW' | 'MEDIA_RESOLUTION_MEDIUM' | 'MEDIA_RESOLUTION_HIGH';
 };
 export type GeminiUsage = { input_tokens: number; output_tokens: number; thought_tokens: number };
@@ -26,19 +30,19 @@ export class GeminiError extends Error {}
 type Fetch = typeof fetch;
 
 /** The body sent to `generateContent` (kept apart so the recording and the tests see exactly what goes). */
-export function geminiBody(request: GeminiRequest, video: { inline: string } | { uri: string }) {
+export function geminiBody(request: GeminiRequest, video: { inline: string } | { uri: string } | null, clips: Array<{ label: string; inline: string }> = []) {
 	return {
 		systemInstruction: { parts: [{ text: request.system }] },
 		contents: [{
 			role: 'user',
 			parts: [
-				'inline' in video ? { inlineData: { mimeType: 'video/mp4', data: video.inline } } : { fileData: { mimeType: 'video/mp4', fileUri: video.uri } },
+				...(video ? ['inline' in video ? { inlineData: { mimeType: 'video/mp4', data: video.inline } } : { fileData: { mimeType: 'video/mp4', fileUri: video.uri } }] : []),
+				...clips.flatMap((clip) => [{ text: clip.label }, { inlineData: { mimeType: 'video/mp4', data: clip.inline } }]),
 				{ text: request.text }
 			]
 		}],
 		generationConfig: {
-			responseMimeType: 'application/json',
-			responseJsonSchema: request.responseJsonSchema,
+			...(request.responseJsonSchema ? { responseMimeType: 'application/json', responseJsonSchema: request.responseJsonSchema } : {}),
 			mediaResolution: request.mediaResolution ?? 'MEDIA_RESOLUTION_HIGH',
 			thinkingConfig: { thinkingLevel: 'high' }
 		}
@@ -84,12 +88,13 @@ export function createGeminiClient(apiKey: string, fetcher: Fetch = fetch): Gemi
 
 	return {
 		async generate(request, signal) {
-			const size = (await stat(request.video)).size;
-			const uploaded = size > INLINE_MAX ? await upload(request.video, size, signal) : null;
+			const size = request.video ? (await stat(request.video)).size : 0;
+			const uploaded = request.video && size > INLINE_MAX ? await upload(request.video, size, signal) : null;
 			try {
-				const video = uploaded ? { uri: uploaded.uri } : { inline: (await readFile(request.video)).toString('base64') };
+				const video = !request.video ? null : uploaded ? { uri: uploaded.uri } : { inline: (await readFile(request.video)).toString('base64') };
+				const clips = await Promise.all((request.clips ?? []).map(async (clip) => ({ label: clip.label, inline: (await readFile(clip.file)).toString('base64') })));
 				const response = await fetcher(`${BASE}/v1beta/models/${request.model}:generateContent`, {
-					method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(geminiBody(request, video))
+					method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(geminiBody(request, video, clips))
 				});
 				if (!response.ok) throw await failed(response, 'The Editor (Gemini)');
 				const body = (await response.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> }; finishReason?: string }>; usageMetadata?: Record<string, number> };
