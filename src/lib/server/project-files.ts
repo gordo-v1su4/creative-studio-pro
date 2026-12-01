@@ -29,7 +29,7 @@ export const MIME: Record<string, string> = {
 	'.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4'
 };
 
-export type FileLocation = { review_room: string } | { store_key: string };
+export type FileLocation = ({ review_room: string } | { store_key: string }) & { fallback?: FileLocation };
 
 /** Review Room's short-lived signed links for one version (GET /api/v1/versions/{id}/media). */
 export interface VersionMedia {
@@ -94,7 +94,9 @@ export function createFileLocator(read: (projectId: string) => Promise<{ product
 			}
 			for (const asset of project?.production.assets ?? []) {
 				const location = locateTake([asset], asset.url);
-				if (location) index.set(pathOf(asset.url), location);
+				// The take's own link wins; its moved bytes stand in when that link cannot be read.
+				const moved = index.get(pathOf(asset.url));
+				if (location) index.set(pathOf(asset.url), moved && 'store_key' in moved && 'review_room' in location ? { ...location, fallback: moved } : location);
 			}
 			entry = { stamp: current, index };
 			cache.set(projectId, entry);
@@ -244,13 +246,16 @@ export async function serveProjectFile(deps: ProjectFileDeps, input: { projectId
 	const localProxyFirst = want === 'proxy' && (await hasLocal());
 	if (location && !localProxyFirst) {
 		let remote: Response | null = null, failed = false;
-		try {
-			remote = 'review_room' in location
-				? await fromReviewRoom(deps, location.review_room, want, request, type, at)
-				: await fromStudioStore(deps, location.store_key, want, request, type, at);
-		} catch (cause) {
-			failed = true;
-			console.warn(`Media for ${path} could not be read from the server: ${cause instanceof Error ? cause.message : cause}`);
+		for (let where: FileLocation | undefined = location; where && !remote; where = where.fallback) {
+			try {
+				remote = 'review_room' in where
+					? await fromReviewRoom(deps, where.review_room, want, request, type, at)
+					: await fromStudioStore(deps, where.store_key, want, request, type, at);
+				failed = false;
+			} catch (cause) {
+				failed = true;
+				console.warn(`Media for ${path} could not be read from the server: ${cause instanceof Error ? cause.message : cause}`);
+			}
 		}
 		if (remote) return remote;
 		if (!(await hasLocal())) error(failed ? 502 : 404, failed ? 'The media server is not reachable' : 'File not found');

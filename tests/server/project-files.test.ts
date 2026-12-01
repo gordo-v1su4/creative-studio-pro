@@ -248,10 +248,18 @@ describe('files moved off the computer (#119) are found through stored_files', (
 		expect(await locate(PROJECT, base + 'trailer/pool/same bytes as a version.mp4')).toEqual({ review_room: versionMedia.versionId });
 	});
 	test("a take's own link wins over the moved file's", async () => {
-		expect(await locate(PROJECT, base + STORED)).toEqual({ review_room: versionMedia.versionId });
+		expect(await locate(PROJECT, base + STORED)).toEqual({ review_room: versionMedia.versionId, fallback: { store_key: KEY } });
 	});
 	test('an unknown path is still unknown', async () => {
 		expect(await locate(PROJECT, base + 'board/nowhere.mp4')).toBeNull();
+	});
+	test("a take's moved bytes stand in when Review Room refuses its version", async () => {
+		const { deps } = setup();
+		deps.locate = locate;
+		deps.media = createVersionMediaCache(async () => { throw new Error('Automation scope denied'); });
+		const response = await get(deps, STORED, { range: 'bytes=0-99' });
+		expect(response.status).toBe(206);
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES.slice(0, 100));
 	});
 	test('a moved file plays from the store with no files/ folder', async () => {
 		const { deps } = setup();
