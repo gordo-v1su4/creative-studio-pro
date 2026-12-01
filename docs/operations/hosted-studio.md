@@ -1,48 +1,60 @@
 # Hosted editable studio
 
-Vercel project `creative-studio-pro` in `gordo-v1su4s-projects` owns
-`studio.v1su4.com`. Production is a gateway, not the read-only watch-site build.
-Vercel Authentication must protect **all deployments**, including the production
-domain. The operator uses the existing GitHub-backed Vercel team account.
+`studio.v1su4.com` is the app itself, on the App VM, behind the App VM's Caddy edge (ADR 0017). The app signs the
+one operator in (email and password, a signed 30-day session cookie) and refuses everyone else: signed out, a page
+goes to `/sign-in` and an API call or a write gets 401. Only the built client assets (`/_app/…`, code with no
+data or keys) answer anyone, because adapter-node serves them before the app's hook. A push to `main`
+releases it ("Releasing" below). There is no Vercel in the path once the cut-over below is finished.
 
-The persistent adapter-node studio runs on App VM. Its ledger, Prep state,
-series cache and working files live outside the container image. Review Room
-remains the media upload destination and owns its RustFS bucket. Hosting does
-not automatically publish existing Prep files to Review Room. Workstation
-originals are preserved during migration.
+**Cut-over from Vercel (ADR 0017), each step on the operator's word, in order:**
+1. Add `CSP_OPERATOR_EMAIL`, `CSP_OPERATOR_PASSWORD` and `CSP_SESSION_SECRET` to the origin's `private.env`;
+   release this code. The origin still accepts the Vercel gateway's proof header, so nothing live changes. Check
+   sign-in on `https://studio-origin.v1su4.dev/sign-in`.
+2. Register the runner and the `production-app-vm` environment; land the deploy workflow on `main`; watch one run.
+   The runner runs as `gordo`, like the manual release: it must write `/opt/creative-studio-pro/releases/`
+   (archives and `.release.lock`, shared with `release-studio.sh`) and run `sudo -n docker`.
+3. Add `infra/studio/Caddyfile.studio` to the edge's Caddyfile and reload it. Confirm the origin's adapter-node
+   `ORIGIN` is exactly `https://studio.v1su4.com`; otherwise SvelteKit refuses the app's own form and upload POSTs.
+4. Point Porkbun's `studio` record at the home edge instead of Vercel, **DNS-only** (not through Cloudflare's
+   proxy: the sign-in throttle counts tries per visitor address, and behind a proxy every visitor shares one);
+   check sign-in on the domain.
+5. Remove the Vercel project and its `_vercel` TXT record, the `studio-origin.v1su4.dev` route, `vercel.json`,
+   `scripts/build-studio-gateway.ts`, the proof header in `studio-sign-in.ts` and `CSP_STUDIO_ORIGIN`; tighten
+   `release-on-vm.sh`'s domain check to the App VM's own answers.
+Where it stands is recorded in proxmox-home `docs/creative-studio-pro-hosting.md`.
 
-`scripts/build-studio-gateway.ts` reads protected build settings and emits private
-routing output: external rewrite, overwritten proof header, disabled caching.
-Never commit or share that generated output.
+The app's ledger, Prep state, series cache and working files live outside the container image. Review Room
+remains the media upload destination and owns its RustFS bucket. Hosting does not automatically publish existing
+Prep files to Review Room. Workstation originals are preserved during migration.
 
-Caching, decided 2026-11-23: Vercel's CDN stores nothing on any route. The
-signed-in browser may keep derived media only: a take's 480p proxy (`?proxy=1`),
-poster (`?poster=1`) and frame strip (`?strip=1`), and a picture's thumbnail
-(`?variant=`), each on a project file. On those requests the gateway leaves the
-origin's own `Cache-Control` in place (`private`, a day at most; an hour for
-thumbnails); errors carry no such header and are not kept. Pages, project data and
-original files stay `private, no-store`. Before this, every hover and every cut
-reopen downloaded its media again at 0.2–1.6 s a file. The origin requires the proof on
-**every** request, including media and writes. Missing credentials fail closed.
-Provider, Notion and Review Room keys belong only on the origin.
+Caching, decided 2026-11-23 (and kept by the origin since ADR 0017): nothing is kept on the way. The signed-in
+browser may keep derived media only: a take's 480p proxy (`?proxy=1`), poster (`?poster=1`) and frame strip
+(`?strip=1`), and a picture's thumbnail (`?variant=`), each on a project file. Those keep the app's own
+`Cache-Control` (`private`, a day at most; an hour for thumbnails); errors carry no such header and are not kept.
+Everything else (pages, project data, original files) gets `private, no-store` from the origin's hook. Before
+this, every hover and every cut reopen downloaded its media again at 0.2–1.6 s a file. Missing sign-in settings
+fail closed (503). Provider, Notion and Review Room keys live only on the origin.
 
-| Consumer setting | Canonical BWS record in hermes_keys |
+| Origin setting | Canonical BWS record in hermes_keys |
 | --- | --- |
-| Vercel `CSP_STUDIO_ORIGIN` | `CREATIVE_STUDIO_PRO_STUDIO_ORIGIN` |
-| Vercel/origin `CSP_OPERATOR_TOKEN` | existing `CREATIVE_STUDIO_PRO_OPERATOR_TOKEN` |
-| Origin `CSP_REQUIRE_GATEWAY` | `CREATIVE_STUDIO_PRO_REQUIRE_GATEWAY` |
-| Origin `CSP_PROJECT_ROOT` | `CREATIVE_STUDIO_PRO_HOSTED_PROJECT_ROOT` |
+| `CSP_OPERATOR_EMAIL` | none (not secret; the operator's email, as in Review Room) |
+| `CSP_OPERATOR_PASSWORD` | existing `PROXMOX_HOME_SHARED_OPERATOR_APP_PASSWORD` |
+| `CSP_SESSION_SECRET` | `CREATIVE_STUDIO_PRO_SESSION_SECRET` (new at cut-over step 1) |
+| `CSP_OPERATOR_TOKEN` (API bearer; Vercel proof until step 5) | existing `CREATIVE_STUDIO_PRO_OPERATOR_TOKEN` |
+| Vercel `CSP_STUDIO_ORIGIN` (until step 5) | `CREATIVE_STUDIO_PRO_STUDIO_ORIGIN` |
+| `CSP_REQUIRE_GATEWAY` (hosted: sign-in required) | `CREATIVE_STUDIO_PRO_REQUIRE_GATEWAY` |
+| `CSP_PROJECT_ROOT` | `CREATIVE_STUDIO_PRO_HOSTED_PROJECT_ROOT` |
 | Adapter-node `ORIGIN` | `CREATIVE_STUDIO_PRO_HOSTED_ORIGIN` |
-| Origin `CSP_OPERATOR_ID` | `CREATIVE_STUDIO_PRO_OPERATOR_ID` |
-| Origin `KIMI_API_BASE` | `CREATIVE_STUDIO_PRO_KIMI_API_BASE` |
-| Origin `KIMI_MODEL` | `CREATIVE_STUDIO_PRO_KIMI_MODEL` |
-| Origin `CSP_REVIEW_ROOM_URL` | `CREATIVE_STUDIO_PRO_REVIEW_ROOM_URL` |
-| Origin `CSP_SPLITTER_URL` | `CREATIVE_STUDIO_PRO_SPLITTER_URL` |
-| Origin `SPLITTER_APP_ACCESS_PIN` | existing `STACK_STRUCTURE_IMAGE_SPLITTER_ACCESS_CODE` |
-| Origin `BODY_SIZE_LIMIT` | `CREATIVE_STUDIO_PRO_BODY_SIZE_LIMIT` |
-| Origin/local `CSP_MEDIA_GATEWAY_URL` | existing `PROXMOX_HOME_MEDIA_API_PUBLIC_BASE_URL` |
-| Origin/local `CSP_MEDIA_GATEWAY_TOKEN` | existing `PROXMOX_HOME_MEDIA_API_TOKEN` |
-| Origin/local `CSP_MEDIA_GATEWAY_BUCKET` | `CREATIVE_STUDIO_PRO_MEDIA_GATEWAY_BUCKET` |
+| `CSP_OPERATOR_ID` | `CREATIVE_STUDIO_PRO_OPERATOR_ID` |
+| `KIMI_API_BASE` | `CREATIVE_STUDIO_PRO_KIMI_API_BASE` |
+| `KIMI_MODEL` | `CREATIVE_STUDIO_PRO_KIMI_MODEL` |
+| `CSP_REVIEW_ROOM_URL` | `CREATIVE_STUDIO_PRO_REVIEW_ROOM_URL` |
+| `CSP_SPLITTER_URL` | `CREATIVE_STUDIO_PRO_SPLITTER_URL` |
+| `SPLITTER_APP_ACCESS_PIN` | existing `STACK_STRUCTURE_IMAGE_SPLITTER_ACCESS_CODE` |
+| `BODY_SIZE_LIMIT` | `CREATIVE_STUDIO_PRO_BODY_SIZE_LIMIT` |
+| `CSP_MEDIA_GATEWAY_URL` (origin/local) | existing `PROXMOX_HOME_MEDIA_API_PUBLIC_BASE_URL` |
+| `CSP_MEDIA_GATEWAY_TOKEN` (origin/local) | existing `PROXMOX_HOME_MEDIA_API_TOKEN` |
+| `CSP_MEDIA_GATEWAY_BUCKET` (origin/local) | `CREATIVE_STUDIO_PRO_MEDIA_GATEWAY_BUCKET` |
 
 Reference uploads, attachments and generated Prep sheets use the existing RustFS
 image pipeline. Character and location working sheets are PNG, downscaled to a
@@ -78,7 +90,7 @@ selections. The script reports original and medium-thumbnail byte totals.
 
 Build an exact commit with `infra/studio/Dockerfile`; exclude secrets and data.
 Do not set `VERCEL` or `CSP_PUBLIC_SITE=1` on the origin. Local behavior is
-unchanged when `CSP_REQUIRE_GATEWAY` is unset.
+unchanged when `CSP_REQUIRE_GATEWAY` is unset: a local copy has no sign-in.
 
 App VM owns `/opt/creative-studio-pro/compose.yaml`, mode-600 `private.env`, and
 the dedicated `data/` bind mount. Compose project `creative-studio-pro` binds
@@ -95,27 +107,32 @@ Roll back the image without replacing its persistent data volume.
 
 ## Releasing
 
-Two halves, one commit. The gateway (Vercel) redeploys by itself on every push
-to `main`. The app (the origin on App VM) is released by hand, on the operator's
-word each time:
+A push to `main` releases the app (`.github/workflows/deploy-app-vm.yml`, once cut-over step 2 is done). The job
+runs on this repository's own runner on the App VM (label `creative-studio-pro-production`, environment
+`production-app-vm`, `main` only), so no credential is stored in GitHub. It archives the exact commit into
+`/opt/creative-studio-pro/releases/` and runs `scripts/release-on-vm.sh`, which matches the checksum, builds the
+image, keeps the running image as `rollback-<its commit>`, switches `:production`, and checks health, an anonymous
+401 from the origin, and the signed-out domain (API 401, a page 302 to sign-in). If a check fails it puts the
+previous image back and the run fails, red in GitHub's Actions tab. It never touches `data/`. Pushing to `main` is
+on the operator's word, every time.
+
+By hand (the runner is down, or a re-release), on the operator's word:
 
 ```bash
 scripts/release-studio.sh <commit>
 ```
 
-The commit must be on `origin/main`, so both halves run the same code. The
-script archives it, copies it over Tailscale SSH (`gordo@app-vm`; override with
-`CSP_RELEASE_HOST`), matches the checksum, builds the image on the VM, keeps the
-running image as `rollback-<its commit>`, switches `:production`, and waits for
-healthy and an anonymous 401. It never touches `data/`.
+The commit must be on `origin/main`. It copies the archive over Tailscale SSH (`gordo@app-vm`; override with
+`CSP_RELEASE_HOST`) and runs that commit's own `release-on-vm.sh` there. Tailscale SSH often asks for an
+additional check first (about every 12 hours); the script then stops with "cannot reach … nothing was released":
+run `ssh gordo@app-vm true`, open the link it prints, approve, and run it again. Read the script's own exit code,
+not a piped one: `… | tail` hides a failed release. A commit that is already the production image is a no-op.
 
-Tailscale SSH often asks for an additional check first (about every 12 hours). The script then stops with "cannot
-reach … nothing was released": run `ssh gordo@app-vm true`, open the link it prints, approve, and run it again. Read
-the script's own exit code, not a piped one: `… | tail` hides a failed release.
+Roll back by hand: `sudo docker tag creative-studio-pro:rollback-<commit> creative-studio-pro:production && sudo
+docker compose up -d` in `/opt/creative-studio-pro`.
 
-Afterwards: check the change in a signed-in browser on the custom domain, then
-record both release identities in `proxmox-home/docs/creative-studio-pro-hosting.md`
-(pull that repo first). A gateway-only push is recorded there too, as such.
+Afterwards: check the change in a signed-in browser on the custom domain, then record the release in
+`proxmox-home/docs/creative-studio-pro-hosting.md` (pull that repo first).
 
 Provider errors the origin answers with 502 reach the browser as the edge's own
 HTML page, not the app's JSON; a screen that calls such a route must cope with
@@ -124,7 +141,7 @@ an answer that is not JSON.
 ## Project data is separate from a code release
 
 The hosted App VM store is authoritative for production work. Git branches,
-commits and Vercel deployments carry application code, not the ignored workstation
+commits and releases carry application code, not the ignored workstation
 `data/projects/` directory. A local dev session writes a separate ledger and media
 tree; it does not synchronize those changes to the hosted store. Use the hosted
 app for production story, Board, shot, take and cut edits. Local development must

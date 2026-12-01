@@ -1,10 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-
-/**
- * Derived media the browser may keep: a take's 480p proxy, poster and frame strip, and a picture's thumbnail.
- * Each is asked for with one of these query keys on a project file (see the files route).
- */
-export const KEPT_MEDIA_QUERIES = ['proxy', 'poster', 'strip', 'variant'] as const;
+import { KEPT_MEDIA_QUERIES } from '../src/lib/server/studio-sign-in';
 
 /** Build routing only. Project data and provider credentials never enter this deployment. */
 export function studioGatewayConfig(origin: string, token: string) {

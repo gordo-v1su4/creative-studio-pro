@@ -1,0 +1,38 @@
+name: Deploy to App VM
+
+# A push to main releases Hosted Studio (studio.v1su4.com) on the App VM (ADR 0017), the way Review Room,
+# Beatsmaxxer and Stack deploy. It runs on this repository's own runner on the App VM, so no credential leaves the VM
+# and none is stored in GitHub. Pushing to main stays on the operator's word, every time.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: creative-studio-pro-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, creative-studio-pro-production]
+    timeout-minutes: 40
+    environment:
+      name: production-app-vm
+      url: https://studio.v1su4.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Archive the exact commit
+        id: archive
+        run: |
+          sha="${GITHUB_SHA::7}"
+          git archive --format=tar -o "/opt/creative-studio-pro/releases/$sha.tar" "$GITHUB_SHA"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "sum=$(sha256sum "/opt/creative-studio-pro/releases/$sha.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Build, switch, verify (rolls back on a failed check)
+        run: bash scripts/release-on-vm.sh "${{ steps.archive.outputs.sha }}" "${{ steps.archive.outputs.sum }}" /opt/creative-studio-pro

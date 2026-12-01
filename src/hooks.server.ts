@@ -1,7 +1,7 @@
 import type { Handle } from '@sveltejs/kit';
 import { isPublicSite } from '$lib/server/public-site';
 import { env } from '$env/dynamic/private';
-import { guardStudioGateway } from '$lib/server/studio-gateway';
+import { guardHostedStudio, hostedCacheControl } from '$lib/server/studio-sign-in';
 
 /**
  * Public mode: the same app, deployed for visitors (on Vercel, or with CSP_PUBLIC_SITE=1), is read-only.
@@ -12,8 +12,16 @@ import { guardStudioGateway } from '$lib/server/studio-gateway';
 const PUBLIC_PATHS = [/^\/watch(?:\/|$)/, /^\/api\/public(?:\/|$)/, /^\/_app\//, /^\/favicon\.[a-z]+$/, /^\/robots\.txt$/];
 
 export const handle: Handle = async ({ event, resolve }) => {
-	const denied = guardStudioGateway(event.request, env.CSP_REQUIRE_GATEWAY === '1', env.CSP_OPERATOR_TOKEN);
-	if (denied) return denied;
+	const hosted = env.CSP_REQUIRE_GATEWAY === '1';
+	const answered = await guardHostedStudio(event.request, {
+		required: hosted,
+		gatewayToken: env.CSP_OPERATOR_TOKEN,
+		email: env.CSP_OPERATOR_EMAIL,
+		password: env.CSP_OPERATOR_PASSWORD,
+		sessionSecret: env.CSP_SESSION_SECRET
+	});
+	if (answered) return answered;
+	if (hosted) return hostedCacheControl(event.url, await resolve(event));
 	if (!isPublicSite()) return resolve(event);
 	const { pathname } = event.url;
 	if (pathname === '/') return new Response(null, { status: 302, headers: { location: '/watch' } });
