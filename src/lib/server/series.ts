@@ -42,7 +42,9 @@ export const seriesRecordSchema = z.looseObject({
 		asset_id: z.string(), version_id: z.string(), version: z.number().int().positive(), code: z.string(), file_name: z.string(),
 		mime_type: z.string(), width: z.number().int().positive(), height: z.number().int().positive(), uploaded_at: z.string(),
 		/** Drift 07 (V1S-509): the full-size file this 2K was scaled from, kept beside the series (`referenceSourcePath`); never sent or attached. */
-		source_image: z.object({ folder: z.string(), file_name: z.string(), mime_type: z.string(), width: z.number().int().positive(), height: z.number().int().positive() }).optional()
+		source_image: z.object({ folder: z.string(), file_name: z.string(), mime_type: z.string(), width: z.number().int().positive(), height: z.number().int().positive(),
+			/** ADR 0016: where the full-size file sits in the studio store (absent on ones kept on disk before #117). */
+			store_key: z.string().max(300).optional() }).optional()
 	})).optional(),
 	/** The episode length to plan for: 10, 15 or 30 minutes. */
 	runtime_min: z.number().int().positive().max(120),

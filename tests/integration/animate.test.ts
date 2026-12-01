@@ -51,7 +51,10 @@ async function setup(still: { width: number; height: number }, credits = 15) {
 	const deps: AnimateDeps = {
 		gateway, store, projectRoot: root, generator: fake.generator,
 		probe: async () => ({ width: 854, height: 480, duration_s: 5 }),
-		download: async () => new Uint8Array([0, 0, 0, 24])
+		download: async () => new Uint8Array([0, 0, 0, 24]),
+		// A finished render lands in the studio store (ADR 0016); here, a map.
+		studio: (() => { const objects = new Map<string, Uint8Array>(); return { put: async (key: string, bytes: Uint8Array) => { objects.set(key, bytes); }, read: async (key: string) => (objects.has(key) ? new Response(objects.get(key) as BlobPart) : null), delete: async (key: string) => { objects.delete(key); } }; })(),
+		testCopy: true
 	};
 	return { deps, fake, project: saved.data, projectId, store };
 }

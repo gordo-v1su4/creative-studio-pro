@@ -104,6 +104,21 @@ describe('Drift 07: keep the full-size sheet, send 2K (V1S-509)', () => {
 		expect(await readFile((await reviewRoomReferenceFiles(deps)(kai))!, 'utf8')).toBe('2K PNG');
 	});
 
+	test('with the studio store set up, the full-size file goes there, not to a folder on this computer (ADR 0016)', async () => {
+		const { deps, store } = await setup();
+		sized(deps, { '.jpg': { width: 4096, height: 2304 } });
+		const put: Array<{ key: string; bytes: Uint8Array; type: string }> = [];
+		deps.studio = { put: async (key, bytes, type) => { put.push({ key, bytes, type }); }, read: async () => null, delete: async () => {} };
+		deps.testCopy = true;
+		const out = await uploadReference(deps, 's1', { page_id: 'r1', file_name: 'Kai_Hoodie_Santana_4k.jpg', bytes: new Uint8Array([4, 0, 9, 6]) });
+		expect(out.ok).toBeTrue();
+		const file = (await store.read('s1'))!.reference_files!.r1;
+		expect(put).toEqual([{ key: file.source_image!.store_key!, bytes: new Uint8Array([4, 0, 9, 6]), type: 'image/jpeg' }]);
+		expect(file.source_image).toMatchObject({ file_name: 'Kai_Hoodie_Santana_4k.jpg', store_key: expect.stringMatching(/^tests\/media-uploads\/\d{4}\/\d{2}_\d{2}\/[0-9a-f]{64}\/original\.jpg$/) });
+		expect(referenceSourcePath(deps.sourceDir, file)).toBeNull();
+		expect(existsSync(deps.sourceDir)).toBeFalse();
+	});
+
 	test('a sheet already at 2K is sent unchanged and nothing extra is kept', async () => {
 		const { deps, store, sent } = await setup();
 		const scaled = sized(deps, { '.png': { width: 2048, height: 1152 } });
