@@ -813,7 +813,13 @@ export const projectSchema = z.object({
 		status: 'empty', title: '', logline: '', premise: '', theme: '', cards: [], assets: [], updated_at: null
 	}),
 	/** Agent model provider override + lock (V1S-117). Never holds keys. */
-	agent_model: projectAgentModelSchema.default({ override: null, locked_at: null, history: [] })
+	agent_model: projectAgentModelSchema.default({ override: null, locked_at: null, history: [] }),
+	/**
+	 * Files that once lived in this project's `files/` folder, and where their bytes are now (#119, ADR 0016): path
+	 * under `files/` → a studio-store key, or `rr:<version id>` for bytes Review Room already holds. The media route
+	 * reads them from there once the folder is gone. Absent on projects that never kept files on a computer.
+	 */
+	stored_files: z.record(z.string().max(1000), z.string().regex(/^(rr:[a-z0-9]{8,64}|(tests\/)?media-uploads\/\d{4}\/\d{2}_\d{2}\/[0-9a-f]{64}\/original\.[a-z0-9]{1,8})$/)).optional()
 });
 
 export const Project = {
@@ -1000,6 +1006,8 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.scene_text_refreshed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.target_length_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.take_stored.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	// #119: the project's old files/ folder moved off the computer; stored_files says where each file is now.
+	z.object({ type: z.literal('project.files_stored.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.shot_references_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	// Trailer House: seeds, logline rounds, the pick and its blueprint.
 	z.object({ type: z.literal('project.trailer_house_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),

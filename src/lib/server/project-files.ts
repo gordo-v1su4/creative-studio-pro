@@ -79,7 +79,7 @@ export function locateTake(assets: readonly ProductionAsset[], fileUrl: string):
  * Folding a ledger is costly and a seeking player asks many times a second, so each project's address → location
  * index is kept until its ledger changes (`stamp` is the ledger's mtime, or null when there is no project).
  */
-export function createFileLocator(read: (projectId: string) => Promise<{ production: { assets: ProductionAsset[] } } | null>, stamp: (projectId: string) => Promise<number | null>) {
+export function createFileLocator(read: (projectId: string) => Promise<{ production: { assets: ProductionAsset[] }; stored_files?: Record<string, string> } | null>, stamp: (projectId: string) => Promise<number | null>) {
 	const cache = new Map<string, { stamp: number; index: Map<string, FileLocation> }>();
 	return async (projectId: string, fileUrl: string): Promise<FileLocation | null> => {
 		const current = await stamp(projectId);
@@ -88,6 +88,10 @@ export function createFileLocator(read: (projectId: string) => Promise<{ product
 		if (entry?.stamp !== current) {
 			const project = await read(projectId);
 			const index = new Map<string, FileLocation>();
+			// Files moved off this computer (#119): `rr:<version id>` or a studio-store key, by path under files/.
+			for (const [path, where] of Object.entries(project?.stored_files ?? {})) {
+				index.set(`/api/projects/${projectId}/files/${path}`, where.startsWith('rr:') ? { review_room: where.slice(3) } : { store_key: where });
+			}
 			for (const asset of project?.production.assets ?? []) {
 				const location = locateTake([asset], asset.url);
 				if (location) index.set(pathOf(asset.url), location);

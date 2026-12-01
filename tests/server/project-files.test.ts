@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import versionMedia from '../fixtures/review-room/version-media.json';
 import type { ProductionAsset } from '../../src/lib/domain/schemas';
-import { createVersionMediaCache, locateTake, serveProjectFile, type ProjectFileDeps } from '../../src/lib/server/project-files';
+import { createFileLocator, createVersionMediaCache, locateTake, serveProjectFile, type ProjectFileDeps } from '../../src/lib/server/project-files';
 import type { StudioStore } from '../../src/lib/server/studio-store';
 import { createDerivedMaker } from '../../src/lib/server/studio-derived';
 import { CLIP, memoryStore } from '../helpers/studio-store-fake';
@@ -228,5 +228,36 @@ describe('locating a take by its file address', () => {
 		expect(locateTake(assets, base + STORED)).toEqual({ review_room: versionMedia.versionId });
 		expect(locateTake([{ ...assets[1], url: base + encodeURI(UNSTORED) + '?v=2' }], base + UNSTORED)).toEqual({ store_key: KEY });
 		expect(locateTake(assets, base + 'board/only-on-disk.mp4')).toBeNull();
+	});
+});
+
+describe('files moved off the computer (#119) are found through stored_files', () => {
+	const project = {
+		production: { assets: [take('linked', base + encodeURI(STORED), { review_room: { asset_id: versionMedia.assetId, version_id: versionMedia.versionId, version: 1, code: 'BLR_TR130_DRP_0010' } })] },
+		stored_files: {
+			'prep/made/Mara sheet.png': KEY.replace('.mp4', '.png'),
+			'trailer/pool/same bytes as a version.mp4': `rr:${versionMedia.versionId}`,
+			[STORED]: KEY
+		}
+	};
+	const locate = createFileLocator(async () => project, async () => 1);
+	test('a file that is not a take gets its store key, encoded address or not', async () => {
+		expect(await locate(PROJECT, base + encodeURI('prep/made/Mara sheet.png'))).toEqual({ store_key: KEY.replace('.mp4', '.png') });
+	});
+	test('bytes Review Room already holds point at that version', async () => {
+		expect(await locate(PROJECT, base + 'trailer/pool/same bytes as a version.mp4')).toEqual({ review_room: versionMedia.versionId });
+	});
+	test("a take's own link wins over the moved file's", async () => {
+		expect(await locate(PROJECT, base + STORED)).toEqual({ review_room: versionMedia.versionId });
+	});
+	test('an unknown path is still unknown', async () => {
+		expect(await locate(PROJECT, base + 'board/nowhere.mp4')).toBeNull();
+	});
+	test('a moved file plays from the store with no files/ folder', async () => {
+		const { deps } = setup();
+		deps.locate = locate;
+		const response = await get(deps, 'trailer/pool/same bytes as a version.mp4', { 'sec-fetch-dest': 'video' });
+		expect(response.status).toBe(302);
+		expect(response.headers.get('location')).toBe(versionMedia.original.url);
 	});
 });
