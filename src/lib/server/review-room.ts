@@ -13,6 +13,26 @@ export class ReviewRoomError extends Error {
 	constructor(readonly status: number, message: string) { super(message); }
 }
 
+/**
+ * #122: Review Room keeps one kind of media per shot asset (its first take sets it) and refuses the other kind at
+ * `POST /api/v1/uploads` ("Upload class does not match"). The rule here: a take of the other kind is not uploaded at
+ * all. It stays an unstored take in the studio store, on the same shot on the board, carrying this message. No
+ * companion asset and no second code, so each shot keeps one name.
+ */
+export class MediaKindMismatch extends ReviewRoomError {
+	constructor(readonly assetCode: string, holdsVideo: boolean) {
+		super(409, holdsVideo ? `${assetCode} holds videos in Review Room, so this still stays in the studio` : `${assetCode} holds stills in Review Room, so this video stays in the studio`);
+	}
+}
+const isVideo = (mimeType: string) => mimeType.startsWith('video/');
+
+/** The refusal a take of `type` would meet on shot `assetCode`, read from a changes feed since 0; null when it fits. */
+export function kindMismatch(feed: ChangeFeed | null, assetCode: string, type: string): MediaKindMismatch | null {
+	const asset = feed?.assets.find((entry) => entry.assetCode === assetCode && !entry.copiedFromAssetId);
+	const held = asset && feed!.versions.find((entry) => entry.assetId === asset.assetId);
+	return held && isVideo(held.mimeType) !== isVideo(type) ? new MediaKindMismatch(assetCode, isVideo(held.mimeType)) : null;
+}
+
 /** A stable Idempotency-Key for one operation: same series + folder + body → same key on every retry. */
 export const idempotencyKey = (...parts: string[]) => `csp-${createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 48)}`;
 
@@ -91,6 +111,10 @@ export function createReviewRoomClient(config: ReviewRoomConfig) {
 		async setReviewStatus(assetId: string, status: 'awaiting_review' | 'in_progress' | 'needs_changes' | 'approved'): Promise<void> {
 			await request('PUT', `/api/v1/assets/${encodeURIComponent(assetId)}/review-status`, { status }, idempotencyKey('review-status', assetId, crypto.randomUUID()));
 		},
+		/** #122: one version's own Original filename (review-room-svelte#39); other versions and the pick are untouched. */
+		async setVersionOriginalFilename(versionId: string, originalFilename: string) {
+			return request<{ versionId: string; assetId: string; originalFilename: string }>('PUT', `/api/v1/versions/${encodeURIComponent(versionId)}/original-filename`, { originalFilename }, idempotencyKey('original-filename', versionId, originalFilename));
+		},
 		async setVersionExcluded(versionId: string, excluded: boolean): Promise<void> {
 			await request('PUT', `/api/v1/versions/${encodeURIComponent(versionId)}/exclusion`, { excluded }, idempotencyKey('exclusion', versionId, crypto.randomUUID()));
 		},
@@ -113,7 +137,7 @@ export type ReviewRoomClient = ReturnType<typeof createReviewRoomClient>;
 export interface ChangeFeed {
 	cursor: string;
 	assets: Array<{ assetId: string; folderId: string | null; assetCode: string | null; title: string; currentVersionId: string | null; misfiled: boolean; copiedFromAssetId: string | null; updatedAt: number; status?: 'awaiting_review' | 'in_progress' | 'needs_changes' | 'approved' }>;
-	versions: Array<{ versionId: string; assetId: string; version: number; isCurrent: boolean; processingState: string; mimeType: string; createdAt: number; excluded?: boolean }>;
+	versions: Array<{ versionId: string; assetId: string; version: number; isCurrent: boolean; processingState: string; mimeType: string; createdAt: number; excluded?: boolean; originalFilename?: string | null }>;
 	removedAssets: Array<{ assetId: string; mergedIntoAssetId: string | null; reason: string }>;
 }
 
@@ -148,12 +172,16 @@ export function creativeMetadata(input: Record<string, unknown>): Record<string,
 
 /**
  * Upload one take (V1S-276): begin by shot code (an existing shot gets its next version), PUT the original and
- * a JPEG poster to the signed URLs, complete, find the new version in the changes feed, write its metadata,
- * and set it current when it is the pick. Returns where it lives in Review Room.
+ * a JPEG poster to the signed URLs, complete, find the new version in the changes feed, write its metadata and
+ * its own Original filename, and set it current when it is the pick. Returns where it lives in Review Room.
  */
 export async function uploadTake(client: ReviewRoomClient, take: TakeUpload): Promise<{ assetId: string; versionId: string; version: number }> {
 	const sha256 = createHash('sha256').update(take.bytes).digest('hex');
-	const before = await client.changes(take.projectId, 0).then((feed) => feed.cursor).catch(() => '0');
+	const known = await client.changes(take.projectId, 0).catch(() => null);
+	const before = known?.cursor ?? '0';
+	// A take of the other kind from what the shot's asset holds is refused by Review Room; do not begin it (#122).
+	const mismatch = kindMismatch(known, take.assetCode, take.type);
+	if (mismatch) throw mismatch;
 	const begun = await client.beginUpload({ projectId: take.projectId, folderId: take.folderId, assetCode: take.assetCode, name: take.name, type: take.type, size: take.bytes.byteLength, sha256, keepCurrentVersion: !take.makeCurrent }, idempotencyKey('upload', take.projectId, take.assetCode, sha256));
 	await client.putSigned(begun.url, take.bytes, take.type);
 	await client.putSigned(begun.posterUrl, take.poster, 'image/jpeg');
@@ -163,6 +191,9 @@ export async function uploadTake(client: ReviewRoomClient, take: TakeUpload): Pr
 	const version = latest(await client.changes(take.projectId, before)) ?? latest(await client.changes(take.projectId, 0));
 	if (!version) throw new ReviewRoomError(502, `Uploaded ${take.assetCode}, but its new version is not in the changes feed yet`);
 	await client.putMetadata(version.versionId, creativeMetadata(take.metadata));
+	// The upload's name already lands on a new version; setting it again also covers a retry that settled on an
+	// older version, and is a no-op when the name is the same (#122).
+	await client.setVersionOriginalFilename(version.versionId, take.name);
 	if (take.makeCurrent && !version.isCurrent) await client.setCurrentVersion(done.assetId, version.versionId, idempotencyKey('current', done.assetId, version.versionId));
 	return { assetId: done.assetId, versionId: version.versionId, version: version.version };
 }

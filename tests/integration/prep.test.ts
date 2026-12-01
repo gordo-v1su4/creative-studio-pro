@@ -487,7 +487,7 @@ describe('Drift 07: a Prep sheet larger than 2K (V1S-509)', () => {
 		const client = {
 			beginUpload: async () => ({ sessionId: 's', url: 'u', posterUrl: 'p', assetId: 'a1' }),
 			putSigned: async (url: string, bytes: Uint8Array) => { if (url === 'u') sent.push(bytes); },
-			completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), putMetadata: async () => {}, setCurrentVersion: async () => {},
+			completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), setVersionOriginalFilename: async () => ({}), putMetadata: async () => {}, setCurrentVersion: async () => {},
 			changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] })
 		} as never;
 		const root = join(deps.projectRoot, '..');
@@ -630,7 +630,7 @@ describe('#120: a trailer reaches its series the way Prep does, so its sheets ta
 		const calls: string[] = [];
 		const client = {
 			beginUpload: async (input: { assetCode: string; folderId: string }) => { calls.push(`begin ${input.assetCode} ${input.folderId}`); return { sessionId: 's', url: 'u', posterUrl: 'p', assetId: 'a1' }; },
-			putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), putMetadata: async () => {}, setCurrentVersion: async () => {},
+			putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), setVersionOriginalFilename: async () => ({}), putMetadata: async () => {}, setCurrentVersion: async () => {},
 			changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] })
 		} as never;
 		const root = join(deps.projectRoot, '..');

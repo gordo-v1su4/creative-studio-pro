@@ -29,7 +29,7 @@ async function setup(folders: Record<string, string> = { 'refs:characters': 'f-c
 	const client = {
 		changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] }),
 		beginUpload: async (input: { assetCode: string; folderId: string }) => { calls.push(`begin ${input.assetCode} ${input.folderId}`); return { sessionId: 's', url: 'u', posterUrl: 'p', assetId: 'a1' }; },
-		putSigned: async (url: string, bytes: Uint8Array) => { if (url === 'u') sent.push(bytes); }, completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), putMetadata: async () => {}, setCurrentVersion: async () => {},
+		putSigned: async (url: string, bytes: Uint8Array) => { if (url === 'u') sent.push(bytes); }, completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), setVersionOriginalFilename: async () => ({}), putMetadata: async () => {}, setCurrentVersion: async () => {},
 		versionMedia: async () => ({ original: { url: 'https://x/o.png', mimeType: 'image/png', sizeBytes: 1, expiresAt: 0 }, poster: null }),
 		download: async () => { calls.push('download'); return new Uint8Array([7]); }
 	} as unknown as ReviewRoomClient;

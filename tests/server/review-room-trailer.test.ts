@@ -106,7 +106,7 @@ test('a connected trailer stores exported cuts as versions of BLR_TR110_TRL01 in
 		folders: async () => folders,
 		createFolder: async (_: string, title: string, parentFolderId: string) => { const f = { id: 'deliv', title, parentFolderId, ownedByCaller: true }; folders.push(f); return f; },
 		beginUpload: async (input: { folderId: string; assetCode: string }) => { uploads.push(input); return { sessionId: 's', url: 'u', posterUrl: 'pu' }; },
-		putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a' }),
+		putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a' }), setVersionOriginalFilename: async () => ({}),
 		changes: async () => ({ cursor: '1', assets: [], removedAssets: [], versions: [{ versionId: 'v', assetId: 'a', version: uploads.length, isCurrent: true }] }),
 		setCurrentVersion: async () => {}, putMetadata: async () => {}
 	};
