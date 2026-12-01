@@ -42,3 +42,6 @@ app-settings.json.*.tmp
 # Agent worktrees
 .claude/worktrees/
 
+
+# Live chat cost ledger (local, per machine)
+data/live-chat-ledger.json
