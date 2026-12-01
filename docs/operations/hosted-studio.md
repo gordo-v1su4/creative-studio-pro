@@ -9,9 +9,29 @@ the container against its listener, send the operator token as `x-csp-gateway` i
 `main` releases it ("Releasing" below). Until 2026-12-01 the domain was a Vercel gateway with Vercel Authentication;
 proxmox-home `docs/creative-studio-pro-hosting.md` records the cut-over.
 
-The app's ledger, Prep state, series cache and working files live outside the container image. Review Room
-remains the media upload destination and owns its RustFS bucket. Hosting does not automatically publish existing
-Prep files to Review Room. Workstation originals are preserved during migration.
+The app's ledger, Prep state and series cache live outside the container image, under
+`/opt/creative-studio-pro/data`. **No computer keeps media** (ADR 0016, #119): a take on a coded shot is in Review
+Room, and every other file is in the studio store (the app's RustFS bucket, through the media gateway). A project's
+old `files/` folder was moved off the App VM on 2026-12-01: each of its paths is recorded in the project's
+`stored_files` (ledger event `project.files_stored.v1`) as a studio-store key or the Review Room version holding the
+same bytes, and the media route serves it from there. `scripts/media-off-computers.ts` (report / move / verify) and
+`scripts/media-proof.ts` (every take, poster, strip and moved file asked for over HTTP with byte ranges) did it; run
+them again, bundled, inside the container if a `files/` folder reappears. Posters, strips and playback copies are
+made into the studio store on first ask (#118); `video-posters/`, `video-proxies/`, `video-strips/` and
+`reference-variants/` are no longer kept. Hosting does not automatically publish existing Prep files to Review Room.
+
+**A test copy holds no media.** A copy on the Mac or the PC runs with a project's JSON only (`ledger.jsonl`,
+`prep.json`, `canvas-layout.json`); it reads takes from Review Room and other files from the studio store through
+the same route, and anything it adds goes under the bucket's `tests/` prefix. On 2026-12-01 every file in the Mac's
+and the PC's `data/projects/*/files` whose sha256 Review Room or the studio store holds was deleted, with their
+poster/strip/proxy caches. Files found only on one computer were kept for the operator: 16 TR110 files on the Mac
+(65 MB) and 790 on the PC (4.4 GB, mostly the TR100 pool's `trailer/hf-1080p-review-2026-11-21`, `new-renders`,
+`refs` and inboxes). The App VM's old folders sit renamed as `files.aside-20261201` (and
+`video-*.aside-20261201`, `reference-variants.aside-20261201`) until their removal on 2026-12-08.
+
+Server tools that still write or read a project's `files/` on disk (Prep made/checks/references/intake, sound and
+effects, editor and counter-cut clips, slates, split shots, stills, teaser renders, previous frame) are not yet moved:
+they recreate a `files/` folder for new work and cannot open moved files.
 
 Caching, decided 2026-11-23 (set by the origin's hook since ADR 0017): nothing is kept on the way. The signed-in
 browser may keep derived media only: a take's 480p proxy (`?proxy=1`), poster (`?poster=1`) and frame strip
