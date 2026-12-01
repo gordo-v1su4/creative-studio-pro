@@ -38,6 +38,7 @@ import { fileAfterLanding } from '$lib/server/higgsfield-autofile';
 import { createNotionApi } from '$lib/server/notion';
 import { ReferenceVariantCache } from '$lib/server/reference-variants';
 import { createStudioStore, type StudioStore } from '$lib/server/studio-store';
+import { createDerivedMaker, derivedFolderOf, isVideoKey, type DerivedMaker } from '$lib/server/studio-derived';
 import { createFileLocator, createVersionMediaCache, type ProjectFileDeps } from '$lib/server/project-files';
 import { normalizeReferenceSheet } from '$lib/server/reference-sheet';
 
@@ -378,6 +379,26 @@ export function getProjectFileDeps(): ProjectFileDeps {
 		media: client && createVersionMediaCache((versionId) => client.versionMedia(versionId)),
 		store: getStudioStore(),
 		fetch,
-		variants: getReferenceVariants()
+		variants: getReferenceVariants(),
+		derived: getDerivedMaker(),
+		testCopy: isTestCopy()
 	});
+}
+
+let derivedMaker: DerivedMaker | null | undefined;
+/** Makes posters, strips and playback copies into the studio store (ADR 0016, #118); null without a store. */
+export function getDerivedMaker(): DerivedMaker | null {
+	if (derivedMaker !== undefined) return derivedMaker;
+	const store = getStudioStore();
+	return (derivedMaker = store && createDerivedMaker(store));
+}
+
+/**
+ * Call when a file lands in the studio store at `key` (its `original.<ext>`): a video gets its poster, strip and
+ * playback copy made once beside it, in the background. Anything else, or no store, does nothing.
+ */
+export function makeDerived(key: string, bytes: Uint8Array): Promise<void> {
+	const maker = getDerivedMaker();
+	if (!maker || !isVideoKey(key)) return Promise.resolve();
+	return maker.derive(derivedFolderOf(key), async () => bytes).then(() => undefined, (cause) => console.warn(`Poster, strip or playback copy pending for ${key}: ${cause instanceof Error ? cause.message : cause}`));
 }

@@ -6,6 +6,8 @@ import versionMedia from '../fixtures/review-room/version-media.json';
 import type { ProductionAsset } from '../../src/lib/domain/schemas';
 import { createVersionMediaCache, locateTake, serveProjectFile, type ProjectFileDeps } from '../../src/lib/server/project-files';
 import type { StudioStore } from '../../src/lib/server/studio-store';
+import { createDerivedMaker } from '../../src/lib/server/studio-derived';
+import { CLIP, memoryStore } from '../helpers/studio-store-fake';
 
 /**
  * The media route plays from the server (ADR 0016, #116): a stored take from Review Room, an unstored take from the
@@ -133,6 +135,81 @@ describe('an unstored take streams from the studio store', () => {
 	test('no poster beside it yet is a 404, not a disk write', async () => {
 		const { deps } = setup();
 		expect((await get(deps, UNSTORED, {}, '?poster=1')).status).toBe(404);
+	});
+});
+
+describe('posters, strips and playback copies are made once and kept in the studio store (#118)', () => {
+	const RR_SHA = 'b9185fd360226e46cbb3d85605501ad17205354d01b3cc65d30175ea5b99b3f2';
+	const FOLDER = KEY.replace('original.mp4', '');
+	const STORED_FOLDER = `tests/media-derived/${RR_SHA}/`;
+	function withMaker() {
+		const memory = memoryStore({ [KEY]: CLIP });
+		const fetch = (async (input: string | URL | Request) => {
+			const url = String(input);
+			if (url === versionMedia.original.url) return new Response(CLIP as BodyInit, { headers: { 'content-type': 'video/mp4' } });
+			if (url === versionMedia.poster.url) return new Response(new Uint8Array([0xff, 0xd8]), { headers: { 'content-type': 'image/jpeg' } });
+			throw new Error(`unexpected fetch ${url}`);
+		}) as typeof globalThis.fetch;
+		const deps: ProjectFileDeps = {
+			projectRoot: root,
+			locate: async (_project, fileUrl) => locateTake(assets, fileUrl),
+			media: createVersionMediaCache(async () => versionMedia, () => versionMedia.original.expiresAt - 600_000),
+			store: memory.store, fetch, variants: null, derived: createDerivedMaker(memory.store), testCopy: true
+		};
+		return { deps, ...memory };
+	}
+	const settle = async (memory: { puts: string[] }, count: number) => {
+		for (let tries = 0; tries < 200 && memory.puts.length < count; tries++) await Bun.sleep(25);
+	};
+
+	test('an unstored take: the poster is made with its strip and playback copy, and a second ask makes nothing', async () => {
+		const memory = withMaker();
+		const poster = await get(memory.deps, UNSTORED, { 'sec-fetch-dest': 'image' }, '?poster=1');
+		expect(poster.status).toBe(200);
+		expect(poster.headers.get('content-type')).toBe('image/jpeg');
+		expect(memory.puts.sort()).toEqual([`${FOLDER}poster.jpg`, `${FOLDER}proxy.mp4`, `${FOLDER}strip.jpg`]);
+		for (const query of ['?poster=1', '?strip=1']) expect((await get(memory.deps, UNSTORED, {}, query)).status).toBe(200);
+		const proxy = await get(memory.deps, UNSTORED, { range: 'bytes=0-99' }, '?proxy=1');
+		expect(proxy.status).toBe(206);
+		expect(proxy.headers.get('content-type')).toBe('video/mp4');
+		expect(memory.reads.at(-1)).toEqual({ key: `${FOLDER}proxy.mp4`, range: 'bytes=0-99' });
+		expect(memory.puts).toHaveLength(3);
+	});
+
+	test('an unstored take asked for its playback copy first plays the original while the copy is made', async () => {
+		const memory = withMaker();
+		const first = await get(memory.deps, UNSTORED, { range: 'bytes=0-9' }, '?proxy=1');
+		expect(first.status).toBe(206);
+		expect(memory.reads.at(-1)?.key).toBe(KEY);
+		await settle(memory, 3);
+		expect(memory.puts).toContain(`${FOLDER}proxy.mp4`);
+		await get(memory.deps, UNSTORED, { range: 'bytes=0-9' }, '?proxy=1');
+		expect(memory.reads.at(-1)?.key).toBe(`${FOLDER}proxy.mp4`);
+	});
+
+	test('a stored take keeps Review Room\'s poster and gets the strip and playback copy it lacks, under its sha256', async () => {
+		const memory = withMaker();
+		const poster = await get(memory.deps, STORED, { 'sec-fetch-dest': 'image' }, '?poster=1');
+		expect(poster.headers.get('location')).toBe(versionMedia.poster.url);
+		const strip = await get(memory.deps, STORED, { 'sec-fetch-dest': 'image' }, '?strip=1');
+		expect(strip.status).toBe(200);
+		expect(memory.puts.sort()).toEqual([`${STORED_FOLDER}proxy.mp4`, `${STORED_FOLDER}strip.jpg`]);
+		expect((await get(memory.deps, STORED, {}, '?strip=1')).status).toBe(200);
+		const proxy = await get(memory.deps, STORED, { 'sec-fetch-dest': 'video', range: 'bytes=0-' }, '?proxy=1');
+		expect(proxy.status).toBe(206);
+		expect(memory.puts).toHaveLength(2);
+	});
+
+	test('a trimmed clip\'s poster (t=) is made once from the playback copy and kept by its in-point', async () => {
+		const memory = withMaker();
+		await get(memory.deps, STORED, {}, '?strip=1');
+		const first = await get(memory.deps, STORED, { 'sec-fetch-dest': 'image' }, '?poster=1&t=1.5');
+		expect(first.status).toBe(200);
+		expect(memory.puts.at(-1)).toBe(`${STORED_FOLDER}poster-1.5.jpg`);
+		const count = memory.puts.length;
+		expect((await get(memory.deps, STORED, { 'sec-fetch-dest': 'image' }, '?poster=1&t=1.5')).status).toBe(200);
+		expect((await get(memory.deps, UNSTORED, {}, '?poster=1&t=1.5')).status).toBe(200);
+		expect(memory.puts.slice(count)).toEqual([`${FOLDER}poster-1.5.jpg`]);
 	});
 });
 

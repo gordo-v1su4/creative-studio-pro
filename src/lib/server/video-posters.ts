@@ -9,11 +9,13 @@ import { runFfmpeg } from './ffmpeg';
  */
 const WIDTH = 640;
 
+/** Write the poster of `input` (a file path) at `at` seconds to `output`. */
+export async function makePoster(input: string, output: string, at = 0): Promise<void> {
+	// Seek before the input (fast); a clip shorter than `at` falls back to its first frame.
+	await runFfmpeg(['-y', '-v', 'error', '-ss', String(at), '-i', input, '-frames:v', '1', '-vf', `scale=${WIDTH}:-2`, '-q:v', '5', output], 30_000)
+		.catch(() => runFfmpeg(['-y', '-v', 'error', '-i', input, '-frames:v', '1', '-vf', `scale=${WIDTH}:-2`, '-q:v', '5', output], 30_000));
+}
+
 export async function videoPoster(file: string, cacheDir: string, at = 0): Promise<Buffer> {
-	const target = await derivedFile(file, cacheDir, 'jpg', { at, width: WIDTH }, async (output) => {
-		// Seek before the input (fast); a clip shorter than `at` falls back to its first frame.
-		await runFfmpeg(['-y', '-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-vf', `scale=${WIDTH}:-2`, '-q:v', '5', output], 30_000)
-			.catch(() => runFfmpeg(['-y', '-v', 'error', '-i', file, '-frames:v', '1', '-vf', `scale=${WIDTH}:-2`, '-q:v', '5', output], 30_000));
-	});
-	return readFile(target);
+	return readFile(await derivedFile(file, cacheDir, 'jpg', { at, width: WIDTH }, (output) => makePoster(file, output, at)));
 }

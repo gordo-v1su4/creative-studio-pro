@@ -17,13 +17,18 @@ export const proxyCacheDir = (projectRoot: string) => join(dirname(projectRoot),
 
 /** The proxy for a video file, made now if it is missing or out of date. */
 export function videoProxy(file: string, cacheDir: string): Promise<string> {
-	return derivedFile(file, cacheDir, 'mp4', { height: PROXY_HEIGHT }, (output) => runFfmpeg([
-		'-y', '-v', 'error', '-i', file,
+	return derivedFile(file, cacheDir, 'mp4', { height: PROXY_HEIGHT }, (output) => makeProxy(file, output));
+}
+
+/** Write the playback copy of `input` (a file path) to `output`. */
+export function makeProxy(input: string, output: string): Promise<void> {
+	return runFfmpeg([
+		'-y', '-v', 'error', '-i', input,
 		'-map', '0:v:0', '-map', '0:a:0?',
 		'-vf', `scale=-2:'min(${PROXY_HEIGHT},ih)'`,
 		'-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-g', '12', '-keyint_min', '12', '-sc_threshold', '0',
 		'-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', output
-	], 300_000));
+	], 300_000);
 }
 
 /** Start a proxy in the background (on ingest); a failure only means it is made on first request instead. */

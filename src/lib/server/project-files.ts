@@ -10,6 +10,7 @@ import { proxyCacheDir, videoProxy } from '$lib/server/video-proxies';
 import { videoStrip } from '$lib/server/video-strips';
 import { referenceImageSize, type ReferenceVariantCache } from '$lib/server/reference-variants';
 import { besideKey, type StudioStore } from '$lib/server/studio-store';
+import { derivedFolderOf, storedDerivedFolder, storedTakeSha, type DerivedMaker, type DerivedName } from '$lib/server/studio-derived';
 
 /**
  * The media route `GET /api/projects/[projectId]/files/[...path]` (ADR 0016, #116). The address a take is played at
@@ -17,8 +18,9 @@ import { besideKey, type StudioStore } from '$lib/server/studio-store';
  *   1. a stored take (Review Room version) plays from Review Room's presigned original, poster from the same reply;
  *   2. an unstored take (studio-store key) streams from the studio store;
  *   3. a local file under `<root>/<projectId>/files/`, while it still exists, is the fallback.
- * Byte ranges pass through every path so the players and the GPU decoder can seek. Nothing here writes media to disk
- * except the old local poster/strip/proxy derivatives, made only from a local file.
+ * Byte ranges pass through every path so the players and the GPU decoder can seek. Posters, strips and playback
+ * copies of a take on the server are read from the studio store, or made there on first ask (`studio-derived.ts`,
+ * #118); nothing here writes media to disk except the old local derivatives, made only from a local file.
  */
 
 export const MIME: Record<string, string> = {
@@ -43,6 +45,10 @@ export interface ProjectFileDeps {
 	store: StudioStore | null;
 	fetch: typeof fetch;
 	variants: ReferenceVariantCache | null;
+	/** Makes posters, strips and playback copies into the studio store; without it a missing one is a 404. */
+	derived?: DerivedMaker | null;
+	/** A copy that is not Hosted Studio writes its stored takes' derived files under the store's `tests/`. */
+	testCopy?: boolean;
 }
 
 const pathOf = (url: string) => {
@@ -115,31 +121,79 @@ function relay(upstream: Response, type: string, cache: string): Response {
 	return new Response(upstream.body, { status: upstream.status, headers });
 }
 
+/** What a stored take gets in the studio store: Review Room makes its poster, not these. */
+const STORED_DERIVED: readonly DerivedName[] = ['proxy.mp4', 'strip.jpg'];
+
+const still = (bytes: Uint8Array) => new Response(bytes as BodyInit, { headers: { 'content-type': 'image/jpeg', 'content-length': String(bytes.byteLength), 'cache-control': 'private, max-age=86400' } });
+
+/** A derived still from the store, or made now (once) and handed back. */
+async function derivedStill(deps: ProjectFileDeps, folder: string, at: number, source: () => Promise<Uint8Array>, names?: readonly DerivedName[], name: 'poster.jpg' | 'strip.jpg' = 'poster.jpg'): Promise<Response | null> {
+	if (!deps.store) return null;
+	if (at > 0) return deps.derived ? still(await deps.derived.posterAt(folder, at, source)) : null;
+	const kept = await deps.store.read(folder + name);
+	if (kept) return relay(kept, 'image/jpeg', 'private, max-age=86400');
+	if (!deps.derived) return null;
+	const made = (await deps.derived.derive(folder, source, names))[name];
+	if (made) return still(made);
+	const raced = await deps.store.read(folder + name); // made by a request that was already under way
+	return raced && relay(raced, 'image/jpeg', 'private, max-age=86400');
+}
+
+/** The playback copy from the store; when there is none yet it is started in the background and null is returned. */
+async function derivedProxy(deps: ProjectFileDeps, folder: string, range: string | null, source: () => Promise<Uint8Array>, names?: readonly DerivedName[]): Promise<Response | null> {
+	const proxy = deps.store && (await deps.store.read(folder + 'proxy.mp4', range));
+	if (proxy) return relay(proxy, 'video/mp4', 'private, max-age=86400');
+	void deps.derived?.derive(folder, source, names).catch((cause) => console.warn(`Playback copy pending for ${folder}: ${cause instanceof Error ? cause.message : cause}`));
+	return null;
+}
+
 async function fromReviewRoom(deps: ProjectFileDeps, versionId: string, want: Want, request: Request, type: string, at: number): Promise<Response | null> {
-	if (!deps.media || want === 'strip') return null;
-	if (want === 'poster' && at > 0) return null;
+	if (!deps.media) return null;
 	const media = await deps.media.get(versionId);
-	const link = want === 'poster' ? media.poster?.url : media.original.url;
-	if (!link) return null;
-	if (isMediaElement(request)) return redirect(link);
+	if (want === 'poster' && at === 0 && media.poster) return isMediaElement(request) ? redirect(media.poster.url) : relayLink(deps, media.poster.url, request, 'image/jpeg');
+	// The strip, the playback copy and a trimmed poster are ours, kept in the studio store under the file's sha256.
+	const sha = storedTakeSha(media.original.url);
+	const folder = sha && deps.store ? storedDerivedFolder(sha, deps.testCopy ?? true) : null;
+	const source = async () => {
+		// Asked for again when the work starts: a queued job may outlive the link it was queued with.
+		const upstream = await deps.fetch((await deps.media!.get(versionId)).original.url);
+		if (!upstream.ok) throw new Error(`Review Room media answered ${upstream.status}`);
+		return new Uint8Array(await upstream.arrayBuffer());
+	};
+	if (want === 'poster') return folder ? derivedStill(deps, folder, at, source, ['poster.jpg']) : null;
+	if (want === 'strip') return folder ? derivedStill(deps, folder, 0, source, STORED_DERIVED, 'strip.jpg') : null;
+	if (want === 'proxy' && folder) {
+		const proxy = await derivedProxy(deps, folder, request.headers.get('range'), source, STORED_DERIVED);
+		if (proxy) return proxy;
+	}
+	// The original (and, until its playback copy is made, the proxy request too).
+	if (isMediaElement(request)) return redirect(media.original.url);
+	return relayLink(deps, media.original.url, request, media.original.mimeType || type);
+}
+
+async function relayLink(deps: ProjectFileDeps, link: string, request: Request, type: string): Promise<Response> {
 	const range = request.headers.get('range');
 	const upstream = await deps.fetch(link, { headers: range ? { range } : {} });
 	if (!upstream.ok && upstream.status !== 416) { await upstream.body?.cancel(); throw new Error(`Review Room media answered ${upstream.status}`); }
-	return relay(upstream, want === 'poster' ? 'image/jpeg' : media.original.mimeType || type, 'private, max-age=300');
+	return relay(upstream, type, 'private, max-age=300');
 }
 
 async function fromStudioStore(deps: ProjectFileDeps, key: string, want: Want, request: Request, type: string, at: number): Promise<Response | null> {
 	if (!deps.store) return null;
+	const store = deps.store;
 	const range = request.headers.get('range');
-	if (want === 'poster' || want === 'strip') {
-		if (want === 'poster' && at > 0) return null;
-		const still = await deps.store.read(besideKey(key, want === 'poster' ? 'poster.jpg' : 'strip.jpg'));
-		return still && relay(still, 'image/jpeg', 'private, max-age=86400');
-	}
-	// Until a playback copy sits beside the original (made on arrival, #118), the original plays in its place.
-	const proxy = want === 'proxy' ? await deps.store.read(besideKey(key, 'proxy.mp4'), range) : null;
-	if (proxy) return relay(proxy, 'video/mp4', 'private, max-age=86400');
-	const original = await deps.store.read(key, range);
+	const folder = derivedFolderOf(key);
+	const source = async () => {
+		const original = await store.read(key);
+		if (!original) throw new Error(`No original at ${key}`);
+		return new Uint8Array(await original.arrayBuffer());
+	};
+	if (want === 'poster') return derivedStill(deps, folder, at, source);
+	if (want === 'strip') return derivedStill(deps, folder, 0, source, undefined, 'strip.jpg');
+	// Until a playback copy sits beside the original, the original plays in its place.
+	const proxy = want === 'proxy' ? await derivedProxy(deps, folder, range, source) : null;
+	if (proxy) return proxy;
+	const original = await store.read(key, range);
 	// Keys are content-addressed: the bytes behind one never change.
 	return original && relay(original, type, 'private, max-age=86400, immutable');
 }
