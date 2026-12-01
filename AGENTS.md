@@ -113,7 +113,12 @@ secret-like names (`…KEY/TOKEN/PIN/SECRET/PASSWORD`) also go in the env → BW
 table of the Hermes vault note `04-Projects/Creative Studio Pro/README.md`, and
 proxmox-home documents where it is and how it works. `bun run check:env` checks
 the names (never values); it runs as the git pre-commit hook (`.githooks`, set by
-`bun install`) and as a Claude Code Stop hook.
+`bun install`) and as a Claude Code Stop hook. Look in `.env.local` before asking
+the operator for a key; to fetch one from BWS, run from the repo root:
+`node ~/Documents/Github/proxmox-home/shared/bin/agent-secrets.mjs run --secret=NAME -- python3 scripts/env-from-bws.py NAME`.
+Where BWS keeps a value under another name, pass `APP_NAME=BWS_NAME` (e.g.
+`KIMI_API_BASE=CREATIVE_STUDIO_PRO_KIMI_API_BASE`); the vault note's "Additional
+origin mappings" lists them.
 
 ## Agent skills
 
