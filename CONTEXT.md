@@ -287,7 +287,7 @@ The folders for one series (series, then episode, then scene) that this app crea
 _Avoid_: Folder structure, hierarchy
 
 **Locked folder**:
-A Review Room folder that belongs to a series tree; media can be added inside it there, but it cannot be renamed, moved or deleted there.
+A Review Room folder that belongs to a series tree, shown yellow there; media can be added inside it there, but it cannot be renamed, moved or deleted there. Every other change inside it (a new version, a delete, a rename) comes from this app, through its sync or the drift check.
 _Avoid_: Read-only folder, synced folder
 
 **Shot code**:

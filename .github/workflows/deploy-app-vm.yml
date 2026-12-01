@@ -16,7 +16,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Nothing deploys unless the tests and the type check pass on this exact commit. It runs on the same self-hosted
+  # runner, so it costs no GitHub minutes (the hosted CI in ci.yml stays paused).
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, creative-studio-pro-production]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install, test, type-check
+        run: |
+          export PATH="$HOME/.bun/bin:$PATH"
+          bun install --frozen-lockfile
+          bun test
+          bun run check
+
   deploy:
+    needs: verify
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, creative-studio-pro-production]
     timeout-minutes: 40

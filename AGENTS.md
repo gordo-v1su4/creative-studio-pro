@@ -55,7 +55,8 @@ needs no ticket; anything built from a spec does (below).
    Each ticket is published to **both** GitHub and Linear
    (`docs/agents/issue-tracker.md`).
 3. The thread that made the tickets becomes the **orchestrator**. It builds
-   nothing itself, and it is the only thread that merges into `ux-streamline`.
+   nothing itself, and it is the only thread that merges into `ux-streamline`
+   and the only one that pushes `main` (a push to `main` is a release).
    Small tickets on the same files are condensed into one, or worked as a chain
    in one session (a commit and a tracker update per ticket); a session per
    ticket is for real slices. Tickets that touch the same files run one after
@@ -103,7 +104,8 @@ at their own pane size too, and leave the app on the stage it was on.
 
 **Publishing.** A push to `main` releases the app on the App VM, which serves
 `studio.v1su4.com` and signs the operator in itself (ADR 0017). Watch the run in
-GitHub Actions ("Deploy to App VM"); by hand only as a fallback:
+GitHub Actions ("Deploy to App VM"; it deploys only after the tests and the
+type check pass on the runner); by hand only as a fallback:
 `docs/operations/hosted-studio.md`, "Releasing".
 
 Backend and hosting URLs come from environment variables in `.env.local`
