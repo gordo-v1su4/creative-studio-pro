@@ -1,0 +1,14 @@
+{
+  "versionId": "mh799k2hk3pwqcf3cfbwdw9geh8js686",
+  "assetId": "m97arfszvsbr6heqcywkkxzy258jsjgt",
+  "original": {
+    "url": "https://s3.v1su4.dev/review-room-svelte/assets/ks7d3aqsgbrpz030qvkvha5rtd8ge2pm/videos/b9185fd360226e46cbb3d85605501ad17205354d01b3cc65d30175ea5b99b3f2/original.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=REDACTED&X-Amz-Date=20261201T045000Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Signature=REDACTED",
+    "mimeType": "video/mp4",
+    "sizeBytes": 1816232,
+    "expiresAt": 1796101426824
+  },
+  "poster": {
+    "url": "https://s3.v1su4.dev/review-room-svelte/assets/ks7d3aqsgbrpz030qvkvha5rtd8ge2pm/videos/b9185fd360226e46cbb3d85605501ad17205354d01b3cc65d30175ea5b99b3f2/poster.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=REDACTED&X-Amz-Date=20261201T045000Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Signature=REDACTED",
+    "expiresAt": 1796101426824
+  }
+}

@@ -329,6 +329,8 @@ export const productionAssetSchema = z.object({
 	grid: z.object({ url: z.string().max(2000), panel: z.number().int().nonnegative().max(23) }).optional(),
 	/** Series takes stored in Review Room (V1S-276, ADR 0001): the shot's asset, this take's version, its v### and shot code. */
 	review_room: z.object({ asset_id: z.string().max(64), version_id: z.string().max(64), version: z.number().int().positive(), code: z.string().max(40) }).optional(),
+	/** An unstored take's file in the studio store (ADR 0016): its object key there. `url` stays the address the app plays it at. */
+	store_key: z.string().regex(/^(tests\/)?media-uploads\/\d{4}\/\d{2}_\d{2}\/[0-9a-f]{64}\/original\.[a-z0-9]{1,8}$/).optional(),
 	/** What the take shows and how much it moves (shot tags), for planning a cut. */
 	tags: shotTagsSchema.optional(),
 	/** Generated takes: the provider's job id and what was asked for (Finalize and source info read these). */

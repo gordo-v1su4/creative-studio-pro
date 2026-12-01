@@ -1,5 +1,5 @@
 import { createGeminiClient } from '$lib/server/gemini';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { EditorRunLog, type EditorDeps } from '$lib/server/editor';
 import { burnCounterCut, clipTake } from '$lib/server/counter-cut';
 import { env } from '$env/dynamic/private';
@@ -37,6 +37,8 @@ import type { FilingDeps } from '$lib/server/higgsfield-filing';
 import { fileAfterLanding } from '$lib/server/higgsfield-autofile';
 import { createNotionApi } from '$lib/server/notion';
 import { ReferenceVariantCache } from '$lib/server/reference-variants';
+import { createStudioStore, type StudioStore } from '$lib/server/studio-store';
+import { createFileLocator, createVersionMediaCache, type ProjectFileDeps } from '$lib/server/project-files';
 import { normalizeReferenceSheet } from '$lib/server/reference-sheet';
 
 /**
@@ -348,4 +350,34 @@ export async function getAnimateDeps(): Promise<AnimateDeps> {
 			return new Uint8Array(await response.arrayBuffer());
 		}
 	};
+}
+
+let studioStore: StudioStore | null | undefined;
+/** The studio store (ADR 0016), through the media gateway that already writes this app's bucket; null when unset. */
+export function getStudioStore(): StudioStore | null {
+	if (studioStore !== undefined) return studioStore;
+	const gatewayUrl = env.CSP_MEDIA_GATEWAY_URL?.trim(), token = env.CSP_MEDIA_GATEWAY_TOKEN?.trim(), bucket = env.CSP_MEDIA_GATEWAY_BUCKET?.trim();
+	return (studioStore = gatewayUrl && token && bucket ? createStudioStore({ gatewayUrl, token, bucket }) : null);
+}
+
+/** A copy that is not Hosted Studio (no sign-in gateway in front) is a test copy: it writes under the store's `tests/`. */
+export function isTestCopy(): boolean {
+	return env.CSP_REQUIRE_GATEWAY !== '1';
+}
+
+let projectFileDeps: ProjectFileDeps | null = null;
+/** The media route's sources: Review Room for stored takes, the studio store for unstored ones, then the local file. */
+export function getProjectFileDeps(): ProjectFileDeps {
+	if (projectFileDeps) return projectFileDeps;
+	const root = getProjectRoot();
+	const reviewRoom = getReviewRoomConfig();
+	const client = reviewRoom && createReviewRoomClient(reviewRoom);
+	return (projectFileDeps = {
+		projectRoot: root,
+		locate: createFileLocator((id) => getProjectStore().readProject(id), (id) => stat(joinPath(root, id, 'ledger.jsonl')).then((info) => info.mtimeMs, () => null)),
+		media: client && createVersionMediaCache((versionId) => client.versionMedia(versionId)),
+		store: getStudioStore(),
+		fetch,
+		variants: getReferenceVariants()
+	});
 }
