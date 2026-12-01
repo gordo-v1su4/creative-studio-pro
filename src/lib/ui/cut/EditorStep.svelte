@@ -20,7 +20,7 @@
 	import { ui } from '$lib/ui/app-state.svelte';
 	import { cutView } from './cut-view.svelte';
 	import { editorPass } from './editor-pass.svelte';
-	import { MARKER_COLOUR, sendMarker } from './marker-client';
+	import { MARKER_COLOUR, MARKER_KEY, isMissingShotMarker, markerColour, sendMarker } from './marker-client';
 
 	let { project, cut, version, facts, onUpdated, onOpenCopy, ab }: {
 		project: Project;
@@ -125,7 +125,7 @@
 				</section>
 			{/if}
 			<section class="grow-list">
-				<div class="hd"><span class="cp">Notes · {notes.length}{notes.length ? ` · ${openCount} open` : ''}</span></div>
+				<div class="hd"><span class="cp">Notes · {notes.length}{notes.length ? ` · ${openCount} open` : ''}</span><span class="grow"></span><span class="mkey" aria-label="Colour key">{#each MARKER_KEY as item (item.key)}<span class="cp"><span class="dot" style:--mk={MARKER_COLOUR[item.key]}></span>{item.label}</span>{/each}</span></div>
 				{#if !notes.length}
 					<p class="cp none">No notes on this copy</p>
 				{:else}
@@ -134,9 +134,9 @@
 							<div class={['note', openNote === note.marker_id && 'on', note.state !== 'open' && 'answered']} role="listitem">
 								<div class="row">
 									<button type="button" class="hit" onclick={() => pick(note)} aria-expanded={openNote === note.marker_id} title={note.note}>
-										<span class="dot" style:--mk={MARKER_COLOUR[note.kind]}></span>
+										<span class="dot" style:--mk={markerColour(note)}></span>
 										<span class="code tc">{clock(markerSeconds(note))}<span class="fr"> · f{note.frame}</span></span>
-										<span class="cp kind">{MARKER_KIND_LABEL[note.kind]}</span>
+										<span class="cp kind">{isMissingShotMarker(note) ? 'Missing' : MARKER_KIND_LABEL[note.kind]}</span>
 										<span class="txt">{note.note || '—'}</span>
 									</button>
 									<span class="acts">
@@ -243,6 +243,9 @@
 	.hit:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; border-radius: 4px; }
 	.dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 2px; background: var(--mk); }
 	.tc { width: 92px; flex: none; overflow: hidden; }
+	/* The colour key: one line, scrolls sideways inside itself on a phone rather than wrapping. */
+	.mkey { display: flex; min-width: 0; align-items: center; gap: 12px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+	.mkey .cp { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--color-ink-3); }
 	.kind { width: 82px; flex: none; overflow: hidden; color: var(--color-ink-3); }
 	.txt { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); }
 	.ttl { min-width: 0; max-width: 30%; flex: none; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); }

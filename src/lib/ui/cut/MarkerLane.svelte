@@ -12,7 +12,7 @@
 	import { MARKER_AUTHOR_LABEL, MARKER_KIND_LABEL, MARKER_STATE_LABEL, frameAt, markerSeconds, markersOf } from '$lib/domain/markers';
 	import { cutsOf } from '$lib/domain/cuts';
 	import { liveSteering } from '$lib/ui/live-steering.svelte';
-	import { MARKER_COLOUR, sendMarker, type MarkerCommand } from './marker-client';
+	import { MARKER_COLOUR, isMissingShotMarker, markerColour, sendMarker, type MarkerCommand } from './marker-client';
 
 	let { project, cutId, version, fps, scale, total, onUpdated, onseek, scrollX = 0 }: {
 		project: Project;
@@ -178,8 +178,8 @@
 			type="button"
 			class={['flag', marker.author === 'editor' && 'editor', (marker.state === 'denied' || marker.state === 'reverted') && 'shut', marker.marker_id === openId && 'on']}
 			style:left={`${x}px`}
-			style:--mk={MARKER_COLOUR[marker.kind]}
-			title={`${MARKER_KIND_LABEL[marker.kind]} · ${MARKER_AUTHOR_LABEL[marker.author]} · ${clock(markerSeconds(marker))} · frame ${marker.frame}${marker.state === 'open' ? '' : ` · ${MARKER_STATE_LABEL[marker.state].toLowerCase()}`}${marker.note ? ` · ${marker.note}` : ''}`}
+			style:--mk={markerColour(marker)}
+			title={`${isMissingShotMarker(marker) ? 'Missing shot' : MARKER_KIND_LABEL[marker.kind]} · ${MARKER_AUTHOR_LABEL[marker.author]} · ${clock(markerSeconds(marker))} · frame ${marker.frame}${marker.state === 'open' ? '' : ` · ${MARKER_STATE_LABEL[marker.state].toLowerCase()}`}${marker.note ? ` · ${marker.note}` : ''}`}
 			aria-label={`${MARKER_KIND_LABEL[marker.kind]} marker at ${clock(markerSeconds(marker))}${marker.note ? `: ${marker.note}` : ''}`}
 			onpointerdown={(event) => flagDown(event, marker)}
 		></button>
@@ -190,7 +190,7 @@
 	<div class="mk-editor" use:portal style:left={`${anchor.left}px`} style:top={`${anchor.top}px`} role="dialog" aria-label="Marker" tabindex="-1"
 		onmousedown={(event) => { if (!(event.target as HTMLElement).closest('input')) event.preventDefault(); }}>
 		<div class="row head">
-			<span class="dot" style:--mk={MARKER_COLOUR[open.kind]}></span>
+			<span class="dot" style:--mk={markerColour(open)}></span>
 			<span class="cp">{MARKER_AUTHOR_LABEL[open.author]}</span>
 			<span class="code">{clock(markerSeconds(open))} · f{open.frame}{pending ? ' · saving…' : ''}</span>
 			<span class="grow"></span>

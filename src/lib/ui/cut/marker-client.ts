@@ -1,4 +1,5 @@
-import type { Project } from '$lib/domain/schemas';
+import type { Marker, Project } from '$lib/domain/schemas';
+import { isSlateId } from '$lib/domain/slate';
 
 /** The marker commands as the cuts route takes them (Editor 2, Editor 8). */
 export type MarkerCommand =
@@ -19,10 +20,27 @@ export async function sendMarker(project: Pick<Project, 'project_id' | 'version'
 	return result.data;
 }
 
-/** Each kind's colour (one accent per kind, tonal, never the playhead's amber). */
+/**
+ * Each kind's colour (tonal, never the playhead's amber): a change the Editor made is green, a missing shot it put in
+ * is red (the shot doesn't exist yet), a technical problem pink, a continuity break violet, a plain note grey.
+ */
 export const MARKER_COLOUR: Record<string, string> = {
 	note: 'oklch(.82 .012 80)',
-	change: 'var(--color-teal)',
-	technical: 'oklch(.7 .16 25)',
+	change: 'oklch(.76 .15 150)',
+	missing: 'oklch(.64 .21 27)',
+	technical: 'oklch(.72 .16 350)',
 	continuity: 'oklch(.72 .12 285)'
 };
+
+/** The colour key, in the order it is shown. */
+export const MARKER_KEY: Array<{ key: keyof typeof MARKER_COLOUR; label: string }> = [
+	{ key: 'change', label: 'Change' }, { key: 'missing', label: 'Missing shot' }, { key: 'technical', label: 'Technical' },
+	{ key: 'continuity', label: 'Continuity' }, { key: 'note', label: 'Note' }
+];
+
+/** A missing shot the Editor put in (E6): a change that only adds a text card. */
+export const isMissingShotMarker = (marker: Pick<Marker, 'kind' | 'change'>) =>
+	marker.kind === 'change' && !!marker.change && !marker.change.from.entries.length && marker.change.to.entries.some((entry) => isSlateId(entry.asset_id));
+
+/** A marker's colour: its kind's, or red for a missing shot. */
+export const markerColour = (marker: Pick<Marker, 'kind' | 'change'>) => MARKER_COLOUR[isMissingShotMarker(marker) ? 'missing' : marker.kind];
