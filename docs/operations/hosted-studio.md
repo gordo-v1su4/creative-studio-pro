@@ -29,6 +29,24 @@ TR100 pool Higgsfield review renders, refs and inboxes) were deleted on the oper
 Higgsfield. Both computers' project folders now hold JSON only. The App VM's old folders sit renamed as `files.aside-20261201` (and
 `video-*.aside-20261201`, `reference-variants.aside-20261201`) until their removal on 2026-12-08.
 
+## Working locally
+
+A fresh clone opens and plays a real project with its JSON only (GitHub #123). One way, read only: nothing goes back.
+
+1. `bun install`, then `.env.local` from BWS (`AGENTS.md` has the fetch command): `CSP_STUDIO_ORIGIN=CREATIVE_STUDIO_PRO_HOSTED_ORIGIN`,
+   `CSP_OPERATOR_TOKEN=CREATIVE_STUDIO_PRO_OPERATOR_TOKEN`, `CSP_REVIEW_ROOM_URL`/`CSP_REVIEW_ROOM_API_KEY` and the
+   three `CSP_MEDIA_GATEWAY_*` (for playback), and `CSP_PROJECT_ROOT=<this folder>/data/projects`.
+2. `bun run pull-project TR130` (an id or a code; `--all` for every project). It GETs, with the operator token as
+   `x-csp-gateway`, `GET /api/projects/<id>/export/<file>` for `ledger.jsonl`, `prep.json`, `canvas-layout.json` and
+   `series.json` (the series record it needs), and writes them into `data/projects/<id>/` and `data/series/`, with a
+   `pulled.json` mark. No media and no `files/`.
+3. `bun run dev`: takes play from Review Room, every other file from the studio store, as on the App VM.
+
+A pulled project is read-only in the copy: the top bar says "pulled · read-only", and every change to it (any API
+call but GET under `/api/projects/<id>`) answers 409 `READ_ONLY_COPY`. Pull again to refresh; if its files changed
+here since the pull, or the copy holds a project it never pulled, the pull asks first (`--yes` replaces without
+asking). A pull never writes to Hosted Studio, and its ledger is read to the last whole line.
+
 Server tools that still write or read a project's `files/` on disk (Prep made/checks/references/intake, sound and
 effects, editor and counter-cut clips, slates, split shots, stills, teaser renders, previous frame) are not yet moved:
 they recreate a `files/` folder for new work and cannot open moved files.

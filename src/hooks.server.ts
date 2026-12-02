@@ -2,6 +2,7 @@ import type { Handle } from '@sveltejs/kit';
 import { isPublicSite } from '$lib/server/public-site';
 import { env } from '$env/dynamic/private';
 import { guardHostedStudio, hostedCacheControl } from '$lib/server/studio-sign-in';
+import { refusePulledChange } from '$lib/server/pulled-copy';
 
 /**
  * Public mode: the same app, deployed for visitors (on Vercel, or with CSP_PUBLIC_SITE=1), is read-only.
@@ -22,7 +23,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	});
 	if (answered) return answered;
 	if (hosted) return hostedCacheControl(event.url, await resolve(event));
-	if (!isPublicSite()) return resolve(event);
+	if (!isPublicSite()) {
+		// A project pulled from Hosted Studio is read-only here: local edits would never go back (ADR 0007, #123).
+		const root = env.CSP_PROJECT_ROOT?.trim();
+		const refused = root ? await refusePulledChange(root, event.request.method, event.url.pathname) : null;
+		return refused ?? resolve(event);
+	}
 	const { pathname } = event.url;
 	if (pathname === '/') return new Response(null, { status: 302, headers: { location: '/watch' } });
 	const readOnly = event.request.method === 'GET' || event.request.method === 'HEAD';

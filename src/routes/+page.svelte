@@ -76,6 +76,8 @@
 
 	let projects = $state<ProjectSummary[]>([]);
 	let activeProject = $state<Project | null>(null);
+	/** Set when the open project was pulled from Hosted Studio into this copy (#123): read-only here. */
+	let pulledCopy = $state<{ origin: string; pulled_at: string; version: number } | null>(null);
 	let layout = $state<CanvasLayout | null>(null);
 
 	// View projections (AD-12): server state is canonical; these runes hold
@@ -677,7 +679,8 @@
 
 	// --- Review Room (ADR 0008): no sync button. While a connected project is open and in view, its changes are
 	// read every ten seconds and on coming back to the window; reviews that could not be sent are tried again.
-	const roomConnected = $derived(!!(activeProject?.series || activeProject?.review_room));
+	// A pulled copy (#123) never syncs: its Review Room changes come with the next pull.
+	const roomConnected = $derived(!pulledCopy && !!(activeProject?.series || activeProject?.review_room));
 	const roomStatus = $derived(roomLine({ connected: roomConnected, lastAt: roomState.lastAt, error: roomState.error, waiting: roomState.outbox.length, now: roomState.now }));
 	/**
 	 * One check. It runs beside the board's own requests, never ahead of them in the queue, so a pick or a move
@@ -689,7 +692,7 @@
 		void (async () => {
 			const project = activeProject;
 			try {
-				if (!project || !(project.series || project.review_room)) return;
+				if (!project || !roomConnected) return;
 				const response = await fetch(`/api/projects/${project.project_id}/review-room`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pull' }) });
 				const text = await response.text();
 				let body: { ok?: boolean; data?: Project; changed?: string[]; error?: { message?: string } };
@@ -1220,9 +1223,10 @@
 		try {
 			const response = await fetch(`/api/projects/${projectId}`);
 			if (!response.ok) throw new Error(`GET /api/projects/${projectId} failed: ${response.status}`);
-			const body = (await response.json()) as { project: Project; layout: CanvasLayout | null };
+			const body = (await response.json()) as { project: Project; layout: CanvasLayout | null; pulled?: typeof pulledCopy };
 			const switching = activeProject?.project_id !== projectId;
 			if (switching) ui.storyLevel = null;
+			pulledCopy = body.pulled ?? null;
 			adoptProject(body.project, body.layout);
 			viewport = body.layout?.viewport ?? { x: 0, y: 0, zoom: 1 };
 			// A project (or group, in showGroup) that just opened is centered on its shots; a reload keeps the view.
@@ -1598,6 +1602,9 @@
 				</div>
 			{/if}
 		</span>
+		{#if pulledCopy}
+			<span class="cp shrink-0 text-amber max-sm:hidden" title="Pulled from {pulledCopy.origin} on {new Date(pulledCopy.pulled_at).toLocaleString()} (version {pulledCopy.version}). Read-only here: change it on Hosted Studio, then pull again.">pulled · read-only</span>
+		{/if}
 		{#if activeProject?.archived_at}
 			<span class="cp shrink-0 text-amber" title="Archived {new Date(activeProject.archived_at).toLocaleDateString()}. Unarchive it from the project menu.">archived</span>
 		{/if}

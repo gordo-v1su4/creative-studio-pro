@@ -10,7 +10,7 @@
 import { readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { ProjectStore } from '../src/lib/adapters/project-store';
-import { episodeCode } from '../src/lib/domain/shot-codes';
+import { projectCodeOf as codeOf } from '../src/lib/domain/shot-codes';
 import type { Project } from '../src/lib/domain/schemas';
 
 const wanted = process.argv[2]?.trim();
@@ -21,13 +21,6 @@ if (!wanted) {
 
 const root = resolve(process.env.CSP_PROJECT_ROOT || 'data/projects');
 const store = new ProjectStore({ root });
-
-/** The project's code: a standalone trailer's TR code, or an episode's EP code. */
-function codeOf(project: Project): string | null {
-	if (project.review_room?.code) return project.review_room.code;
-	if (!project.series) return null;
-	try { return episodeCode(project.series.season, project.series.episode_number); } catch { return null; }
-}
 
 async function find(): Promise<Project | null> {
 	const direct = await store.readProject(wanted!).catch(() => null);

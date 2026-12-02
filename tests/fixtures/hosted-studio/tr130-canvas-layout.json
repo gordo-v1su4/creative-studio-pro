@@ -1,0 +1,534 @@
+{
+	"schema_version": 1,
+	"project_id": "01a2067a-6cdc-7d1f-b28c-19429297cb80",
+	"nodes": [
+		{
+			"node_id": "01a2068f-c82e-77d4-bc70-64f785884bf6",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-c964-7dfe-b3b6-fb10996b4c8e",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-ca7d-77c3-bfcc-f3487e9b14f1",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-cb9f-7f5f-b98d-aedf97e3c6ae",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-ccf1-722b-bb62-a0b44a67920b",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-ce16-7f91-bd0f-8fcaeec8a7ed",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-cf34-7ed0-b67c-e372a7cf1a51",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-d042-73a8-b9a5-a19799779951",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-d16e-7bd3-b5c4-831df82df0da",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-d299-7551-ba38-86e86d0a393a",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-d386-70f9-b1d2-4d1d448812ae",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-d474-7d33-bddf-e87f5cd41d24",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-d580-7a07-bbb8-b9cf376d174c",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-d6a1-7538-b5cc-566fcc69c89e",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-d7df-72b1-bae7-6eefc70e45c3",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-da2b-70f8-b18c-adebb432308a",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-dc6b-7650-baa1-bed3230f22e4",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-e8fe-7252-bdf5-ae3a95388f9c",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-ed9f-779c-be20-284753ca115b",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2068f-f600-7147-b8cf-3868dc7f48cd",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-08d2-7f05-b440-e92655e259f1",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-1ab8-7ac0-bf89-8a0bd45a2f2e",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-1f7d-7e42-b176-74d2a2e92b46",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-2592-7882-b44a-566cb2f87e13",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-29fe-708f-be8f-d59e9a2fd55a",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-2f28-7d12-b2f3-9d139716d132",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-34a8-7274-b13f-92532472e5cf",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-3939-7a1e-b24a-417579f71b7f",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-3ee7-74d2-baa1-b066851ea5c9",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-41bb-70ee-8321-be9670cd47a0",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-439c-7965-bec0-46cc4d016bae",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-454b-7cf9-b778-b4009d435bbe",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-4782-71a7-b1b8-9f4de78106bf",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-494a-7f5b-b015-6f1ef45502ad",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-4af2-716b-ba8e-4ac9a1a51c4f",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-4c5a-7d91-b20d-0ad303188324",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-4e35-7639-b317-15db25b19d66",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-5044-7a7b-b8b1-d4a8f6dc7f28",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-5233-7242-ba21-cbf8a6fbf93d",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-54c2-7299-bfc0-c3bbf7284e86",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-56d2-7a45-b1d0-3a545148b7e4",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-58ae-7bad-b47a-38b98b9cea5f",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-5a82-7159-b539-f12736731c6d",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-5c79-7707-b137-287b5bf20d4c",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-5f13-7d85-b345-5311b399fc34",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-608e-7916-b1a0-c5a9111210ad",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-6271-7282-bb09-db63fd1e6f1d",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-6622-7149-bb48-da35581b4040",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-6b77-7104-b884-73cb1ca6d55b",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-79ba-7d79-b784-597270612f9f",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-7e17-78c7-b95a-494d01b346e8",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-8533-7ccd-bea4-5fff83baee8b",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-8acb-7090-b149-1201e86511f0",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-8e5f-754f-b2d1-615dc4ae90a7",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-9435-707a-8ab7-d582058b02be",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20690-9a27-7b85-bbcc-d4ae1e50a8f4",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a2067a-6cdc-7d7b-beae-b3a535521e12",
+			"type": "seed",
+			"lane": "seeds",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		},
+		{
+			"node_id": "01a20719-9b17-73f5-baba-c2c79968e605",
+			"type": "story_card",
+			"lane": "storyboard",
+			"x": 0,
+			"y": 0,
+			"width": 320,
+			"height": 400
+		}
+	],
+	"viewport": {
+		"x": 452,
+		"y": 413,
+		"zoom": 1
+	},
+	"updated_at": "2026-12-01T07:24:23.707Z"
+}
