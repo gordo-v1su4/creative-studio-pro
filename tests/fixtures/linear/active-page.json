@@ -1,0 +1,24 @@
+{
+  "captured_at": "2026-12-02T22:37:39.614Z",
+  "page": {
+    "data": {
+      "issues": {
+        "nodes": [
+          {
+            "id": "d02821d2-be52-45a9-b507-33058009857d"
+          },
+          {
+            "id": "7e753748-4ebb-42e4-a52f-f9e0864d9f82"
+          },
+          {
+            "id": "9a9f35ab-f5dc-4866-81fd-d6ee0e84d3cc"
+          }
+        ],
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "9a9f35ab-f5dc-4866-81fd-d6ee0e84d3cc"
+        }
+      }
+    }
+  }
+}

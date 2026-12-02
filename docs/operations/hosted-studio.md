@@ -42,6 +42,19 @@ A fresh clone opens and plays a real project with its JSON only (GitHub #123). O
    `pulled.json` mark. No media and no `files/`.
 3. `bun run dev`: takes play from Review Room, every other file from the studio store, as on the App VM.
 
+### The sound seed project (#137)
+
+`bun run seed:sound` writes (or resets) one local test project, `sound-seed`, into `CSP_PROJECT_ROOT` (bun reads
+`.env.local`; default `data/projects`), so Cut → Sound can be checked without locking a version of a real project.
+It has four takes (two with sound), a cut whose v1 is locked, a 120 bpm song with beats and sections, an ambience bed
+and three placed effects, all from `tests/fixtures/sound-seed/` (`make.sh` rebuilds them with ffmpeg). Its media sit in
+the project's own `files/` folder, with no studio-store key and no Review Room or Notion link, so nothing in it goes
+out. A rerun replaces only that folder, and refuses a `sound-seed` folder it did not write. Open
+`<dev server>/?project=sound-seed`, then Sound from the Cut button's menu. The Sound step's own actions still reach
+out like on any project: Build mix stores its mix in the studio store (a reset drops the project's pointer to it, not
+the object), Suggest effects asks the Agent's model, and Generate effect spends credits. Leave them unpressed unless
+the check needs them; looking at the lanes needs none of them.
+
 A pulled project is read-only in the copy: the top bar says "pulled · read-only", and every change to it (any API
 call but GET under `/api/projects/<id>`, and under `/api/series/<id>` for its series or naming it as `project_id`)
 answers 409 `READ_ONLY_COPY`, so a copy never writes its stale state to Notion or Review Room. Pull again to refresh; if its files or its series record

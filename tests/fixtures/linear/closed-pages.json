@@ -1,0 +1,162 @@
+{
+  "captured_at": "2026-12-02T22:37:39.612Z",
+  "pages": [
+    {
+      "data": {
+        "issues": {
+          "nodes": [
+            {
+              "id": "7e753748-4ebb-42e4-a52f-f9e0864d9f82",
+              "identifier": "V1S-613",
+              "title": "Example issue 1",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": null,
+              "children": {
+                "nodes": []
+              }
+            },
+            {
+              "id": "19d0220f-d7b0-4f77-ab51-f551fb802e32",
+              "identifier": "V1S-609",
+              "title": "Example issue 2",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": {
+                "id": "91c5dd12-a218-49cb-b5d7-251dfcd1f239"
+              },
+              "children": {
+                "nodes": []
+              }
+            },
+            {
+              "id": "82562874-e43b-4207-a410-ee1e87c562ba",
+              "identifier": "V1S-606",
+              "title": "Example issue 3",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": null,
+              "children": {
+                "nodes": []
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "82562874-e43b-4207-a410-ee1e87c562ba"
+          }
+        }
+      }
+    },
+    {
+      "data": {
+        "issues": {
+          "nodes": [
+            {
+              "id": "f50e3fd0-9250-4204-8150-2f0e8925fa17",
+              "identifier": "V1S-605",
+              "title": "Example issue 4",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": null,
+              "children": {
+                "nodes": []
+              }
+            },
+            {
+              "id": "0939ce7c-34b4-4b0a-97cf-7335b135ab50",
+              "identifier": "V1S-604",
+              "title": "Example issue 5",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": null,
+              "children": {
+                "nodes": []
+              }
+            },
+            {
+              "id": "4c880b45-5d41-4f41-94b0-eedb5692c879",
+              "identifier": "V1S-602",
+              "title": "Example issue 6",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": null,
+              "children": {
+                "nodes": []
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "4c880b45-5d41-4f41-94b0-eedb5692c879"
+          }
+        }
+      }
+    },
+    {
+      "data": {
+        "issues": {
+          "nodes": [
+            {
+              "id": "6e04fa07-69da-45c5-a21b-17a9ecb9a1c3",
+              "identifier": "V1S-601",
+              "title": "Example issue 7",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": {
+                "id": "f85fcc68-f5b7-4174-91b7-8958f6b5a366"
+              },
+              "children": {
+                "nodes": []
+              }
+            },
+            {
+              "id": "15e61168-8440-44bd-b7e2-baf63b83b711",
+              "identifier": "V1S-600",
+              "title": "Example issue 8",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": null,
+              "children": {
+                "nodes": []
+              }
+            },
+            {
+              "id": "dc31d63f-80ab-4a44-9d44-10b1c6b9d828",
+              "identifier": "V1S-598",
+              "title": "Example issue 9",
+              "state": {
+                "name": "Done",
+                "type": "completed"
+              },
+              "parent": null,
+              "children": {
+                "nodes": []
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "dc31d63f-80ab-4a44-9d44-10b1c6b9d828"
+          }
+        }
+      }
+    }
+  ]
+}

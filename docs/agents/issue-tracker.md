@@ -44,6 +44,25 @@ GitHub shares one number space across issues and PRs: resolve a bare `#42` with 
 Use the Linear MCP tools: `save_issue` (create and update; team `V1S`, project `P-V1S-12`), `save_comment`,
 `list_issues`, `get_issue`. Statuses and labels are listed above; they were read from the team on 2026-11-25.
 
+## Clearing done issues (the free 250-issue limit)
+
+The workspace is on Linear's free plan: once 250 issues count, Linear refuses new ones. Archived and trashed issues
+don't count. The Linear MCP can't archive or delete, so `scripts/linear-clear-done.ts` does it through Linear's
+GraphQL API with the write key `CLAUDE_LINEAR_API_KEY`. The value is in BWS `hermes_keys` and `.env.local`; it is never
+printed or committed. If `.env.local` lacks it, run this from the repo root:
+`node ~/Documents/Github/proxmox-home/shared/bin/agent-secrets.mjs run --secret=CLAUDE_LINEAR_API_KEY -- python3 scripts/env-from-bws.py CLAUDE_LINEAR_API_KEY`.
+
+- `bun --env-file=.env.local scripts/linear-clear-done.ts` is a **dry run**. It counts the workspace against the limit
+  and lists every Done and Canceled issue in team V1S (all pages), then writes nothing. It is safe to run at any time.
+- `--archive` archives them. Archived issues can be restored and stop counting toward the limit, so this is the usual
+  choice. `--delete` moves them to Linear's trash, which keeps them for 30 days. Either way the script recounts afterwards.
+  **A write runs only on the operator's word, each time**, since it changes real data.
+- Linear archives or trashes an issue's sub-issues along with it. So a closed issue that still has an open sub-issue is
+  kept, and the script names it.
+- When Linear refuses a new issue for the limit, run the dry run, report the count, and ask the operator for the write.
+- Tests replay a captured read in `tests/fixtures/linear/` (titles replaced). To refresh it, run
+  `bun --env-file=.env.local scripts/linear-capture-closed.ts`, which only reads.
+
 ## Pull requests as a triage surface
 
 **No.** Work commits to the branch; there are no PRs to triage.

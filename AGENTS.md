@@ -101,6 +101,9 @@ in this checkout. A worktree session runs its own dev server on another port and
 names that port when it reports. The browser pane is shared with the operator: a
 size set for a check shows on their screen, so reset it straight after, judge
 at their own pane size too, and leave the app on the stage it was on.
+Cut's steps (Picture, Editor, Sound, Deliver) sit in the Cut button's menu, and
+Sound needs a locked version: `bun run seed:sound` loads a local test project
+that has one (`docs/operations/hosted-studio.md`, "The sound seed project").
 
 **Publishing.** A push to `main` releases the app on the App VM, which serves
 `studio.v1su4.com` and signs the operator in itself (ADR 0017). Watch the run in

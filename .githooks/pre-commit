@@ -19,3 +19,16 @@ if git diff --cached --name-only --diff-filter=ADMR | grep -Eq '\.(ts|tsx|mts|ct
 		exit 1
 	}
 fi
+
+# The repo is public: refuse a commit whose added lines carry the operator's personal details (email, name, handles,
+# home folder). The markers, one per line, live in the git-ignored `.personal-markers` at the main checkout's root,
+# so every worktree reads the same list and the list itself is never published. No file there: nothing to check.
+markers="$(git rev-parse --path-format=absolute --git-common-dir)/../.personal-markers"
+if [ -s "$markers" ]; then
+	hits=$(git diff --cached -U0 --no-color | grep '^+' | grep -v '^+++' | grep -i -n -F -f "$markers")
+	if [ -n "$hits" ]; then
+		echo "$hits" | cut -c1-160 >&2
+		echo "pre-commit: the lines above carry a personal detail from .personal-markers; use \"the operator\" or a placeholder, then commit again." >&2
+		exit 1
+	fi
+fi
