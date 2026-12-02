@@ -57,8 +57,11 @@ export interface SunoAuthFile {
 	redirect_url?: string;
 	client?: OAuthClientInformationMixed;
 	tokens?: OAuthTokens;
-	/** A sign-in started and not finished yet. */
-	pending?: { state: string; verifier: string; started_at: string };
+	/**
+	 * A sign-in started and not finished yet. `return_to` is set only for a sign-in done in the app's own tab (the
+	 * browser blocked the pop-up): the same-origin path the callback sends the browser back to.
+	 */
+	pending?: { state: string; verifier: string; started_at: string; return_to?: string };
 	/** Why the last sign-in stopped working, when it did (a refresh the server refused). */
 	signed_out?: { at: string; reason: string };
 }
@@ -212,11 +215,14 @@ async function startSignIn(store: SunoAuthStore, origin: string, fetchFn?: typeo
 	return { url: provider.authorizeUrl.toString() };
 }
 
-/** Finishes a sign-in from the callback's code and state. */
-export function finishSunoSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<void> {
+/**
+ * Finishes a sign-in from the callback's code and state. Returns where to send the browser: the path kept by
+ * `setSunoReturnPath` for a sign-in done in the app's own tab, or `null` for a pop-up (its page tells the opener).
+ */
+export function finishSunoSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<string | null> {
 	return serially(() => finishSignIn(store, origin, code, state, withTimeout(fetchFn)));
 }
-async function finishSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<void> {
+async function finishSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<string | null> {
 	const pending = (await store.read()).pending;
 	if (!pending) throw new SunoError('No Suno sign-in is in progress: start it again from Connect Suno');
 	if (Date.now() - Date.parse(pending.started_at) > SIGN_IN_TTL_MS) {
@@ -227,6 +233,43 @@ async function finishSignIn(store: SunoAuthStore, origin: string, code: string, 
 	const provider = new SunoOAuthProvider(store, sunoRedirect(origin), 'connect');
 	const result = await auth(provider, { serverUrl: SUNO_MCP_URL, scope: SUNO_SCOPE, authorizationCode: code, fetchFn });
 	if (result !== 'AUTHORIZED') throw new SunoError('Suno did not finish the sign-in');
+	return pending.return_to === undefined ? null : safeReturnPath(pending.return_to, origin);
+}
+
+/**
+ * A path on this origin to send the browser back to, or `/`. Only a same-origin path is kept (path, query and
+ * hash); an outside URL, a protocol-relative `//host`, a backslash trick or anything that is not a path becomes `/`.
+ */
+export function safeReturnPath(value: unknown, origin: string): string {
+	if (typeof value !== 'string' || value.length > 2048 || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
+	try {
+		const base = new URL(origin);
+		const target = new URL(value, base);
+		return target.origin === base.origin ? `${target.pathname}${target.search}${target.hash}` : '/';
+	} catch {
+		return '/';
+	}
+}
+
+/**
+ * Marks the sign-in started with `state` as done in the app's own tab: the callback then sends the browser back to
+ * `returnTo` (made safe by `safeReturnPath`) instead of showing the pop-up's page. Refused when that sign-in is not
+ * the one in progress. Returns the path kept.
+ */
+export function setSunoReturnPath(store: SunoAuthStore, origin: string, state: string, returnTo: unknown): Promise<string> {
+	return serially(async () => {
+		const path = safeReturnPath(returnTo, origin);
+		const pending = (await store.read()).pending;
+		if (!pending || pending.state !== state) throw new SunoError('No Suno sign-in is in progress: start it again from Connect Suno');
+		await store.update((current) => (current.pending?.state === state ? { ...current, pending: { ...current.pending, return_to: path } } : current));
+		return path;
+	});
+}
+
+/** Where the sign-in in progress goes back to, when it is done in the app's own tab; for the callback's error page. */
+export async function sunoPendingReturnPath(store: SunoAuthStore, origin: string): Promise<string | null> {
+	const pending = (await store.read()).pending;
+	return pending?.return_to === undefined ? null : safeReturnPath(pending.return_to, origin);
 }
 
 export interface SunoToolInfo {
