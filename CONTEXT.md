@@ -230,6 +230,14 @@ _Avoid_: Comment, pin, flag (in prose)
 The project's song: the music the Agent's first cut is made to. The Agent chooses the shots, their order and how many beats each holds; code puts every cut on a beat.
 _Avoid_: Soundtrack, track, music bed (in prose)
 
+**Score take**:
+One of the songs Suno returns for a score request (two per request). The operator picks one as the score, or deletes both and asks again; unpicked takes are not kept (ADR 0018).
+_Avoid_: Variation, option, candidate
+
+**Fit pass**:
+The Editor's pass that makes a new cut from the rough cut, timed to the score: build, climax and end on the music's sections, cuts on beats, with the rough cut's timings as guidance, not fixed points (ADR 0018).
+_Avoid_: Re-sync, conform, beat-match (in prose)
+
 **Temp score**:
 An existing song used to audition the pacing and mood of a cut before its score is decided.
 
