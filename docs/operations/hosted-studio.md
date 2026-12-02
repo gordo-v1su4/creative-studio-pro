@@ -228,11 +228,13 @@ must stay writable. A client is registered per origin (`http://localhost:<port>`
 own), and the VM's sign-in is its own: never copy a workstation's `suno.json` to it.
 
 **"Suno needs signing in again"** means Suno refused the refresh (revoked, or unused too long). The tokens are dropped
-and the line offers **Sign in again**, which is the same Connect.
+and the line offers **Sign in again**, which is the same Connect. Any other error leaves the sign-in alone. One
+sign-in step runs at a time, so two reads never spend the same refresh token. A sign-in not finished within 15
+minutes is dropped; a new Connect keeps the working sign-in until the new one lands.
 
 **Tool schemas.** `bun scripts/suno-capture-tools.ts` (after Connect on a workstation) saves the live tool list into
-`tests/fixtures/suno/tools.json` and the `account-usage` answer into `account-usage.json`; it calls only
-`initialize`, `tools/list` and `account-usage`. Check that file for personal details before committing.
+`tests/fixtures/suno/tools.json`, the handle from `account-me` into `account-me.json` and the `account-usage`
+answer into `account-usage.json`; it calls only `initialize`, `tools/list`, `account-me` and `account-usage`. Check them for personal details before committing.
 
 ## Project data is separate from a code release
 

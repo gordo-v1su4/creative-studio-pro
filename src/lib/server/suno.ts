@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { auth, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import { auth, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 
@@ -23,6 +23,20 @@ export const SUNO_SCOPE = 'api:v0 profile:read library:read offline_access';
 /** Tools the app may call. Anything else (audio-create and the other spending tools) is refused before it is sent. */
 export const SUNO_READ_TOOLS = new Set(['account-me', 'account-usage']);
 export const NEEDS_SIGN_IN = 'Suno needs signing in again';
+/** A sign-in not finished within this long is dropped; Connect starts a new one. */
+export const SIGN_IN_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * One Suno sign-in step at a time in this process. Suno may rotate refresh tokens, so two status reads refreshing
+ * at once could spend the same refresh token twice and sign the app out; every read and write of the sign-in goes
+ * through here (the app runs as one process).
+ */
+let queue: Promise<unknown> = Promise.resolve();
+export function serially<T>(work: () => Promise<T>): Promise<T> {
+	const run = queue.then(work, work);
+	queue = run.catch(() => {});
+	return run;
+}
 
 /** The sign-in folder: `~/.config/suno` (in the container, `/home/bun/.config/suno`, the bind mount). */
 export const sunoDir = (): string => join(homedir(), '.config', 'suno');
@@ -58,11 +72,16 @@ export class SunoAuthStore {
 	async update(change: (current: SunoAuthFile) => SunoAuthFile): Promise<SunoAuthFile> {
 		const next = change(await this.read());
 		await mkdir(this.dir, { recursive: true, mode: 0o700 });
-		await chmod(this.dir, 0o700).catch(() => {});
-		const temp = `${this.file}.${process.pid}.tmp`;
-		await writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 });
-		await rename(temp, this.file);
-		await chmod(this.file, 0o600).catch(() => {});
+		await chmod(this.dir, 0o700);
+		const temp = `${this.file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+		try {
+			await writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 });
+			await chmod(temp, 0o600);
+			await rename(temp, this.file);
+		} catch (cause) {
+			await rm(temp, { force: true });
+			throw cause;
+		}
 		return next;
 	}
 }
@@ -109,6 +128,8 @@ export class SunoOAuthProvider implements OAuthClientProvider {
 	}
 
 	async tokens(): Promise<OAuthTokens | undefined> {
+		// A sign-in being started or finished never refreshes: the working tokens stay until the new ones land.
+		if (this.mode === 'connect') return undefined;
 		return (await this.store.read()).tokens;
 	}
 
@@ -162,10 +183,13 @@ export class SunoError extends Error {
 }
 
 /** Starts a sign-in: registers a client if needed and returns the Suno page to open. */
-export async function startSunoSignIn(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<{ url: string } | { connected: true }> {
+export function startSunoSignIn(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<{ url: string } | { connected: true }> {
+	return serially(() => startSignIn(store, origin, fetchFn));
+}
+async function startSignIn(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<{ url: string } | { connected: true }> {
 	const provider = new SunoOAuthProvider(store, sunoRedirect(origin), 'connect');
-	// Drop any old pending sign-in and tokens: Connect always means a fresh sign-in.
-	await store.update((current) => ({ ...current, tokens: undefined, pending: undefined }));
+	// A new Connect replaces any sign-in left unfinished; working tokens stay until the new ones land.
+	await store.update((current) => ({ ...current, pending: undefined }));
 	// The scope is passed explicitly: otherwise the SDK asks for every scope Suno advertises, spending ones included.
 	const result = await auth(provider, { serverUrl: SUNO_MCP_URL, scope: SUNO_SCOPE, fetchFn });
 	if (result === 'AUTHORIZED') return { connected: true };
@@ -174,9 +198,16 @@ export async function startSunoSignIn(store: SunoAuthStore, origin: string, fetc
 }
 
 /** Finishes a sign-in from the callback's code and state. */
-export async function finishSunoSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<void> {
+export function finishSunoSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<void> {
+	return serially(() => finishSignIn(store, origin, code, state, fetchFn));
+}
+async function finishSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<void> {
 	const pending = (await store.read()).pending;
 	if (!pending) throw new SunoError('No Suno sign-in is in progress: start it again from Connect Suno');
+	if (Date.now() - Date.parse(pending.started_at) > SIGN_IN_TTL_MS) {
+		await store.update((current) => ({ ...current, pending: undefined }));
+		throw new SunoError('This Suno sign-in took too long: start it again from Connect Suno');
+	}
 	if (pending.state !== state) throw new SunoError('This Suno sign-in does not match the one started: start it again from Connect Suno');
 	const provider = new SunoOAuthProvider(store, sunoRedirect(origin), 'connect');
 	const result = await auth(provider, { serverUrl: SUNO_MCP_URL, scope: SUNO_SCOPE, authorizationCode: code, fetchFn });
@@ -237,7 +268,8 @@ export async function openSunoSession(store: SunoAuthStore, origin: string, fetc
 function toSunoError(cause: unknown, provider: SunoOAuthProvider): SunoError {
 	if (cause instanceof SunoError) return cause;
 	// Asked to sign in again (the refresh was refused) or rejected as unauthorized.
-	if (provider.authorizeUrl || (cause instanceof Error && /unauthori[sz]ed|invalid_grant|401/i.test(cause.message))) return new SunoError(NEEDS_SIGN_IN, true);
+	// Only when the SDK gave up on the refresh and wanted a new sign-in; any other error leaves the sign-in alone.
+	if (provider.authorizeUrl || cause instanceof UnauthorizedError) return new SunoError(NEEDS_SIGN_IN, true);
 	return new SunoError(`Suno: ${cause instanceof Error ? cause.message : String(cause)}`);
 }
 
@@ -289,7 +321,10 @@ export type SunoStatus =
 	| { state: 'error'; message: string };
 
 /** What the Score step shows: not connected, needs signing in again, or the account and its credits. */
-export async function sunoStatus(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<SunoStatus> {
+export function sunoStatus(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<SunoStatus> {
+	return serially(() => readStatus(store, origin, fetchFn));
+}
+async function readStatus(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<SunoStatus> {
 	const saved = await store.read();
 	if (!saved.tokens) return saved.signed_out ? { state: 'signed_out', message: NEEDS_SIGN_IN } : { state: 'disconnected' };
 	let session: SunoSession | null = null;

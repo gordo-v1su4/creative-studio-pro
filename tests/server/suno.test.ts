@@ -7,7 +7,7 @@ import accountMe from '../fixtures/suno/account-me.json';
 import accountUsage from '../fixtures/suno/account-usage.json';
 import {
 	finishSunoSignIn, NEEDS_SIGN_IN, openSunoSession, readAccount, startSunoSignIn, SUNO_READ_TOOLS, SUNO_SCOPE,
-	SunoAuthStore, SunoOAuthProvider, sunoRedirect, sunoStatus
+	SIGN_IN_TTL_MS, SunoAuthStore, SunoOAuthProvider, sunoRedirect, sunoStatus, serially
 } from '$lib/server/suno';
 
 const dirs: string[] = [];
@@ -129,6 +129,40 @@ describe('Suno status', () => {
 
 	test('opening a session without a sign-in fails before anything is sent', async () => {
 		await expect(openSunoSession(await store(), ORIGIN)).rejects.toThrow('Suno is not connected');
+	});
+});
+
+describe('Suno sign-in safety', () => {
+	test('a new Connect keeps the working sign-in until the new one lands', async () => {
+		const s = await store();
+		const { fetchFn } = fakeSuno();
+		await s.update(() => ({ tokens: { access_token: 'working', token_type: 'Bearer', refresh_token: 'working-refresh' } }));
+		const started = await startSunoSignIn(s, ORIGIN, fetchFn);
+		expect('url' in started).toBe(true);
+		expect((await s.read()).tokens?.refresh_token).toBe('working-refresh');
+	});
+
+	test('a sign-in left unfinished too long is refused and dropped', async () => {
+		const s = await store();
+		await s.update(() => ({ pending: { state: 'st', verifier: 'v', started_at: new Date(Date.now() - SIGN_IN_TTL_MS - 1000).toISOString() } }));
+		await expect(finishSunoSignIn(s, ORIGIN, 'code', 'st')).rejects.toThrow('took too long');
+		expect((await s.read()).pending).toBeUndefined();
+	});
+
+	test('sign-in steps run one at a time, so writes started together are never lost', async () => {
+		const s = await store();
+		const order: number[] = [];
+		await Promise.all([1, 2, 3, 4, 5].map((n) => serially(async () => {
+			await s.update((current) => ({ ...current, signed_out: { at: String(n), reason: `${current.signed_out?.reason ?? ''}${n}` } }));
+			order.push(n);
+		})));
+		expect(order).toEqual([1, 2, 3, 4, 5]);
+		expect((await s.read()).signed_out?.reason).toBe('12345');
+	});
+
+	test('a failed step does not block the next one', async () => {
+		await expect(serially(async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+		expect(await serially(async () => 'next')).toBe('next');
 	});
 });
 
