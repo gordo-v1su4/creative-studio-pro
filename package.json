@@ -41,6 +41,7 @@
 		"@fontsource-variable/geist": "^5.3.0",
 		"@fontsource-variable/geist-mono": "^5.3.0",
 		"@higgsfield/client": "^0.2.6",
+		"@modelcontextprotocol/sdk": "^1.32.2",
 		"@notionhq/client": "^5.27.0",
 		"@xyflow/svelte": "^1.6.3",
 		"ai": "^7.0.77",

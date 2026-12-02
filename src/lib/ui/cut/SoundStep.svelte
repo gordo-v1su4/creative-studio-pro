@@ -14,6 +14,7 @@
 	import SequencePlayer, { type LaneView } from '$lib/ui/SequencePlayer.svelte';
 	import Waveform from '$lib/ui/timeline/Waveform.svelte';
 	import { soundDesk } from './sound-desk.svelte';
+	import SunoConnect from './SunoConnect.svelte';
 
 	let { project, cut, version, facts, detailsHost = null, onUpdated, onAgent }: {
 		project: Project; cut: Cut; version: number; facts: string; detailsHost?: HTMLElement | null;
@@ -141,6 +142,7 @@
 			{#if plan.ambience}<button type="button" class="key" onclick={() => desk.removeAmbience()}>Remove</button>{/if}
 			<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.setAmbience(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
 		</div>
+		<SunoConnect />
 		<div class="ln">
 			<span class="cp lab">Music</span>
 			{#if song}
