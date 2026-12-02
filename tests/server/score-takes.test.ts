@@ -197,6 +197,10 @@ describe('reading the replies', () => {
 		expect(downloadOf({ status: 'processing' })).toEqual({ state: 'processing' });
 		expect(isSunoFile('https://cdn1.suno.ai/a.mp3')).toBe(true);
 		expect(isSunoFile('http://cdn1.suno.ai/a.mp3')).toBe(false);
+		// A paid download comes from Suno's S3 bucket (live, 2026-12-02); no other bucket on amazonaws.com.
+		expect(isSunoFile('https://suno-data-uploads.s3.amazonaws.com/a_paid_wm.mp3')).toBe(true);
+		expect(isSunoFile('https://other-bucket.s3.amazonaws.com/a.mp3')).toBe(false);
+		expect(isSunoFile('http://suno-data-uploads.s3.amazonaws.com/a.mp3')).toBe(false);
 		expect(isSunoFile('https://suno.ai.example.com/a.mp3')).toBe(false);
 	});
 });

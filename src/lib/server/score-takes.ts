@@ -117,12 +117,15 @@ export function downloadOf(reply: unknown): DownloadState {
 	return { state: 'refused', message: typeof record.error === 'string' ? record.error : `Suno answered the download with ${JSON.stringify(reply).slice(0, 200)}` };
 }
 
-/** Only Suno's own https hosts are fetched for a song file. */
+/** Suno's own S3 bucket, where `audio-download` points a paid file (seen live 2026-12-02); this exact host only. */
+const SUNO_BUCKETS = new Set(['suno-data-uploads.s3.amazonaws.com']);
+
+/** Only Suno's own https hosts are fetched for a song file: suno.com, suno.ai and Suno's download bucket. */
 export function isSunoFile(url: string): boolean {
 	if (!URL.canParse(url)) return false;
 	const target = new URL(url);
 	const host = target.hostname.toLowerCase();
-	return target.protocol === 'https:' && ['suno.ai', 'suno.com'].some((root) => host === root || host.endsWith(`.${root}`));
+	return target.protocol === 'https:' && (SUNO_BUCKETS.has(host) || ['suno.ai', 'suno.com'].some((root) => host === root || host.endsWith(`.${root}`)));
 }
 
 /** What the score flow reaches: Suno, the studio store, a beat grid, and the clock. Tests pass stand-ins. */

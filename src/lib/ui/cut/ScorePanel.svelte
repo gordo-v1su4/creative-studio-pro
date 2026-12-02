@@ -166,9 +166,11 @@
 					{:else if take.status === 'making'}
 						<p class="hint">Suno is making it…{take.error ? ` (${take.error})` : ''}</p>
 					{:else if take.status === 'needs_download_credit'}
+						<!-- Listen first, on Suno's own player (free while signed in to suno.com); only the take picked is paid for. -->
+						<iframe class="listen" src={`https://suno.com/embed/${encodeURIComponent(take.clip_id)}`} title={`Listen to score take ${i + 1} on Suno`} loading="lazy" allow="autoplay; encrypted-media"></iframe>
 						<div class="row">
-							<span class="hint">Suno asks a download credit for this file.</span>
-							<button type="button" class="key go" disabled={approving !== null} onclick={() => void approveDownload(take.clip_id)}>{approving === take.clip_id ? 'Downloading…' : 'Download · 1 download credit'}</button>
+							<button type="button" class="key go" disabled={approving !== null} onclick={() => void approveDownload(take.clip_id)} title="Bring this take into the studio: spends one of Suno's monthly download credits, only on this click">{approving === take.clip_id ? 'Downloading…' : 'Use this take · 1 download credit'}</button>
+							<span class="hint">Listen above first; the other take costs nothing unless you use it too</span>
 						</div>
 					{:else}
 						<p class="said">{take.error ?? 'Suno could not make it'}</p>
@@ -200,4 +202,5 @@
 	.tname .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-3); }
 	.code { margin: 0; color: var(--color-ink-3); font: 10.5px var(--font-mono); white-space: nowrap; }
 	.key { white-space: nowrap; }
+	.listen { display: block; width: 100%; height: 132px; border: 0; border-radius: 5px; background: var(--color-raised); }
 </style>
