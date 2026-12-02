@@ -21,7 +21,7 @@ async function fakeHostedStudio(options: { exportRoute?: boolean } = {}) {
 	const projects = await fixture('projects.json');
 	const ledger = await fixture('tr130-ledger-tail.jsonl');
 	const layout = await fixture('tr130-canvas-layout.json');
-	const prep = await fixture('tr130-prep.json');
+	const prepMissing = await fixture('tr130-prep-404.json');
 	const series = await fixture('tr130-series.json');
 	const project = foldLedger(ledger);
 	const calls: Call[] = [];
@@ -37,7 +37,9 @@ async function fakeHostedStudio(options: { exportRoute?: boolean } = {}) {
 		// Before the release, SvelteKit's own 404 page (HTML) answers the export route.
 		if (exported && options.exportRoute === false) return new Response('<!doctype html><h1>404</h1>', { status: 404, headers: { 'content-type': 'text/html' } });
 		if (exported?.[1] === TR130) {
-			const body = { 'ledger.jsonl': ledger, 'canvas-layout.json': layout, 'prep.json': prep, 'series.json': series }[exported[2]];
+			// TR130 has no Prep on Hosted Studio: the route's own 404, as captured.
+			if (exported[2] === 'prep.json') return new Response(prepMissing, { status: 404, headers: { 'content-type': 'application/json' } });
+			const body = { 'ledger.jsonl': ledger, 'canvas-layout.json': layout, 'series.json': series }[exported[2]];
 			if (body !== undefined) return new Response(body, { headers: { 'content-type': 'application/json' } });
 		}
 		if (exported) return Response.json({ ok: false, error: { code: 'NOT_FOUND', message: `Project ${exported[1]} has no ${exported[2]}` } }, { status: 404 });
@@ -46,7 +48,7 @@ async function fakeHostedStudio(options: { exportRoute?: boolean } = {}) {
 		if (other) return Response.json({ project: { project_id: other[1], title: 'other', review_room: null, series: null } });
 		return new Response('unexpected', { status: 500 });
 	}) as typeof globalThis.fetch;
-	return { calls, fetch, ledger, layout, prep, series };
+	return { calls, fetch, ledger, layout, series };
 }
 
 let dataDir: string;
@@ -63,14 +65,13 @@ const deps = (fetch: typeof globalThis.fetch, confirm: PullDeps['confirm'] = asy
 });
 
 describe('pull-project', () => {
-	test('pulls TR130 by code: its JSON and the series record, a pull mark, and no files/', async () => {
+	test('pulls TR130 by code: its JSON and the series record, a pull mark, no Prep it lacks, and no files/', async () => {
 		const hosted = await fakeHostedStudio();
 		const [result] = await pullProjects(deps(hosted.fetch), 'tr130');
 		expect(result).toMatchObject({ project_id: TR130, code: 'TR130', status: 'pulled' });
 		const folder = join(root, TR130);
-		expect((await readdir(folder)).sort()).toEqual(['canvas-layout.json', 'ledger.jsonl', 'prep.json', 'pulled.json']);
+		expect((await readdir(folder)).sort()).toEqual(['canvas-layout.json', 'ledger.jsonl', 'pulled.json']);
 		expect(await readFile(join(folder, 'ledger.jsonl'), 'utf8')).toBe(hosted.ledger);
-		expect(await readFile(join(folder, 'prep.json'), 'utf8')).toBe(hosted.prep);
 		const seriesId = (JSON.parse(hosted.series) as { series_id: string }).series_id;
 		expect(await readFile(join(dataDir, 'series', `${seriesId}.json`), 'utf8')).toBe(hosted.series);
 		// The app opens it as it is.
