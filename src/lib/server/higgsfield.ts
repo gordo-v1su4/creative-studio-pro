@@ -43,12 +43,29 @@ export function higgsfieldCliPath(override?: string | null): string | null {
 }
 
 /**
+ * Unlimited only (operator, 2026-11-26): nothing renders on Higgsfield unless Unlimited is on, and credit-paid jobs
+ * are forbidden even after a yes. No route the app can call submits with Unlimited on (#127, 2026-12-02): the CLI
+ * (1.2.3) has no such param, and Higgsfield's MCP server, which takes `use_unlim`, answers "Unlimited generations
+ * aren't available on this account" for every model the app uses. So the real CLI runs only quotes, reads, uploads
+ * and project filing; `generate create` and anything else that could spend is refused before the CLI starts.
+ */
+export const RENDERS_OFF = "Higgsfield renders are off: nothing renders without Unlimited, and Higgsfield offers Unlimited to no route the app can call for this account (#127). Price quotes still work; render from the Higgsfield web app with Unlimited on.";
+
+/** The CLI calls the app may make: each entry is a command prefix. */
+const ALLOWED_CALLS: string[][] = [
+	['account'], ['generate', 'cost'], ['generate', 'get'], ['generate', 'list'], ['generate', 'wait'],
+	['upload', 'create'], ['project', 'list'], ['project', 'folders'], ['project', 'assets'], ['model'], ['version']
+];
+export const callAllowed = (args: string[]): boolean => ALLOWED_CALLS.some((prefix) => prefix.every((word, index) => args[index] === word));
+
+/**
  * Run the CLI with --json; no shell, so arguments are never re-parsed. Its stdin is closed at once: the CLI
  * waits on an open stdin and would otherwise hang every call until the timeout (#41). A call past the timeout
  * is killed and reported as timed out. Only the CLI's own process is killed: it is one native binary today.
  */
 export function cliRunner(bin: string, timeoutMs = 120_000): CliRunner {
 	return (args) => new Promise((resolve, reject) => {
+		if (!callAllowed(args)) return reject(new GeneratorError(args[0] === 'generate' && args[1] === 'create' ? RENDERS_OFF : `Higgsfield CLI: "${args.slice(0, 2).join(' ')}" is not a call the app may make (quotes and reads only)`));
 		const child = execFile(bin, [...args, '--json', '--no-color'], { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
 			// `killed` is also set when output passes maxBuffer, which is not a timeout.
 			if (error?.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return reject(new GeneratorError(`Higgsfield CLI timed out after ${timeoutMs / 1000} s and was stopped`));

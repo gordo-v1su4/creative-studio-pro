@@ -11,7 +11,7 @@
 	import type { RenderProviderId } from '$lib/domain/schemas';
 	import PromptSections from './PromptSections.svelte';
 
-	interface ProviderInfo { id: RenderProviderId; label: string; models: Array<{ id: string; label: string; kind: 'video' | 'still'; wired: boolean }>; resolutions: string[]; setup: { ready: true } | { ready: false; reason: string } }
+	interface ProviderInfo { id: RenderProviderId; label: string; models: Array<{ id: string; label: string; kind: 'video' | 'still'; wired: boolean }>; resolutions: string[]; setup: { ready: true; account?: string; note?: string } | { ready: false; reason: string } }
 
 	let { render, fixes = [], blocked = null, providers = [], busy = false, onqueue, onask, onedit, onsettings, onapprove, onremove }: {
 		/** The open re-render that answers the take on screen, if there is one. */
@@ -108,7 +108,7 @@
 		{/if}
 		<div class="where">
 			<select aria-label="Render provider" value={render.provider} disabled={busy} onchange={(event) => onsettings({ provider: event.currentTarget.value as RenderProviderId })}>
-				{#each providers as entry (entry.id)}<option value={entry.id} disabled={!entry.setup.ready} title={entry.setup.ready ? '' : entry.setup.reason}>{entry.label}{entry.setup.ready ? '' : ' (not set up)'}</option>{/each}
+				{#each providers as entry (entry.id)}<option value={entry.id} disabled={!entry.setup.ready} title={entry.setup.ready ? [entry.setup.account, entry.setup.note].filter(Boolean).join('\n') : entry.setup.reason}>{entry.label}{entry.setup.ready ? '' : ' (not set up)'}</option>{/each}
 				{#if !providers.length}<option value={render.provider}>{render.provider}</option>{/if}
 			</select>
 			<select aria-label="Model" value={render.model} disabled={busy} onchange={(event) => onsettings({ model: event.currentTarget.value })}>

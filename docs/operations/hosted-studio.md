@@ -162,6 +162,43 @@ Provider errors the origin answers with 502 reach the browser as the edge's own
 HTML page, not the app's JSON; a screen that calls such a route must cope with
 an answer that is not JSON.
 
+## Higgsfield
+
+The image carries the Higgsfield CLI, pinned and checksum-verified (`infra/studio/Dockerfile`, stage `higgsfield`;
+bump the version and both checksums from the release's `checksums.txt` together). The app reaches Higgsfield only
+through it (`src/lib/server/higgsfield.ts`).
+
+**Renders are off.** Nothing renders on Higgsfield without Unlimited, and credit-paid jobs are forbidden even after a
+yes. No route the app can call submits with Unlimited on (#127, 2026-12-02): the CLI has no such param, and Higgsfield's
+MCP server, which takes `use_unlim`, answers "Unlimited generations aren't available on this account" for every model
+the app uses. So the real CLI runner refuses `generate create` and anything else that could spend, before the CLI
+starts (`RENDERS_OFF`); price quotes, job reads, uploads and project filing still work. The render queue lists
+Higgsfield as ready with the account, plan and that note. Render from the Higgsfield web app with Unlimited on.
+
+**Sign-in.** It is not in the image or in git. `compose.yaml` mounts `/opt/creative-studio-pro/higgsfield/` (owner
+`gordo`, uid 1000 like the container's `bun`, mode 700) at `/home/bun/.config/higgsfield`; it holds
+`credentials.json` (mode 600) and `config.json` (the workspace id). The access token lasts 24 hours; the CLI refreshes
+it by itself on the next call and rewrites `credentials.json`, so the folder must stay writable. It survives
+restarts and releases because it is a bind mount. The VM has its own login, never a copy of a workstation's: two
+machines sharing one refresh token can sign each other out.
+
+When the render queue says "needs signing in again", sign in on a workstation into a separate folder (`auth login`
+opens a browser there), check the account, copy it to the VM and remove the local copy:
+
+```bash
+d=$(mktemp -d) && cp ~/.config/higgsfield/config.json "$d/"
+HIGGSFIELD_CREDENTIALS_PATH="$d/credentials.json" HIGGSFIELD_CONFIG_PATH="$d/config.json" higgsfield auth login
+HIGGSFIELD_CREDENTIALS_PATH="$d/credentials.json" HIGGSFIELD_CONFIG_PATH="$d/config.json" higgsfield account status
+ssh gordo@app-vm 'install -d -m 700 /opt/creative-studio-pro/higgsfield'
+scp "$d/credentials.json" "$d/config.json" gordo@app-vm:/opt/creative-studio-pro/higgsfield/
+ssh gordo@app-vm 'chmod 600 /opt/creative-studio-pro/higgsfield/*.json'
+rm -rf "$d"
+```
+
+`account status` must show robert.spaniolo's account (the API names its plan `secret`); if it shows any other
+account, sign in again. Check from the VM: `sudo docker exec creative-studio-pro higgsfield account status`. Only
+`account`, `generate cost`, `model` and `get` are ever run by hand; never `generate create`.
+
 ## Project data is separate from a code release
 
 The hosted App VM store is authoritative for production work. Git branches,
