@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
 	 * Cut → Sound (slice 7): the locked version plays with its mix, and each sound layer is a lane under the
-	 * picture with its on/off and gain beside it (take audio, ambience, music, effects). Below the lanes, one line per
-	 * layer for its file and settings, then the auto-mix. Placed effects are edited in the dock's Details; the Agent's
+	 * picture with its on/off and gain beside it: take audio, music, and effects with the ambience bed under them (#134).
+	 * Below the lanes, one line per lane for its file and settings, then the auto-mix. Placed effects are edited in the dock's Details; the Agent's
 	 * effects pass shows in the Agent tab. What a mix is and how it is built is unchanged (V1S-128, V1S-129).
 	 */
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -34,10 +34,15 @@
 	const mixUrl = $derived(mix ? `${mix.url}?t=${encodeURIComponent(mix.built_at)}` : undefined);
 	const LAYERS: Array<{ key: Layer; label: string; title: string }> = [
 		{ key: 'take', label: 'Take audio', title: "Each take's own sound, crossfaded at cuts; cut-off hits ring out; ramps stretch up to 1.5×, muted above" },
-		{ key: 'ambience', label: 'Ambience', title: 'One bed looped under the whole cut' },
 		{ key: 'music', label: 'Music', title: "The cut's song, ducked under hits, dialogue and effects" },
-		{ key: 'effects', label: 'Effects', title: 'Hits, whooshes and risers placed at times in the cut' }
+		{ key: 'effects', label: 'Effects', title: 'The ambience bed looped under the whole cut, with hits, whooshes and risers placed at times on top' }
 	];
+	/* Three lanes (#134, operator): the ambience bed is drawn in the Effects lane and follows its On and fader. The plan
+	   still keeps it as its own layer, so the mix renders as before. */
+	const tied = (key: Layer): Layer[] => (key === 'effects' ? ['effects', 'ambience'] : [key]);
+	function setLane(key: Layer, patch: { mute?: boolean; gain_db?: number }) {
+		for (const each of tied(key)) desk.setLayer(each, patch);
+	}
 
 	// Peaks of the ambience bed and the song, read once per file.
 	let bedPeaks = $state<number[] | null>(null);
@@ -81,7 +86,7 @@
 </script>
 
 {#snippet build()}
-	<button type="button" class="key go" onclick={() => void desk.build()} disabled={desk.building} title="Render the mix of this version: the four layers, auto-levelled, ducked and limited">{desk.building ? 'Building the mix…' : mix ? 'Rebuild mix' : 'Build mix'}</button>
+	<button type="button" class="key go" onclick={() => void desk.build()} disabled={desk.building} title="Render the mix of this version: take audio, music, effects and the bed, auto-levelled, ducked and limited">{desk.building ? 'Building the mix…' : mix ? 'Rebuild mix' : 'Build mix'}</button>
 {/snippet}
 
 {#snippet layers(lane: LaneView)}
@@ -90,8 +95,8 @@
 		<div class="mrow" data-off={settings.mute ? '' : undefined}>
 			<div class="mh" title={layer.title}>
 				<span class="cp lab">{layer.label}</span>
-				<button type="button" class="tg" aria-pressed={!settings.mute} onclick={() => desk.setLayer(layer.key, { mute: !settings.mute })} aria-label={`${layer.label} ${settings.mute ? 'off' : 'on'}`}>{settings.mute ? 'Off' : 'On'}</button>
-				<input class="gain" type="range" min="-24" max="12" step="0.5" value={settings.gain_db} style:--at={`${((settings.gain_db + 24) / 36) * 100}%`} oninput={(event) => desk.setLayer(layer.key, { gain_db: num(event) })} aria-label={`${layer.label} gain`} />
+				<button type="button" class="tg" aria-pressed={!settings.mute} onclick={() => setLane(layer.key, { mute: !settings.mute })} aria-label={`${layer.label} ${settings.mute ? 'off' : 'on'}`}>{settings.mute ? 'Off' : 'On'}</button>
+				<input class="gain" type="range" min="-24" max="12" step="0.5" value={settings.gain_db} style:--at={`${((settings.gain_db + 24) / 36) * 100}%`} oninput={(event) => setLane(layer.key, { gain_db: num(event) })} aria-label={`${layer.label} gain`} />
 				<span class="code db">{db(settings.gain_db)}</span>
 			</div>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -104,19 +109,6 @@
 							{/each}
 						</div>
 					{/each}
-				{:else if layer.key === 'ambience'}
-					{#if plan.ambience && bedPeaks?.length}
-						{@const length = bedPeaks.length / PEAKS_HZ}
-						{#each [false, true] as played (played)}
-							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
-								{#each Array.from({ length: Math.min(200, Math.ceil(lane.total / Math.max(0.5, length))) }, (_, n) => n) as i (i)}
-									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} solid color={played ? WAVE_ON.edge : WAVE_OFF.edge} body={played ? WAVE_ON.body : WAVE_OFF.body} /></div>
-								{/each}
-							</div>
-						{/each}
-					{:else}
-						<span class="cp empty">{plan.ambience ? 'Reading the bed…' : 'No bed'}</span>
-					{/if}
 				{:else if layer.key === 'music'}
 					{#if song && songPeaks?.length}
 						{@const pieces = musicFlow({ song_s: song.duration_s, cut_s: lane.total, beats: song.beats, flow }).pieces}
@@ -134,6 +126,16 @@
 						<span class="cp empty">{song ? 'Reading the song…' : 'No song · attach one in Picture'}</span>
 					{/if}
 				{:else}
+					{#if plan.ambience && bedPeaks?.length}
+						{@const length = bedPeaks.length / PEAKS_HZ}
+						{#each [false, true] as played (played)}
+							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
+								{#each Array.from({ length: Math.min(200, Math.ceil(lane.total / Math.max(0.5, length))) }, (_, n) => n) as i (i)}
+									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} solid color={played ? WAVE_ON.edge : WAVE_OFF.edge} body={played ? WAVE_ON.body : WAVE_OFF.body} /></div>
+								{/each}
+							</div>
+						{/each}
+					{/if}
 					<div class="fx">
 						{#each plan.effects as effect (effect.effect_id)}
 							<i class:suggested={effect.suggested} style:left={pct(effect.at_s, lane.total)} title={`${effect.name} · ${timecode(effect.at_s)}${effect.suggested ? ' · suggested' : ''}`}></i>
@@ -147,13 +149,11 @@
 
 {/snippet}
 
-{#snippet ambLine()}
-	<div class="ln">
-		<span class="cp lab">Ambience</span>
-		<span class="t">{plan.ambience?.name ?? 'No bed'}</span>
+{#snippet bedPart()}
+		<span class="fd cp">Bed</span>
+		<span class="t">{plan.ambience?.name ?? 'None'}</span>
 		{#if plan.ambience}<button type="button" class="key" onclick={() => desk.removeAmbience()}>Remove</button>{/if}
-		<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.setAmbience(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
-	</div>
+		<label class="key file" title="One ambience bed, looped under the whole cut">Choose bed<input type="file" accept="audio/*" onchange={(event) => { void desk.setAmbience(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
 {/snippet}
 
 {#snippet musicLine()}
@@ -177,6 +177,7 @@
 		<span class="t">{placed} placed{desk.suggested.length ? ` · ${desk.suggested.length} suggested` : ''}</span>
 		<label class="fd cp">Add at<input class="num" type="text" inputmode="decimal" value={(effectAt ?? lane.time).toFixed(2)} onchange={(event) => (effectAt = Math.max(0, num(event)))} aria-label="Add the effect at, seconds" /></label>
 		<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.addEffect(event.currentTarget.files?.[0], effectAt ?? lane.time); event.currentTarget.value = ''; }} /></label>
+		{@render bedPart()}
 		<button type="button" class="key agent" onclick={suggest} disabled={desk.proposing} title="The Agent picks hits, whooshes and risers from your effects folder for the cuts and impacts in this version; each lands as a suggestion you keep or remove. Generating new ones always asks first, with the price.">{desk.proposing ? 'Listening…' : 'Suggest effects'}</button>
 	</div>
 {/snippet}
@@ -192,7 +193,6 @@
 
 {#snippet settings(lane: LaneView)}
 	<div class="lines">
-		{@render ambLine()}
 		{@render musicLine()}
 		{@render fxLine(lane)}
 		{@render autoLine()}
@@ -264,7 +264,7 @@
 	.part.bed { opacity: 0.55; }
 	.loop { position: absolute; top: 50%; padding-left: 4px; transform: translateY(-50%); color: var(--color-ink-2); pointer-events: none; }
 	.empty { position: absolute; top: 50%; left: 8px; transform: translateY(-50%); color: var(--color-ink-3); pointer-events: none; }
-	.fx { position: absolute; inset: 0; background: var(--color-raised); pointer-events: none; }
+	.fx { position: absolute; inset: 0; pointer-events: none; }
 	.fx i { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -1px; background: var(--color-graphite-500); }
 	.fx i.suggested { background: #6d5bd0; }
 	.head { position: absolute; top: -2px; bottom: -2px; z-index: 2; width: 3px; margin-left: -1px; background: oklch(.952 .004 70); pointer-events: none; }
