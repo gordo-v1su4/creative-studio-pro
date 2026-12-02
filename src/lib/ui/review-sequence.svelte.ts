@@ -30,6 +30,9 @@ class ReviewSequence {
 	sync(id: string, item: SequenceItem | null, usable?: (assetId: string) => boolean): void { this.set(synced(this.items, id, item, usable)); }
 
 	clear(): void { this.set([]); }
+
+	/** Play these shots straight through (Play scene); they become the selection while they play. */
+	playThrough(items: SequenceItem[]): void { this.set(items); this.playing = items.length > 0; }
 }
 
 export const reviewSequence = new ReviewSequence();

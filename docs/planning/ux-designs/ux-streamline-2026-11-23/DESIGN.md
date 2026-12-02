@@ -157,7 +157,7 @@ touch pointers get no hover motion.
 
 ## Open
 
-- The bottom band of Shots (takes and scene strip) has had no look pass.
+- The bottom band of Shots: option B, takes first (DECISIONS.md, 2026-12-02).
 - Story: level tabs that read as one with the panel they open.
 - On hold: colour to break up a level's sections, names on character sheets, a download button on large
   pictures, a clicked scene's info in Details.

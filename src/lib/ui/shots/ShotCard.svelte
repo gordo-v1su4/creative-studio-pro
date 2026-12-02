@@ -11,7 +11,7 @@
 	import type { ShotCardFacts } from '$lib/domain/shot-card';
 	import { referenceImageUrl } from '$lib/media/reference-images';
 	import { posterUrl, proxyUrl } from '$lib/media/gpu/clipBanks';
-	import { SHOT_DRAG } from '$lib/ui/shots/SelectionStrip.svelte';
+	import { SHOT_DRAG } from '$lib/ui/shots/shot-drag';
 	import ShotPlayer from '$lib/ui/shots/ShotPlayer.svelte';
 
 	let { card, facts, pick, newTake = [], selected = false, dropTarget = false, position = 0, draggable = true, tag = null, takes = [], pickBusy = false, grown = false, span = null, playerWidth = 0, playing: grownPlaying = $bindable(true), muted = $bindable(false), onpick, onselect, onopen, ongrow }: {

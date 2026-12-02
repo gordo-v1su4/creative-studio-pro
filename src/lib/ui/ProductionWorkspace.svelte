@@ -25,7 +25,7 @@
 	import LiveStory from '$lib/ui/story/LiveStory.svelte';
 	import ShotCard from '$lib/ui/shots/ShotCard.svelte';
 	import TakesBand from '$lib/ui/shots/TakesBand.svelte';
-	import SelectionStrip from '$lib/ui/shots/SelectionStrip.svelte';
+	import SceneStrip from '$lib/ui/shots/SceneStrip.svelte';
 	import { roomState } from '$lib/ui/review-room-state.svelte';
 	import { page } from '$app/state';
 	import { shotRoomLink } from '$lib/domain/review-room-links';
@@ -381,6 +381,24 @@
 	$effect(() => { if (tab === 'beats') { screenNow.shotId = selectedShot?.card_id ?? null; screenNow.sceneId = null; } });
 	const selectedPick = $derived(selectedShot ? pickFor(draft, selectedShot) : null);
 	const selectedFacts = $derived(selectedShot ? shotCardFacts(selectedShot, draft.assets, selectedPick?.asset_id ?? null, shotCode(project, selectedShot)) : null);
+	// The take being watched (Shots look 8): clicked in the band, shown by the shot, saved nowhere. Else the pick.
+	let watching = $state<{ shot: string; take: string } | null>(null);
+	const selectedTakes = $derived(selectedShot ? takesFor(draft, selectedShot.card_id, true) : []);
+	const watchedTake = $derived(watching && watching.shot === selectedShotId ? (selectedTakes.find((take) => take.asset_id === watching?.take) ?? null) : null);
+	const watchedId = $derived(watchedTake?.asset_id ?? selectedPick?.asset_id ?? '');
+	/** The band's scene: the one on screen, or in All the selected shot's. */
+	const bandScene = $derived(scope === 'scene' ? shown : (sections.find((section) => section.cards.some((card) => card.card_id === selectedShotId)) ?? shown));
+	/** Play scene ran the scene as the selection; when it stops, the selection goes back to empty. */
+	let sceneRun = false;
+	$effect(() => { if (!reviewSequence.playing && sceneRun) { sceneRun = false; untrack(() => reviewSequence.clear()); } });
+	function playScene() {
+		pushNote = '';
+		if (reviewSequence.items.length) { reviewSequence.playing = true; return; }
+		const items = (bandScene?.cards ?? []).map((card) => playItemFor(live, card)).filter((item) => item !== null);
+		if (!items.length) { pushNote = 'Nothing in this scene plays yet'; return; }
+		sceneRun = true;
+		reviewSequence.playThrough(items);
+	}
 
 	// Details: the selected shot's spec and prompts in the sections of the skill that wrote them.
 	const specRows = $derived.by((): PromptSection[] => {
@@ -479,7 +497,8 @@
 	/** One button: the selection's order, takes, trims and ramps become a new cut named "Cut N". */
 	async function pushSelection() {
 		if (pickBusy) return;
-		const built = selectionEntries(project, reviewSequence.items, readLengths);
+		const items = reviewSequence.items.length ? reviewSequence.items : (bandScene?.cards ?? []).map((card) => playItemFor(live, card)).filter((item) => item !== null);
+		const built = selectionEntries(project, items, readLengths);
 		if (!built.ok) { pushNote = `Still reading ${built.unknown.length} ${built.unknown.length === 1 ? 'take' : 'takes'}; try again`; return; }
 		pickBusy = true; error = null; pushNote = '';
 		const name = nextCutName(project.production);
@@ -646,6 +665,8 @@
 		}
 		if (key === 'Enter' && onGrid && target?.tagName !== 'BUTTON' && (grownId || selectedShotId)) { event.preventDefault(); toggleGrown(grownId || selectedShotId); return; }
 		if (key === 'g') { event.preventDefault(); void groupGathered(); return; }
+		// P: the take being watched in the band becomes the pick (Shots look 8).
+		if (key === 'p' && selectedShot && watchedTake && watchedTake.asset_id !== selectedPick?.asset_id) { event.preventDefault(); void makePick(selectedShot.card_id, watchedTake.asset_id); return; }
 		if (key !== ' ' || (target && target.tagName === 'BUTTON')) return;
 		if (!selectedShotId && !draft.cards.length) return;
 		event.preventDefault();
@@ -823,7 +844,7 @@
 		{#if higgsfieldOpen && onImportRenders}<HiggsfieldImport have={importedJobs} onImport={onImportRenders} onclose={() => (higgsfieldOpen = false)} />{/if}
 		{#snippet shotCard(card: StoryCard)}
 			{@const pick = pickFor(draft, card)}
-			<ShotCard {card} {pick} newTake={newTakes.get(card.card_id)?.map((fix) => fix.reason) ?? []} facts={shotCardFacts(card, draft.assets, pick?.asset_id ?? null, shotCode(project, card))} selected={card.card_id === selectedShotId} grown={card.card_id === grownId} span={card.card_id === grownId ? { columns: growSpan, rows: growRows } : null} {playerWidth} bind:playing bind:muted ongrow={() => toggleGrown(card.card_id)} dropTarget={card.card_id === dropCard} position={reviewSequence.position(card.card_id)} tag={roomState.waiting(card.card_id) ? { text: 'Not sent', tone: 'bad', title: `This review has not reached Review Room yet (${roomState.waiting(card.card_id)}); it is tried again every few seconds` } : roomState.marked(card.card_id) ? { text: 'Review Room', tone: 'warn', title: 'Changed in Review Room a moment ago' } : null} onselect={(gather) => { selectedShotId = card.card_id; if (gather) toggleInSelection(card); }} onopen={() => openViewer(card.card_id)} />
+			<ShotCard {card} pick={card.card_id === selectedShotId && watchedTake ? watchedTake : pick} newTake={newTakes.get(card.card_id)?.map((fix) => fix.reason) ?? []} facts={shotCardFacts(card, draft.assets, pick?.asset_id ?? null, shotCode(project, card))} selected={card.card_id === selectedShotId} grown={card.card_id === grownId} span={card.card_id === grownId ? { columns: growSpan, rows: growRows } : null} {playerWidth} bind:playing bind:muted ongrow={() => toggleGrown(card.card_id)} dropTarget={card.card_id === dropCard} position={reviewSequence.position(card.card_id)} tag={roomState.waiting(card.card_id) ? { text: 'Not sent', tone: 'bad', title: `This review has not reached Review Room yet (${roomState.waiting(card.card_id)}); it is tried again every few seconds` } : roomState.marked(card.card_id) ? { text: 'Review Room', tone: 'warn', title: 'Changed in Review Room a moment ago' } : null} onselect={(gather) => { selectedShotId = card.card_id; if (gather) toggleInSelection(card); }} onopen={() => openViewer(card.card_id)} />
 		{/snippet}
 		<!-- Each scene's cards are one grid of their own, so a grown shot's neighbours fill in around it (dense) without crossing a heading. -->
 		<!-- Grown, the grid keeps room past its last row for the frame shown under the lanes, so the card can always scroll clear of the bands. -->
@@ -843,9 +864,11 @@
 		</div>
 		{#if dropping}<div class="shots-drop-hint cp" aria-hidden="true">{dropHint}</div>{/if}
 		<!-- The takes band stays put under the grid, so selecting a shot never moves the page. -->
-		<div class="bands-area side-solid z-[5] p-1"><div class="bands">
-			<TakesBand title={selectedShot?.title ?? null} facts={selectedFacts} takes={selectedShot ? takesFor(draft, selectedShot.card_id, true) : []} busy={pickBusy || unsaved || shotBusy !== null} {notFiled} onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)} onopen={() => onOpenDetails?.()} />
-			<SelectionStrip project={live} selectedId={selectedShotId} read={readLengths} busy={pickBusy || unsaved || shotBusy !== null} note={pushNote} onselect={(cardId) => (selectedShotId = cardId)} onplay={() => { pushNote = ''; reviewSequence.playing = true; }} onpush={() => void pushSelection()} />
+		<div class="bands-area side-solid z-[5]"><div class="bands">
+			<TakesBand facts={selectedFacts} takes={selectedTakes} {watchedId} busy={pickBusy || unsaved || shotBusy !== null} {notFiled} onwatch={(takeId) => (watching = { shot: selectedShotId, take: takeId })} onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)} />
+			<SceneStrip project={live} code={bandScene?.code ?? ''} title={bandScene?.title ?? ''} cards={bandScene?.cards ?? []} selectedId={selectedShotId} gathered={reviewSequence.items.map((item) => item.id)} read={readLengths} busy={pickBusy || unsaved || shotBusy !== null} note={pushNote}
+				onselect={(id) => { if (id.startsWith('+')) { const card = draft.cards.find((entry) => entry.card_id === id.slice(1)); selectedShotId = id.slice(1); if (card) toggleInSelection(card); } else selectedShotId = id; }}
+				onplay={playScene} onpush={() => void pushSelection()} />
 		</div></div>
 		{#if reviewSequence.playing}<SequencePlayer {project} {onUpdated} />{/if}
 		</div>
@@ -944,8 +967,10 @@
 	.scoreline-error { margin: 0; padding: 2px 14px; color: #ff7a6b; font: 10.5px var(--font-mono); }
 	/* Takes and the selection sit side by side when there is room and stack when there is not; neither depends on what is selected. */
 	.bands-area { flex: none; container-type: inline-size; }
-	.bands { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 3px; }
-	@container (max-width: 720px) { .bands { grid-template-columns: minmax(0, 1fr); } }
+	/* Shots look 8 (#54), option B: the takes lead with two thirds and big frames, the scene strip a third beside them.
+	   Narrow, they stack: the scene as a slim lane on top, the takes under it, both scrolling or fitting inside themselves. */
+	.bands { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px 28px; padding: 10px 14px 12px; --take-h: 112px; --scene-h: 112px; }
+	@container (max-width: 720px) { .bands { grid-template-columns: minmax(0, 1fr); padding: 8px 10px 10px; --take-h: 76px; --scene-h: 40px; } .bands > :global(:last-child) { order: -1; } }
 	.bands > :global(*) { min-width: 0; }
 	.shot-details { display: flex; flex-direction: column; gap: 6px; padding: 12px; color: var(--color-ink-2); font-size: 12.5px; }
 	.shot-details .cp { margin: 6px 0 0; color: var(--color-ink-3); }
