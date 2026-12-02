@@ -1,0 +1,1046 @@
+{
+	"schema_version": 1,
+	"series_id": "3fc8a0067650818ba15cfc90b8fb51c6",
+	"title": "Blood Rush",
+	"notion_root_id": "3fc8a0067650818ba15cfc90b8fb51c6",
+	"sources": {
+		"episodes": "e720936e-8386-465c-bcd3-7a1b6df27d61",
+		"scenes": "81f8a006-7650-82ce-a345-076e12c77004",
+		"shots": "3338a006-7650-838d-86f1-87bf724858a3"
+	},
+	"databases": {
+		"episodes": "3d98a00676508140ade5c6629e1c9d23",
+		"scenes": "be98a0067650831e97268172758b0dff",
+		"shots": "e6a8a0067650833daf20018019682474"
+	},
+	"checks": {
+		"episodes": {
+			"ok": true,
+			"missing": [],
+			"wrongType": [],
+			"optionalMissing": [
+				"Episodes · Episode outline",
+				"Episodes · Show code",
+				"Episodes · Episode code",
+				"Episodes · Locked"
+			]
+		},
+		"scenes": {
+			"ok": true,
+			"missing": [],
+			"wrongType": [],
+			"optionalMissing": []
+		},
+		"shots": {
+			"ok": true,
+			"missing": [],
+			"wrongType": [],
+			"optionalMissing": []
+		}
+	},
+	"story": {
+		"page_id": "41f8a006765081729bfdc65c7c3844ba",
+		"title": "Blood Rush — Season 1 Story (v2.5 · CURRENT)",
+		"text": "> Status: v2.5 CURRENT · November 21, 2026. Replaces v2.4 as the story source for new Blood Rush work. Brings the bible in line with the TR110 trailer as cut on November 21 (rough cut 18): the night's clock (Kai's drop at 2:40, missing minutes to 2:44, Mara's descent at 2:36), the drug is the Rush and the blood conflict is the split, Bryson watches from the chapel arcade, the Pledge is Kai's swim teammate, and the party plays Mara's question to Lucian, with her confrontation of Kai moved later in the season.\n# Logline\nFall 2001 at a private Catholic college in Portland. Kai Santana is a former high-school football champion who now swims, runs rooftops, and sells Amber to students who want an easier night and vampires who need to pass as human. On a late delivery under the campus chapel, Kai sees a hooded girl break free from the Circle and gets one clear look at her face. The next morning campus says a freshman died. The girl walks into Kai's lecture alive. Kai stays quiet about what he saw. When Mara starts crying black tears, she needs the one witness who has every reason to pretend he was never there.\n# Setting and season\n- Portland in fall 2001. Rain-dark pavement, wet concrete, ferns, broadleaf canopy and maintained trails. The campus looks ordinary in daylight. Service corridors, tunnels, the Underneath and Owl's Nest sit behind that everyday world. The tree beneath campus is background lore early in the season.\n- The chapel basement is the old undercroft of a Catholic church: worn limewashed brick, dark wood wainscot, low timber joists, a stone floor and heavy oak doors, lit by dim, tired fluorescent tubes with a cold greenish cast. Dark and high contrast, clear air. Approved location plates: Chapel basement stairwell (the passage) and Chapel undercroft (the vent wall and the far wall) in the TR110 Prep. The Circle makes the room sinister by what happens inside it.\n- Video Haven is the Santana family video store. Kai's father died last year. Kai's mother is struggling to keep it open, and Kai hides Amber money in empty VHS cases.\n- RUSH, BLEED and BELONG are the three four-episode acts. Twelve episodes, approximately 25 minutes each. The Council includes Dean Vane, Cross and Finch. The Yoshidas remain retired from this version.\n# Blood law and the vials\nVampirism is carried in blood. A turning puts a sire's blood into a human and wakes the line. Turning someone who already carries the line can make two copies fight. That fight is the split. A dormant can carry the line without showing it. Mara is a dormant and the daughter of Cross. Cross's prior knowledge of her remains a season question.\nBlack tears are the visible sign of a split. The power escalates toward burnout. Amber buys time. Older vampires assume black tears mean a relative turned the victim. A dormant carrying an inherited line is why that inference can lead them to the wrong sire.\n- Amber quiets a vampire's hunger and lets them pass as human. Human students buy it because it takes the edge off self-consciousness and makes a night out feel easier. The night can come back a little fuzzy. Regular use dulls feeling and memory. Taken at the moment of a bite, Amber can reverse the turning and leave the person with no memory of it. Once a split has begun, it slows the progression. Kai is the campus dealer. His rule is “One a week. Never two.”\n- Blue makes memory unreliable in a much more specific way. Someone can go through an event calmly and afterward remember the account they were given. Keep Blue at the level of a later investigative clue. Its presence does not settle who supplied it or what Mara agreed to.\n- The Rush (the red vial) strips away Amber's restraint and pushes a vampire's existing abilities beyond baseline. Strength and appetite surge. It reads as a stimulant hit: the pupils blow wide and the skin flushes; at most a glimpse of teeth. Kai becomes aggressive, more likely to feed, and far less concerned about who gets hurt. Kai takes the Rush for an edge while trying to find out who is watching him. When it wears off, he remembers enough of what he did to be horrified by choices that felt justified in the moment. The Rush is forbidden.\nVampire eyes can shift subtly toward amber. A wolf's eyes can shift toward pale icy blue-white. The color is visible in existing light. Bryson's early wolf signs are sensory and behavioral. He can hear things other people miss. At a team celebration he answers the noise with a call before thinking, the room stops, and he plays it off. A full change happens between glimpses. Bryson runs upright in human form. A fully changed wolf can run on four legs.\n# The night under the chapel\n- 2:36 a.m. A fixed campus security camera looks down an obvious interior stairwell into the chapel basement. Mara descends alone, unhooded and at ease. She appears to be coming to meet someone. A private late-night meetup is the working explanation for why she came willingly. The exact invitation and who arranged it are open. The descent establishes where she went and when. The trailer opening leaves the descent out; it surfaces later on the security tape (counter 02:36, running forward).\n- 2:40 a.m. Kai makes his weekly drop, hood up. He checks his watch at the door: 2:40. The plain brown pharmacy bag, top folded over, carries Amber money to the Circle in exchange for his supply. Kai knocks twice. The oak door opens a few inches and a bare hand, no glove, wearing Malik's bracelet on the right wrist (black links with small silver segments and a small silver cross charm dangling from it), takes the bag. Kai: “It's all there.” A voice behind the door: “You're late.” Kai is supposed to leave.\n- Kai is already heading back up the stair when a scream stops him. He comes back down to the louvered iron vent at head height beside the chamber door. Through the angled slats he can see into the chamber. Inside, the Circle holds Mara with an opaque black hood covering her face and hair. She kicks the candelabra over, a robe hem catches a small flame, and in the confusion she breaks free and makes for the door. The fire becomes the campus cover story for the freshman's death.\n- The Circle catches her by the door and drags her back. A grab at her catches the hood and rips it off, snapping her head back. She drops her head, then lifts her eyes for one second and looks straight through the slats at Kai. A shadow darkens the vent. Kai leaps up into the joists above the door. The door opens, a hooded figure whose face stays in shadow looks up and down the empty passage, then goes back in and shuts the door. Kai stays frozen overhead. Kai saw enough to know Mara was in danger. The turning itself was obscured.\n- Kai remembers being at the grate and then coming to outside the chapel in the rain. His watch reads 2:44. Four minutes are missing. The bag is gone and his hand is unmarked. The case against him rests on the gap, the photograph and his decision to stay silent.\nThe next morning the story on campus is that a freshman died. Mara walks into Kai's lecture alive. Her recognition of him can be unsettling. Kai knows her face from the basement and keeps his distance. Seeing her alive gives him no reliable way to know what happened to her after he looked away.\n## Who saw what\n- Mara enters by herself. Walking down willingly tells us why she was in the room. Her attempt to escape makes clear that she didn't agree to what was happening once she was inside.\n- Kai witnesses the hood coming off and the Circle restraining her. The first black tears give Mara and the audience their first unmistakable sign of the split. Kai learns what the tears mean when he sees them or receives credible evidence of them.\n- Bryson watches from the chapel arcade outside, facing the doors, with the rain beyond the arches, on an assignment tied to his father. He sees Kai go in and come out. The trailer can hold that angle as a quick, unexplained flash. The basement belongs to Kai, Mara and the shadow at the grate.\n- Malik is the hand at the door. He retrieves the tape the next morning. A separate photograph puts Kai at the door with the sealed bag and ends up on the Dean's desk.\n- The Dean receives Bryson's reports. Someone is passing the Dean's orders to Cross. The camera evidence is incomplete and can be used against the people it shows.\n# Characters and relationships\n## Kai Santana\nGay and closeted. A former high-school state champion, now a freshman who has left football behind. A gifted swimmer and inventive parkour athlete. On campus he remembers names, flirts lightly, and makes girls and guys feel singled out in a good way. Most people are on his side. The few who resent him stand out. Give him several believable outfits for pool, campus, party and night runs; on the night of the drop he wears the black zipped hoodie. His warmth is genuine and also gives him cover for the dealing and the fear.\nKai tries to stay out of Mara's investigation. Admitting that he saw her ties him to the Circle, his supply, and the missing four minutes. He's drawn to Bryson. He can care about Mara and still want distance from the trouble she's bringing.\nKai, the missing minutes. Kai doesn't believe he turned Mara. As flashbacks surface, they start to suggest otherwise: in some, Kai is the one inside the chamber watching, or the one taking the bag from the dealer, the roles flipped. One shows Malik's bracelet on Kai's own wrist. Did he take Blue at some point that night? The flashbacks are there to mislead. Kai's doubt grows; the truth stays open.\n## Mara Voss\nA freshman who has been watching the crew and taking notes. She wants Kai's trust because he's the only witness she can reach who might tell her what happened under the chapel and help her find whoever turned her. Trust means he'll tell her what he saw, take her seriously and risk helping her. Her approach can look like flirting or a game from the outside. Kai and Mara's central dynamic is an uneasy alliance. Her interest in whoever invited her to the chapel is a separate beat.\nLucian needles Mara about getting Kai to trust her. She answers with the sharper bet about making Kai bleed for her. Name Kai aloud in the scene. The line can sound bold while covering how much Mara needs his help. Mara can also clock the changing relationship between Kai and Bryson with a line like “You two best friends now?”\nHer first black tear is a private, frightening discovery as the default staging. She studies herself and tries to understand what is happening. Hold the close-up and play fear and confusion. Let confidence or fascination come later, after she has had time to reckon with the change. An existing take with a watcher in the background is an alternate pending a decision about who can witness this.\nLater in the season Mara confronts Kai directly: she grabs him and demands “Who turned me?”; he answers “I wasn't there.”; she screams “You're lying… you liar!” This belongs after the party, once she has reason to believe it was him. Exact episode is open (RUSH, episodes 2–4).\n## Bryson Vane\nThe Dean's son, a transfer and Kai's first real athletic rival on campus. Start at populated swim practice. The coach pairs the two fastest swimmers, Bryson challenges Kai's best time, and they race again after the pool empties. A disputed start or close finish gives them something real to argue about. They get too close at the wall and neither backs away. Play the breath and the look. Keep the attraction subtle through the trailer: looks and near misses, never hand-holding. He trains alone in the campus gym late at night (number 23). Lean and athletic, never bulky.\nThe Dean sent Bryson to get close to Kai and report back. The relationship becomes real enough for Bryson to question the assignment. Bryson discovers that he's a wolf through heightened senses, the call and the sudden shift. In a chase, Bryson is direct, fast and capable of a clean jump. Kai improvises with vaults, flips and changes of level.\n## Malik Vale, Lucian Blaise and the crew\n- Malik is Kai's best friend and the one who knows him offstage. The smiles they exchange at Video Haven are real. Malik also skims from the till, was at the chapel door (the bracelet), pulled the tape and serves as Cross's second spy. Give Malik a shirt at the party. Whether Malik or another member of the crew secretly fed on a student is open.\n- Lucian recognizes black tears from a split he saw in 1998. He knows enough to see danger and enough to use it. His false confession stays on the suspect ladder.\n- Elias and Rowan Mercer are reckless, loyal and beginning to fracture. At the mall lot, let the guys joke like they're sizing up a crush or a meal. The turn is that their hunger is for the person's blood. A later report of a campus death can make that joke land differently. Hold the culprit and the connection to the party until the story earns them.\n- Malachi is the Council's enforcer and holds a sealed order he claims he never carried out.\n- The Pledge is a freshman on Kai's swim team (dark navy hoodie with the maroon M and SWIM & DIVE) and the Circle's next initiate. He is unnamed for now. He laughs with his cup at the party, disappears in the blackout (his spot empty, the cup rolling when the lights come back) and is later found in the tunnel. The campus calls it hazing. Because he is Kai's teammate, the disappearance is personal.\n## Dean Vane\nThe Dean wants control of the story if the chapel footage surfaces. The photograph lets him put Kai at the door. A recording of Kai losing control on the Rush would give him a plausible fall guy and leverage over the only witness he can pressure. Bryson is useful while he reports and dangerous once he sees what the Dean is doing. The precise source of the red vial and who captures the footage can land later.\n# The party\nThe party is at the off-campus house. Kai holds court. Bryson watches Kai from across the room. Mara corners Lucian and asks him, a little too loud, “Who turned me?” Lucian answers, “You were never supposed to live—” and the blackout cuts him off. When the lights come back the Pledge is gone and his cup is rolling. The heads that turned toward Mara's question are now on Kai, the one the chapel rumour already circles. The room reads Lucian's half-answer as being about Kai, and so does Mara. Nobody names him. That is where suspicion lands on Kai, and it sets up her confrontation with him later in the season.\n# The roof sequence\nKeep the dusk roof stunt and the rainy night pursuit as separate sequences. The dusk movement reference shows Kai's flip and recovery from a bad landing. Use the movement. Daylight, wardrobe and geography need to match the sequence where any insert lands.\nFor the night pursuit, establish a maintained Portland trail with ferns, broadleaf trees and a clear boundary back to campus. Kai crosses that boundary and keeps going after dark. Kai is pursuing Bryson. Give Kai an urgent reason to get there, with the planned interception of the chapel tape as the working option. Bryson trying to keep Kai away from a setup is a playable motive. Leave enough room for the pursuit to develop across levels and for the audience to follow both routes. Use a near fall only when it advances the chase and matches wardrobe, weather and light. The pursuing Kai can be the one who gets boxed in at the end. The rooftop confrontation and the earlier basement surveillance get a clear visual and temporal separation.\n# The season mystery\nThe turning itself stays obscured. Every new angle changes what an earlier one seemed to prove. Viewers can doubt Mara's motives while tracking what she actually did.\n| Suspect | Why suspicion falls there | Reversal |\n| Kai | Missing time, the photo at the door, the party (the room reads Lucian's half-answer as being about him), forged family letters and his insistence that he saw nothing. | A later angle places Kai outside the room during the part it shows. His missing time remains a question. The letters are forged. |\n| Bryson | He was nearby and admits he saw Kai. He withheld why he was there. | The wolf cannot turn Mara, and the Dean's assignment explains his surveillance. |\n| Lucian | The bet, his knowledge of the tears, his half-answer at the party and his confession. | His account falls apart. What he hoped to gain by confessing remains a question. |\n| Malachi | A signed order links him to the turning. | He says someone was already there when he arrived. |\n| Malik | His bracelet identifies him at the door, and he removed the tape. | The footage shows him at the entrance. The question becomes who he let in and why he took the tape. |\n| Dean Vane | His seal, his access to the photo and the pressure he puts on Kai. | He concealed and exploited the night. The identity of the person who turned Mara is still a separate question. |\n| Cross | Mara inherited his line. | Her bloodline explains the split without identifying her sire. |\nMara choosing to go downstairs is established truth. What she expected, who invited her and whether anyone manipulated her memory are the later questions. Blue in her blood, and later her prints on a Blue vial, can change what she believes about her plans. Neither clue alone proves she knowingly agreed to be turned. The full tape reaches Kai at the end of the season. The turning person's identity is an author decision and stays out of the trailer.\n# Episodes · 12 × 25 min\n## RUSH\n- The Drop. Briefly establish Mara's descent, then follow Kai's drop, the scream and the hood coming off at the basement exit. Campus rumor, Mara in lecture, the crew in the mall lot, the new swim rival and the party. Mara asks Lucian who turned her, the blackout cuts his answer, the Pledge vanishes and the room turns to Kai. The fire-escape bet puts Kai at the center of her approach. Mara discovers the black tears with fear. Kai finds the unopened bag in his locker.\n- Mono. Mara needs Amber and buys from Kai. Ordinary students know Amber as a party shortcut. Lucian recognizes the tears and repeats the family's interpretation. Kai starts counting his missing minutes and holding back what he saw. The Pledge is found in the tunnel.\n- Something Keeps Pace. Swim rivalry becomes late training. Bryson's senses sharpen. The team celebration call can be played as a joke in the room and a surprise to Bryson. Lucian confesses. The woods and night roofs bring Kai and Bryson face to face. Each admits he saw the other, and Bryson places Kai at the grate: “I saw you that night.”\n- The Seal. The Dean shows Kai the photograph and pressures him to stay quiet. Lucian's confession falls apart. The security tape resurfaces. Mara sees herself going down to the basement before Kai's delivery and starts asking whom she expected to meet.\n## BLEED\n- Cutoff. The Council cuts Kai's supply. Hunger and Mara's first power surge put the crew under pressure. A death report forces a question about who broke the rules. Kai's mother finds the letters. Malik's bracelet links him to the door.\n- Underneath. The tunnel and the tree. Kai reads the forged family evidence as an explanation for the black tears. Another angle places Kai outside the chapel during the part it shows. Malik's allegiance to Cross comes into view. A second angle reveals another watcher behind Bryson.\n- Roots. Blue emerges as evidence from the night. Mara has to reconsider what she remembers about the invitation. The tree reacts, and the Pledge's descent gives her a second event to compare with her own. Mara walks into the Dean's office on her terms.\n- War Council. The Council meets in the horror aisle at Video Haven. Malachi shows Kai the sealed order and denies carrying it out. The viewpoint of the photograph puts its taker inside the chapel. The Dean introduces Cross to Mara.\n## BELONG\n- Two Spies. Bryson's reports are exposed, along with the fact that he's been misleading the Dean. Malik's loyalty to Cross is out in the open. Bryson understands what he is and why his father used him. The tree can move a split. Kai's night on the Rush exposes how far the Dean will go to control what people believe about him. Exact placement of the Rush episode can shift during scripting.\n- Night Before. The family letters are exposed as forgeries. Mara finds her prints on the empty Blue vial and has to revisit her own role. Bryson learns how much of the night his father arranged. Finch takes Mara as a conduit.\n- The Last Light. The fight at the tree. Malachi buys time. Bryson's creature reveal is sudden. Kai takes Mara's split into himself and the tunnel collapses. Kai's tears continue.\n- Aftermath. Video Haven rebuilt. Mara stable. Bryson is beside Kai on the closing shift. An unmarked tape arrives, showing the full chapel window from 2:36 to 2:47. Kai watches, rewinds and burns it. The final tag shows the Dean's stockpile and a photograph of him with Kai's father in Circle robes.\nOptional season frame. The fire at Video Haven, the tunnel and Kai's black tears can recur in fragments until the last act catches up with the image.\n# Trailer and next-edit continuity\n- TR110 rough cut 18 (November 21) is the current baseline. Song sync stays fixed: FOREVER at song 45.18, the final chorus at 78.18.\n- The opening is the original take, intact: stairs, knock, the handoff, Kai walking away, the scream, Kai freezing. Do not chop it for inserts. The only change is the two-second handoff, swapped for the bare hand with Malik's bracelet so the flashback has something to point back to.\n- The trailer's Rush moment (Kai takes the red vial, pupils, mirror, scream into the rain) is a flash-forward to the Rush episode, not an Episode 1 event.\n- Mara's confrontation of Kai stays out of the trailer, or appears only as a very short flash if it reads well. The party in the trailer plays Mara's question to Lucian, the blackout, and the Pledge's empty spot.\n- The 2:36 tape: a locked camera; Mara comes down the upper stairs alone, pauses, smiles and continues toward the door. The current render shows her coming out of the door and needs a reshoot. Its burned-in counter is replaced in the edit and runs forward from 02:36.\n- Keep a 16:9 frame with anamorphic lens character, including tall oval defocus highlights in the grate rack focus. Use the grate to begin soft, then pull onto Mara as the hood comes off.\n- Exclude the orange sunset plate from new look references. Use the approved overcast plate for location layout if a plate is needed. Describe the diffuse Portland dusk, wet surfaces, and transition into rain and night in the shot direction. Dorms can use ordinary period fluorescent and practical lighting. Keep skin tone natural.\n- Use distinct party extras and stable face references. Give Kai varied outfits and keep the close laugh, the cart energy and the two Video Haven smiles. Place the carts in the mall parking lot. The hunger joke is about human blood.\n- Keep the first tear close-up and the surveillance descent readable as separate moments. The tape shows a basement landing before the ritual. It never supplies coverage for the rooftop sequence.\n- Keep the teaser's mystery and restraint. Save an explicit explanation of vampirism, the identity of the sire and the exact vial mechanics for the story.\n# Open decisions\n- Who invited Mara and what she thought she was walking into.\n- Who turned Mara, who took the photograph, and when Cross knew about her.\n- Who supplied Blue and what Mara knew when she handled the vial.\n- What Malik is paying for, who fed on a student, and how the death relates to the party.\n- Who has the tape during the night chase, and where the pursuit reverses.\n- Whether the first black-tear shot includes a witness. The next edit can hold the existing take until the framing supports that choice.\n- The episode of Mara's confrontation of Kai (RUSH, episodes 2–4).\n- The Pledge's name.\n- What the night's clock means (2:36 / 2:40 / 2:44 / 2:47), how it is revealed, and whether to keep it at all: it may read as confusing or forced.\n- Whether Kai took Blue that night."
+	},
+	"episodes": [
+		{
+			"page_id": "3d88a006765081f188fac51e2a83d0de",
+			"number": 1,
+			"title": "EP01 — The Drop",
+			"status": "Outline",
+			"act": "RUSH",
+			"season": 1,
+			"summary": "Teaser: 2:47 AM under the chapel — Kai's wax-sealed drop, the scream, the grate, the bite nobody sees, a stranger's face. Then the rumour: a freshman girl died. Mara walks into Kai's lecture alive and smirks. Freshman week: carts, cannonballs, Kai dealing amber between jokes, Malik skimming. Bryson joins the swim team. The party: \"Who turned me?\"; lights out; the Pledge is gone; \"We weren't here.\" Tag: the bet on the fire escape; black tears she smiles at.",
+			"twist": "Mara and Lucian's bet: \"Bet you I make him bleed for me.\" She's playing a game.",
+			"cliffhanger": "Kai finds his own wax-sealed bag in his locker, unopened. So who took the money at the door?",
+			"scene_ids": [
+				"3d88a006765081e281f8d4059b50df3c",
+				"3d88a006765081c9bde5ff957796b699",
+				"3d88a006765081beb734ec4bb6963878",
+				"3d88a006765081799b91dcf3a25cc0f4",
+				"3d88a0067650811984cbc934f1487ded",
+				"3d88a00676508101aef3e8cc24b4620e",
+				"3d88a00676508102a5d0e64f820622f8",
+				"3d88a006765081419c45e81daf9ecba2",
+				"3d88a006765081ddb5fcf56c5da7a06e",
+				"3d88a0067650815faf0bedfcb6b057e2",
+				"3d88a006765081e8a2f7c2e391e7101a",
+				"3d88a006765081849372edb302090372",
+				"3d88a0067650819f9b4bd7b8e3d44b19",
+				"3d88a006765081aea2eeedbcee7fc9d9"
+			],
+			"scene_count": 14,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a006765081f9928cdaa8ee407fe9",
+			"number": 2,
+			"title": "EP02 — Mono",
+			"status": "Outline",
+			"act": "RUSH",
+			"season": 1,
+			"summary": "Cover story: mono. Amber economics — Mara needs double and buys from Kai. Lucian: \"Black tears mean family.\" Kai starts counting his four missing minutes. Bryson's first report goes home and curates itself.",
+			"twist": "The smear on Kai's knuckles from the grate isn't rust.",
+			"cliffhanger": "The Pledge is found in the tunnel.",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a00676508134bd9cc01e7b47a8dd",
+			"number": 3,
+			"title": "EP03 — Something Keeps Pace",
+			"status": "Outline",
+			"act": "RUSH",
+			"season": 1,
+			"summary": "Bryson's near-shift: the roof, a shape on all fours keeping pace with Kai, Bryson waking with no memory of climbing up. Neither knows what happened. Lucian confesses: \"I turned her.\"",
+			"twist": "Bryson remembers the chapel corridor — he saw Kai at the grate.",
+			"cliffhanger": "The roof, the collar grab: \"I saw you. That night.\" — \"I saw you.\"",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a0067650813aa067d607d2d72169",
+			"number": 4,
+			"title": "EP04 — The Seal",
+			"status": "Outline",
+			"act": "RUSH",
+			"season": 1,
+			"summary": "The Dean's Office: brass stamp, red wax. Dean Vane slides a photo across the desk — Kai at the chapel door with the bag. Blackmail. Lucian's confession falls apart.",
+			"twist": "There's a security tape of the chapel corridor, and it's missing.",
+			"cliffhanger": "Mara watches the tape alone: herself walking down at 2:40 AM, unhooded, smiling.",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a0067650813b9d01fb459de1bdd3",
+			"number": 5,
+			"title": "EP05 — Cutoff",
+			"status": "Outline",
+			"act": "BLEED",
+			"season": 1,
+			"summary": "The Council cuts Kai's supply. Hunger. Mara's first surge breaks Elias's arm without touching him. Mara tells Lucian she won the bet: she chose it.",
+			"twist": "Kai's mother finds letters — his dead father and Mara's mother.",
+			"cliffhanger": "The silver chain on Malik's wrist. He was the gloved hand at the door.",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a006765081b9bb0aec22e32fcc7e",
+			"number": 6,
+			"title": "EP06 — Underneath",
+			"status": "Outline",
+			"act": "BLEED",
+			"season": 1,
+			"summary": "First descent into the tunnel; the tree. Kai reads the letters: \"She's my sister.\" Black tears mean kin — so it was him, in the four minutes. Then: the smear on his knuckles is his own blood.",
+			"twist": "Malik never went inside the chapel — he works for Cross.",
+			"cliffhanger": "A second camera angle: someone was filming Bryson while Bryson watched Kai.",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a0067650813f92adc520ac94154a",
+			"number": 7,
+			"title": "EP07 — Roots",
+			"status": "Outline",
+			"act": "BLEED",
+			"season": 1,
+			"summary": "All is lost. Blue was in Mara's blood the night she was turned: she didn't volunteer, she was made to walk down smiling. Her tears go red. The tree reacts.",
+			"twist": "The Pledge walked down smiling too.",
+			"cliffhanger": "Mara walks into the Dean's Office. On her own.",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a006765081e6b106e204b50305e8",
+			"number": 8,
+			"title": "EP08 — War Council",
+			"status": "Outline",
+			"act": "BLEED",
+			"season": 1,
+			"summary": "Fifteen vampires in the horror aisle at Video Haven. The season frame reveals the body. Malachi shows Kai the sealed order: \"I was ordered. I never did it. Someone was already there.\"",
+			"twist": "The photo of Kai at the door was taken from inside the chapel.",
+			"cliffhanger": "Vane to Mara: \"Your father would like to meet you.\" Cross.",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a006765081139785e268be81f7a8",
+			"number": 9,
+			"title": "EP09 — Two Spies",
+			"status": "Outline",
+			"act": "BELONG",
+			"season": 1,
+			"summary": "Bryson exposed as the dean's son and the spy — then the flip: his reports have been lies for weeks. Malik exposed as Cross's spy. Bryson learns from his father what he is: the wolf. He can't have turned her.",
+			"twist": "Cross didn't know Mara existed.",
+			"cliffhanger": "The tree: \"It can't be cured. It can be moved.\"",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a0067650814aa42edddb07a80e70",
+			"number": 10,
+			"title": "EP10 — Night Before",
+			"status": "Outline",
+			"act": "BELONG",
+			"season": 1,
+			"summary": "Cross proves the letters forged; Kai's mother planted them for Vane over the store's debt. Kai is not Mara's brother. Mara finds the empty blue vial in her own dorm with her own prints: she chose it, and chose to forget.",
+			"twist": "Bryson learns his father built the night.",
+			"cliffhanger": "Finch takes Mara. Note on the bed: \"Conduit acquired.\"",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a0067650817893f4c61b71c8f847",
+			"number": 11,
+			"title": "EP11 — The Last Light",
+			"status": "Outline",
+			"act": "BELONG",
+			"season": 1,
+			"summary": "Battle at the tree. Mara surges. Malachi dies buying time. Bryson's first shift, half-seen. The bond breaks. Kai takes the Rush into himself. The tunnel collapses. The season frame catches up.",
+			"twist": "Kai takes the Rush.",
+			"cliffhanger": "Kai's tears don't stop.",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		},
+		{
+			"page_id": "3d88a006765081568336e15a177c2512",
+			"number": 12,
+			"title": "EP12 — Aftermath",
+			"status": "Outline",
+			"act": "BELONG",
+			"season": 1,
+			"summary": "The store rebuilt. Mara stable. Bryson on the closing shift beside Kai: \"I'm still here.\" A tape comes back through the return slot, no label: the corridor and chapel, 2:40 to 2:51. Kai watches alone; we see his face, not the screen. He rewinds, watches again, burns it.",
+			"twist": "Kai sees who turned Mara. The audience doesn't.",
+			"cliffhanger": "Post-credits: the Dean's stockpile, and a photo — Kai's father, young, next to Vane, both in Circle robes.",
+			"scene_ids": [],
+			"scene_count": 0,
+			"outline": ""
+		}
+	],
+	"references": {
+		"database": "3fc8a006765081178ef0d2eb3d1bef1a",
+		"source": "ef577148-6f9a-487a-b722-a0d4ea0aa0b7",
+		"check": {
+			"ok": true,
+			"missing": [],
+			"wrongType": [],
+			"optionalMissing": []
+		},
+		"items": [
+			{
+				"page_id": "4198a006765081d5991ef5a697a9daf6",
+				"name": "Bryson Vane",
+				"kind": "Character",
+				"role": "the dean’s son, the wolf — the assignment that stopped being an assignment",
+				"handles": [
+					"@Bryson"
+				],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508167a950c68b80e1ae2e",
+				"name": "Dean Vane",
+				"kind": "Character",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "3ff8a00676508190ac89d7f04cdad6be",
+				"name": "Elias Mercer",
+				"kind": "Character",
+				"role": "the crew's enforcer, Rowan Mercer's brother",
+				"handles": [
+					"@Elias"
+				],
+				"file_name": "Elias_Mercer_sheet.png",
+				"name_on_sheet": true,
+				"scene_ids": [
+					"3fc8a006765081639e1ff02294e4f68c",
+					"3fc8a006765081ef95a3eceff0c1443a",
+					"3fc8a006765081ce89d8d1cae9799d83",
+					"3fc8a00676508191bba8d4696cab4bfb",
+					"3fc8a00676508184a3c6f55e0bbf24f2"
+				]
+			},
+			{
+				"page_id": "3ff8a006765081d4bb2ceb0e65cf2226",
+				"name": "Kai \"Hoodie\" Santana",
+				"kind": "Character",
+				"role": "the crew's charming leader",
+				"handles": [
+					"@Kai"
+				],
+				"file_name": "Kai_Hoodie_Santana_sheet.png",
+				"name_on_sheet": true,
+				"scene_ids": [
+					"3fc8a0067650817ebba3ce828f8ed6e7",
+					"3fc8a006765081639e1ff02294e4f68c",
+					"3fc8a006765081ef95a3eceff0c1443a",
+					"3fc8a0067650813fb9e1e4d6ed594499",
+					"3fc8a006765081ce89d8d1cae9799d83",
+					"3fc8a00676508191bba8d4696cab4bfb",
+					"3fc8a0067650817d8975f28856590323",
+					"3fc8a006765081e49608db942f6c2208",
+					"3fc8a00676508153b7ebf2ba9aad6681",
+					"3fc8a00676508184a3c6f55e0bbf24f2",
+					"3fc8a0067650813a83ced0294c472e9b"
+				]
+			},
+			{
+				"page_id": "4248a0067650816da0dedafdd395eefd",
+				"name": "Kai's Mother",
+				"kind": "Character",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "3ff8a006765081638f03ca98cb7bce6c",
+				"name": "Lucian Blaise",
+				"kind": "Character",
+				"role": "the watchful one of the crew",
+				"handles": [
+					"@Lucian"
+				],
+				"file_name": "Lucian_Blaise_sheet.png",
+				"name_on_sheet": true,
+				"scene_ids": [
+					"3fc8a006765081ef95a3eceff0c1443a",
+					"3fc8a006765081ce89d8d1cae9799d83",
+					"3fc8a00676508191bba8d4696cab4bfb",
+					"3fc8a0067650813a83ced0294c472e9b"
+				]
+			},
+			{
+				"page_id": "3ff8a0067650817ca7f6e20545ed392e",
+				"name": "Malachi Jackson",
+				"kind": "Character",
+				"role": "the one who enforces the rules",
+				"handles": [
+					"@Malachi"
+				],
+				"file_name": "Malachi_Jackson_sheet.png",
+				"name_on_sheet": true,
+				"scene_ids": [
+					"3fc8a0067650817ebba3ce828f8ed6e7",
+					"3fc8a006765081ef95a3eceff0c1443a",
+					"3fc8a006765081ce89d8d1cae9799d83",
+					"3fc8a00676508191bba8d4696cab4bfb",
+					"3fc8a006765081f6abb6e828d1c1ea80",
+					"3fc8a006765081e49608db942f6c2208",
+					"3fc8a00676508153b7ebf2ba9aad6681",
+					"3fc8a00676508184a3c6f55e0bbf24f2"
+				]
+			},
+			{
+				"page_id": "3ff8a006765081ed9dc3e997bd8f6dc4",
+				"name": "Malik Vale",
+				"kind": "Character",
+				"role": "the crew's quiet supplier",
+				"handles": [
+					"@Malik"
+				],
+				"file_name": "Malik_Vale_sheet.png",
+				"name_on_sheet": true,
+				"scene_ids": [
+					"3fc8a006765081639e1ff02294e4f68c",
+					"3fc8a006765081ef95a3eceff0c1443a",
+					"3fc8a0067650813fb9e1e4d6ed594499",
+					"3fc8a006765081ce89d8d1cae9799d83",
+					"3fc8a00676508184a3c6f55e0bbf24f2"
+				]
+			},
+			{
+				"page_id": "3ff8a006765081f3ab9dc5930dd57c7c",
+				"name": "Mara Voss",
+				"kind": "Character",
+				"role": "a freshman who notices too much",
+				"handles": [
+					"@Mara"
+				],
+				"file_name": "Mara_Voss_sheet.png",
+				"name_on_sheet": true,
+				"scene_ids": [
+					"3fc8a0067650817ebba3ce828f8ed6e7",
+					"3fc8a006765081ef95a3eceff0c1443a",
+					"3fc8a006765081ce89d8d1cae9799d83",
+					"3fc8a00676508191bba8d4696cab4bfb",
+					"3fc8a006765081f0acefecedd354fe20",
+					"3fc8a006765081f6abb6e828d1c1ea80",
+					"3fc8a0067650817d8975f28856590323",
+					"3fc8a006765081e49608db942f6c2208",
+					"3fc8a00676508153b7ebf2ba9aad6681",
+					"3fc8a00676508184a3c6f55e0bbf24f2",
+					"3fc8a00676508147a206e18566ea5df7"
+				]
+			},
+			{
+				"page_id": "3ff8a0067650815e8a11fb72b430a89b",
+				"name": "Rowan Mercer",
+				"kind": "Character",
+				"role": "the crew's conscience, Elias Mercer's brother",
+				"handles": [
+					"@Rowan"
+				],
+				"file_name": "Rowan_Mercer_sheet.png",
+				"name_on_sheet": true,
+				"scene_ids": [
+					"3fc8a006765081639e1ff02294e4f68c",
+					"3fc8a006765081ef95a3eceff0c1443a",
+					"3fc8a006765081ce89d8d1cae9799d83",
+					"3fc8a00676508191bba8d4696cab4bfb",
+					"3fc8a00676508184a3c6f55e0bbf24f2"
+				]
+			},
+			{
+				"page_id": "4248a0067650814cb860f1326f33f9b3",
+				"name": "The Pledge",
+				"kind": "Character",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a0067650813fb859d28499511dbd",
+				"name": "Campus after hours",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081b290dbd7cd2e4790a6",
+				"name": "Campus gym",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508183a2f4d06d64a11e48",
+				"name": "Campus service road",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081a2973debf845726eae",
+				"name": "Campus team gathering",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081d5ab66e06728a6124e",
+				"name": "Campus walkway",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081469920e29f64e819fc",
+				"name": "Chapel arcade at night",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508115914ec4380f6e5826",
+				"name": "Chapel basement stairwell",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081cdbbbee36ab5d1cc55",
+				"name": "Chapel undercroft",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "3ff8a00676508126b0f4f9c8d0b98124",
+				"name": "College Quad",
+				"kind": "Location",
+				"role": "the private college quad",
+				"handles": [
+					"@Quad"
+				],
+				"file_name": "College_Quad.png",
+				"name_on_sheet": true,
+				"scene_ids": [
+					"3fc8a006765081639e1ff02294e4f68c"
+				]
+			},
+			{
+				"page_id": "4248a006765081ea91aed408602704b0",
+				"name": "Dean's office",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a0067650818e9833df63547ca494",
+				"name": "Freshman classroom",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a0067650815aaabbf99144f27670",
+				"name": "Kai rooftop run, sunset",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508117b1e2d65b4693b550",
+				"name": "Lecture hall",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508192a911f543d31c2015",
+				"name": "Locker corridor",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508132822bcdde074a3dda",
+				"name": "Mall parking lot",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081fdb1a2eb187e789e66",
+				"name": "Mara's dorm bathroom",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081f8a73ed558b8939223",
+				"name": "Mara's dorm room",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508186a750d6193741bba3",
+				"name": "Off-campus party house",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081ee87a8e1b6e242b3bc",
+				"name": "Party house fire escape",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a0067650811c859cd42651142221",
+				"name": "Party house kitchen",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081a28bffe93df7292283",
+				"name": "Pool",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508194857cec8476eb35ba",
+				"name": "Portland rooftops",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081d2a6f9eb3d49de4b27",
+				"name": "Portland woods and campus boundary",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a0067650812a9a32de32e26176c7",
+				"name": "Rooftop chase, blue storm night",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081b5a88be1d2fa6cef9c",
+				"name": "Veridian Avenue",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081bb8085da9083e81cc5",
+				"name": "Video Haven",
+				"kind": "Location",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081258b18cbf0aa23c852",
+				"name": "Amber vials",
+				"kind": "Prop",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a00676508102bf37e79584dffefb",
+				"name": "Kai's Sunglasses",
+				"kind": "Prop",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			},
+			{
+				"page_id": "4248a006765081c7a0a2e4735f39318c",
+				"name": "The Rush",
+				"kind": "Prop",
+				"role": "",
+				"handles": [],
+				"file_name": "",
+				"name_on_sheet": false,
+				"scene_ids": []
+			}
+		]
+	},
+	"reference_files": {
+		"3ff8a00676508190ac89d7f04cdad6be": {
+			"asset_id": "m97995dbb8ey31kjcdm1rpp45n8gn8av",
+			"version_id": "mh70nvd619gzjqmp9vyt5dq1cx8jejhq",
+			"version": 7,
+			"code": "BLR_REF_CHR_ELIAS_MERCER",
+			"file_name": "Elias Mercer.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1227,
+			"uploaded_at": "2026-11-18T22:24:20.690Z"
+		},
+		"3ff8a006765081d4bb2ceb0e65cf2226": {
+			"asset_id": "m97bmqj8hs7kbhdf3b42kzphyd8gnznb",
+			"version_id": "mh71xb5h5j7p8kf6xk5bq8ygc98jezaj",
+			"version": 4,
+			"code": "BLR_REF_CHR_KAI_HOODIE_SANTANA",
+			"file_name": "Kai Hoodie Santana.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1143,
+			"uploaded_at": "2026-11-18T22:23:48.172Z"
+		},
+		"3ff8a006765081638f03ca98cb7bce6c": {
+			"asset_id": "m97a7fxcxt5c11008sekf8mv0d8haenc",
+			"version_id": "mh77vtsc2hqas0xtf9r34xbe7s8jf9kv",
+			"version": 2,
+			"code": "BLR_REF_CHR_LUCIAN_BLAISE",
+			"file_name": "Lucian Blaise.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1212,
+			"uploaded_at": "2026-11-18T22:24:11.586Z"
+		},
+		"3ff8a0067650817ca7f6e20545ed392e": {
+			"asset_id": "m97b8031q50z2zcnv3x874z7zd8gm9yb",
+			"version_id": "mh7frh6st7z81z2ndv4c7xaac58gz939",
+			"version": 3,
+			"code": "BLR_REF_CHR_MALACHI_JACKSON",
+			"file_name": "Malachi_Jackson_sheet.png",
+			"mime_type": "image/png",
+			"width": 2688,
+			"height": 1611,
+			"uploaded_at": "2026-10-25T23:56:06.303Z"
+		},
+		"3ff8a006765081ed9dc3e997bd8f6dc4": {
+			"asset_id": "m9770bmxcj1k4qzj4jmq36s1qd8gn99x",
+			"version_id": "mh7dq5008yhnwps9vhz09r98k98jf9k0",
+			"version": 5,
+			"code": "BLR_REF_CHR_MALIK_VALE",
+			"file_name": "Malik Vale.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1227,
+			"uploaded_at": "2026-11-18T22:24:03.480Z"
+		},
+		"3ff8a006765081f3ab9dc5930dd57c7c": {
+			"asset_id": "m97bapqpacty2yv1k8nmaa2ve98gn502",
+			"version_id": "mh7cvqwd38vqcrbhda5mj4cyvd8je102",
+			"version": 9,
+			"code": "BLR_REF_CHR_MARA_VOSS",
+			"file_name": "Mara Voss.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1227,
+			"uploaded_at": "2026-11-18T22:23:54.617Z"
+		},
+		"3ff8a0067650815e8a11fb72b430a89b": {
+			"asset_id": "m975rwnqzfpmksn5y033vyz2wh8gn058",
+			"version_id": "mh7bktpz0yyrrbvm58c4v1xxvd8jf38a",
+			"version": 4,
+			"code": "BLR_REF_CHR_ROWAN_MERCER",
+			"file_name": "Rowan Mercer.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1227,
+			"uploaded_at": "2026-11-18T22:24:28.269Z"
+		},
+		"3ff8a00676508126b0f4f9c8d0b98124": {
+			"asset_id": "m978vtrts421p0herxyxw2z2jd8gn5ye",
+			"version_id": "mh74j086nzfp2tsr5xbhmr7kqs8gnr2r",
+			"version": 1,
+			"code": "BLR_REF_LOC_COLLEGE_QUAD",
+			"file_name": "College_Quad.png",
+			"mime_type": "image/png",
+			"width": 2752,
+			"height": 1628,
+			"uploaded_at": "2026-10-20T23:30:53.236Z"
+		},
+		"4198a006765081d5991ef5a697a9daf6": {
+			"asset_id": "m97aafg2fsn55kpz84n95t6p6h8jyate",
+			"version_id": "mh70jx6npz5cvt0y1j4m8bjc918jzcyy",
+			"version": 1,
+			"code": "BLR_REF_CHR_BRYSON_VANE",
+			"file_name": "Bryson_Vane_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1158,
+			"uploaded_at": "2026-11-26T03:51:49.320Z",
+			"source_image": {
+				"folder": "4198a006765081d5991ef5a697a9daf6/mwx0n3zy-4f5310b5",
+				"file_name": "Bryson_Vane_sheet.png",
+				"mime_type": "image/png",
+				"width": 2688,
+				"height": 1520
+			}
+		}
+	},
+	"runtime_min": 10,
+	"episode_projects": {
+		"3fc8a006765081b2b1eeeabc2c440ed1": "01a14bbe-8e15-7ae0-ba2d-2c1ee13a198b"
+	},
+	"story_beats": {
+		"database": "3fc8a0067650815bad0cea0410e543ac",
+		"check": {
+			"ok": true,
+			"missing": [],
+			"wrongType": [],
+			"optionalMissing": []
+		},
+		"beats": [
+			{
+				"page_id": "3fc8a00676508128a044e802fba13175",
+				"title": "2:47 AM under the chapel",
+				"section": "Opening Image",
+				"order": 1,
+				"summary": "Kai's late drop under the campus chapel; through an iron grate he watches a hooded circle turn a girl he's never met, and nobody sees who bit her.",
+				"episode_ids": [],
+				"scene_ids": [
+					"3fc8a0067650817ebba3ce828f8ed6e7"
+				]
+			},
+			{
+				"page_id": "3fc8a00676508186b1ccc5e1e38a95dd",
+				"title": "Everybody here lies",
+				"section": "Theme Stated",
+				"order": 2,
+				"summary": "Mara's voice-over: \"Everybody here lies. I'm just better at it.\" The season's question: who is watching whom, and what will you hide to belong.",
+				"episode_ids": [],
+				"scene_ids": [
+					"3fc8a0067650813fb9e1e4d6ed594499"
+				]
+			},
+			{
+				"page_id": "3fc8a006765081b39ddef9f2718ec43c",
+				"title": "Freshman week",
+				"section": "Set-Up",
+				"order": 3,
+				"summary": "The crew passes as reckless freshmen — carts, cannonballs, parties — while Kai quietly deals amber and Malik skims the cash hidden in VHS cases.",
+				"episode_ids": [],
+				"scene_ids": [
+					"3fc8a006765081639e1ff02294e4f68c",
+					"3fc8a006765081ef95a3eceff0c1443a",
+					"3fc8a006765081ce89d8d1cae9799d83",
+					"3fc8a00676508191bba8d4696cab4bfb",
+					"3fc8a006765081f6abb6e828d1c1ea80"
+				]
+			},
+			{
+				"page_id": "3fc8a0067650813aacacf81961097c7f",
+				"title": "She walks into class",
+				"section": "Catalyst",
+				"order": 4,
+				"summary": "Everyone says a freshman girl died under the chapel; then Mara walks into Kai's lecture alive and gives him a closed-lip smirk.",
+				"episode_ids": [],
+				"scene_ids": [
+					"3fc8a0067650817d8975f28856590323",
+					"3fc8a006765081e49608db942f6c2208",
+					"3fc8a00676508153b7ebf2ba9aad6681",
+					"3fc8a00676508184a3c6f55e0bbf24f2",
+					"3fc8a00676508147a206e18566ea5df7"
+				]
+			},
+			{
+				"page_id": "3fc8a00676508109a86bd5f839bf0c07",
+				"title": "One of us is related to her",
+				"section": "Debate",
+				"order": 5,
+				"summary": "Lucian tells Kai black tears mean a sire from her own family; Kai counts his four missing minutes and starts to believe he did it.",
+				"episode_ids": [],
+				"scene_ids": [
+					"3fc8a0067650813a83ced0294c472e9b"
+				]
+			},
+			{
+				"page_id": "3fc8a0067650811dada8faa0d9145c81",
+				"title": "The bag in the locker",
+				"section": "Break into Two",
+				"order": 6,
+				"summary": "Kai finds his wax-sealed bag in his own locker, unopened, so someone else took the money at the door; he commits to finding out what really happened that night.",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "3fc8a006765081d3b4d4d8eb8dec323d",
+				"title": "The new guy in the next lane",
+				"section": "B Story",
+				"order": 7,
+				"summary": "Bryson, the dean's son, lands in the lane next to Kai and sees him swim a length without breathing; the gym spot turns into the one honest thing either has.",
+				"episode_ids": [],
+				"scene_ids": [
+					"3fc8a006765081f0acefecedd354fe20"
+				]
+			},
+			{
+				"page_id": "3fc8a006765081d48872c864475eaae9",
+				"title": "Something keeps pace",
+				"section": "Fun and Games",
+				"order": 8,
+				"summary": "The bet on the fire escape, the party blackout and the missing Pledge, a shape keeping pace on the roofs, Lucian's false confession, and \"I saw you\" — \"I saw you.\"",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "3fc8a00676508121b53ecec5a8690051",
+				"title": "The tape",
+				"section": "Midpoint",
+				"order": 9,
+				"summary": "Dean Vane blackmails Kai with a photo of him at the chapel door; the missing security tape shows Mara walking down alone at 2:40 AM, smiling.",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "3fc8a0067650813e983af741e86a724a",
+				"title": "The cutoff, the letters, the chain",
+				"section": "Bad Guys Close In",
+				"order": 10,
+				"summary": "The Council cuts Kai's supply, Mara's surge breaks Elias's arm, letters tie Kai's father to Mara's mother, and the silver chain shows Malik was the hand at the door.",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "3fc8a00676508196b8c9f19cf79e9667",
+				"title": "She was made to walk",
+				"section": "All Is Lost",
+				"order": 11,
+				"summary": "Blue in Mara's blood: she didn't volunteer, she was made to walk down smiling. Kai believes she's his sister and that he did it. Her tears go red and she walks into the Dean's Office.",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "3fc8a0067650818cb02ff53628f6ce25",
+				"title": "Someone was already there",
+				"section": "Dark Night of the Soul",
+				"order": 12,
+				"summary": "Malachi shows the sealed order and swears he never did it — someone was already there; the photo of Kai was taken from inside the chapel; Cross walks through the door.",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "4198a00676508151afe1dd09e364d625",
+				"title": "Two spies",
+				"section": "Dark Night of the Soul",
+				"order": 12.5,
+				"summary": "Bryson is exposed as the dean's son and the spy, then the flip: his reports were lies for weeks. Malik is exposed as Cross's spy. Bryson learns he is the wolf — so he can't have turned her.",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "3fc8a0067650818ca5bddfe8f2eb7dd7",
+				"title": "Not her brother",
+				"section": "Break into Three",
+				"order": 13,
+				"summary": "The letters are forged and Kai is not Mara's brother; Mara finds the empty blue vial with her own prints — she chose it and chose to forget; the tree says the Rush can be moved.",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "3fc8a00676508137abbffa8fe5e7cb0d",
+				"title": "Kai takes the Rush",
+				"section": "Finale",
+				"order": 14,
+				"summary": "At the tree, Malachi dies buying time, Bryson half-shifts for the first time, and Kai takes Mara's Rush into himself as the tunnel collapses.",
+				"episode_ids": [],
+				"scene_ids": []
+			},
+			{
+				"page_id": "3fc8a00676508159bfe5ca4c108bdaaf",
+				"title": "The tape in the return slot",
+				"section": "Final Image",
+				"order": 15,
+				"summary": "Video Haven rebuilt; an unlabeled tape comes back through the slot showing who turned Mara. Kai watches it alone, burns it, and hides black tears of his own.",
+				"episode_ids": [],
+				"scene_ids": []
+			}
+		]
+	},
+	"review_room": {
+		"project_id": "ks7d3aqsgbrpz030qvkvha5rtd8ge2pm",
+		"folders": {
+			"deliverables": "kh71src5hw74zy1w35zzm4sndh8geanm",
+			"refs": "kh7c4mgbgqd25cdnxv84ybm1d58ggvhd",
+			"refs:characters": "kh7dntygxpz49b9wq91dkr3b398ghtjy",
+			"refs:locations": "kh78amqzy7b4nqec4m6wcw103n8ggy2f",
+			"refs:props": "kh71xk0scndfze2qwbj55v0z518ggqjq",
+			"ep:3fc8a006765081b2b1eeeabc2c440ed1": "kh74s2kfrqp2kq5hen0e5p9a3s8gf9jf",
+			"ep:3fc8a006765081b2b1eeeabc2c440ed1:deliverables": "kh7c28n7hmcrv7gby98tce3d2d8gejd2",
+			"scene:3fc8a0067650817ebba3ce828f8ed6e7": "kh73wkvks449ef1w0g6tnvxjx58gesy5",
+			"scene:3fc8a006765081639e1ff02294e4f68c": "kh75xt92p5h0qcr1jdgf8863sd8ge4j4",
+			"scene:3fc8a006765081ef95a3eceff0c1443a": "kh74174execgj067cc5hfwytkn8gfvs1",
+			"scene:3fc8a0067650813fb9e1e4d6ed594499": "kh7269qmqaywmkswpjw1mx5vgn8gf1e2",
+			"scene:3fc8a006765081ce89d8d1cae9799d83": "kh71aw8643yj0bm1h1ejxt9vd18gepek",
+			"scene:3fc8a00676508191bba8d4696cab4bfb": "kh7f3gsdvj3q0zfv9qvw4zkcvh8geehp",
+			"scene:3fc8a006765081f0acefecedd354fe20": "kh76mp205qp6yrat6fbt0myrfs8gfppv",
+			"scene:3fc8a006765081f6abb6e828d1c1ea80": "kh79m4s8hmqfnk0586h6wqxf0n8ge0d0",
+			"scene:3fc8a0067650817d8975f28856590323": "kh7f2e2ntyx33ry5ht951xd6n58gfqg0",
+			"scene:3fc8a006765081e49608db942f6c2208": "kh7awpc66k31br809w44s00jd18geq2f",
+			"scene:3fc8a00676508153b7ebf2ba9aad6681": "kh73gkb3n7n9a47dxhrwpvwmyd8gevdj",
+			"scene:3fc8a00676508184a3c6f55e0bbf24f2": "kh767ryn9kz52xym7fbf3dxy0x8gfga3",
+			"scene:3fc8a00676508147a206e18566ea5df7": "kh7a96waawsx8xswq8vzs6wbb98gf2eq",
+			"scene:3fc8a0067650813a83ced0294c472e9b": "kh75smkq5a68g5nsan3mt4f05d8gfy83"
+		},
+		"synced_at": "2026-10-25T20:02:02.368Z",
+		"cursor": "1795665167784"
+	},
+	"higgsfield": {
+		"project_id": "510d1a9c-455e-407d-a81d-a79517488edd",
+		"project_name": "Bloodrush",
+		"folders": {},
+		"filed": {},
+		"linked_at": "2026-11-29T21:11:04.619Z"
+	},
+	"clip_bank_project_id": "01a0f10b-cee6-7765-bdb9-d1de0d611a5d",
+	"show_code": "BLR",
+	"codes_locked_at": null,
+	"checked_at": "2026-11-25T18:59:07.440Z",
+	"created_at": "2026-10-17T19:10:30.464Z"
+}

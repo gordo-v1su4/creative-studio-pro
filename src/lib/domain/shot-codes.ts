@@ -5,6 +5,8 @@
  * never changes once a take of it has been sent (the codes are locked).
  */
 
+import type { Project } from '$lib/domain/schemas';
+
 export const CODE_PATTERN = /^[A-Z]{3}$/;
 export const SHOT_STEP = 10;
 export const SHOT_MAX = 9999;
@@ -225,4 +227,11 @@ export function codeProblems(show: string | null, scenes: Array<{ title: string;
 		else seen.set(scene.code, scene.title);
 	}
 	return problems;
+}
+
+/** A project's code: a standalone trailer's TR code (Review Room's), or an episode's EP code; null without either. */
+export function projectCodeOf(project: Pick<Project, 'review_room' | 'series'>): string | null {
+	if (project.review_room?.code) return project.review_room.code;
+	if (!project.series) return null;
+	try { return episodeCode(project.series.season, project.series.episode_number); } catch { return null; }
 }
