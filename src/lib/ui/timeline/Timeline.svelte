@@ -361,7 +361,8 @@
 					<i class={['tick', tick.label && 'major']} style:left={`${x}px`}></i>
 					{#if tick.label}<span class="fr" style:left={`${x + 3}px`}>{tick.frame}</span>{/if}
 				{/each}
-				<b class="tab" style:left={`${headTime * scale}px`}></b>
+				<!-- Held inside the ruler at either end, so the whole tab shows at 0 and at the last frame. -->
+				<b class="tab" style:left={`clamp(4.5px, ${headTime * scale}px, calc(100% - 4.5px))`}></b>
 			</div>
 			{#if markerLane}{@render markerLane({ scale, total, scrollX })}{/if}
 			<!-- Picture: one block per clip, as long as it plays -->
