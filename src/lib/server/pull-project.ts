@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { idSchema, ledgerEventSchema, projectSchema, type Project, type ProjectSummary } from '$lib/domain/schemas';
 import { projectCodeOf } from '$lib/domain/shot-codes';
@@ -100,15 +100,37 @@ export async function resolveProjects(hosted: HostedStudio, wanted: string): Pro
 	return live.length ? [live[0]] : matches;
 }
 
-/** Why replacing this copy's folder needs a yes, or null when it is safe (absent, or pulled and untouched). */
-async function localChanges(folder: string): Promise<string | null> {
+const parseMark = (text: string | null): PulledMark | null => {
+	if (text === null) return null;
+	try { return pulledMarkSchema.parse(JSON.parse(text)); } catch { return null; }
+};
+
+/**
+ * Why replacing what this copy holds needs a yes, or null when it is safe: nothing there, or exactly what a pull
+ * wrote. The series record counts as pulled when any pulled project recorded the same digest for it.
+ */
+async function localChanges(root: string, folder: string, seriesKey: string | null): Promise<string | null> {
 	const markText = await readFile(join(folder, PULLED_MARK), 'utf8').catch(() => null);
 	const present = await Promise.all(PROJECT_FILES.map((name) => readFile(join(folder, name), 'utf8').catch(() => null)));
-	if (markText === null) return present.some((text) => text !== null) ? 'this copy holds it but did not pull it' : null;
-	const mark = pulledMarkSchema.safeParse(JSON.parse(markText));
-	if (!mark.success) return 'its pull mark is unreadable';
-	const changed = PROJECT_FILES.filter((name, index) => (present[index] === null ? undefined : sha256(present[index]!)) !== mark.data.files[name]);
-	return changed.length ? `changed here since the pull (${changed.join(', ')})` : null;
+	const reasons: string[] = [];
+	if (markText === null) {
+		if (present.some((text) => text !== null)) reasons.push('this copy holds it but did not pull it');
+	} else {
+		const mark = parseMark(markText);
+		if (!mark) reasons.push('its pull mark is unreadable');
+		else {
+			const changed = PROJECT_FILES.filter((name, index) => (present[index] === null ? undefined : sha256(present[index]!)) !== mark.files[name]);
+			if (changed.length) reasons.push(`changed here since the pull (${changed.join(', ')})`);
+		}
+	}
+	const series = seriesKey ? await readFile(join(dirname(root), seriesKey), 'utf8').catch(() => null) : null;
+	if (seriesKey && series !== null) {
+		const names = await readdir(root).catch(() => [] as string[]);
+		const marks = await Promise.all(names.map(async (name) => parseMark(await readFile(join(root, name, PULLED_MARK), 'utf8').catch(() => null))));
+		const digest = sha256(series);
+		if (!marks.some((mark) => mark?.files[seriesKey] === digest)) reasons.push(`its series record ${seriesKey} was made or changed here`);
+	}
+	return reasons.length ? reasons.join('; ') : null;
 }
 
 async function writeAtomic(path: string, text: string): Promise<void> {
@@ -132,7 +154,8 @@ async function pullOne(hosted: HostedStudio, deps: PullDeps, summary: ProjectSum
 	const result = { project_id: id, code, title: project.title, version: project.version };
 
 	const folder = join(deps.root, id);
-	const changes = await localChanges(folder);
+	const seriesKey = series !== null && seriesId ? `series/${seriesId}.json` : null;
+	const changes = await localChanges(deps.root, folder, seriesKey);
 	if (changes && !(await deps.confirm(`${code ?? project.title} (${id}): ${changes}. Replace it with Hosted Studio's version ${project.version}?`))) {
 		return { ...result, status: 'skipped', files: [] };
 	}
@@ -143,13 +166,13 @@ async function pullOne(hosted: HostedStudio, deps: PullDeps, summary: ProjectSum
 		if (text === null) await rm(join(folder, name), { force: true });
 		else { await writeAtomic(join(folder, name), text); written.push(name); }
 	}
-	if (series !== null && seriesId) {
-		await writeAtomic(join(dirname(deps.root), 'series', `${seriesId}.json`), series);
-		written.push(`series/${seriesId}.json`);
+	if (seriesKey) {
+		await writeAtomic(join(dirname(deps.root), seriesKey), series!);
+		written.push(seriesKey);
 	}
 	const mark: PulledMark = {
 		schema_version: 1, ...result, origin: new URL(deps.origin).origin, pulled_at: (deps.now?.() ?? new Date()).toISOString(), series_id: seriesId,
-		files: Object.fromEntries(Object.entries(files).flatMap(([name, text]) => (text === null ? [] : [[name, sha256(text)]])))
+		files: Object.fromEntries([...Object.entries(files), ...(seriesKey ? [[seriesKey, series]] : [])].flatMap(([name, text]) => (text === null ? [] : [[name!, sha256(text!)]])))
 	};
 	await writeAtomic(join(folder, PULLED_MARK), JSON.stringify(mark, null, '\t') + '\n');
 	return { ...result, status: 'pulled', files: written };

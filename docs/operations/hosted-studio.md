@@ -43,8 +43,9 @@ A fresh clone opens and plays a real project with its JSON only (GitHub #123). O
 3. `bun run dev`: takes play from Review Room, every other file from the studio store, as on the App VM.
 
 A pulled project is read-only in the copy: the top bar says "pulled · read-only", and every change to it (any API
-call but GET under `/api/projects/<id>`) answers 409 `READ_ONLY_COPY`. Pull again to refresh; if its files changed
-here since the pull, or the copy holds a project it never pulled, the pull asks first (`--yes` replaces without
+call but GET under `/api/projects/<id>`, and under `/api/series/<id>` for its series or naming it as `project_id`)
+answers 409 `READ_ONLY_COPY`, so a copy never writes its stale state to Notion or Review Room. Pull again to refresh; if its files or its series record
+changed here since the pull, or the copy holds a project it never pulled, the pull asks first (`--yes` replaces without
 asking). A pull never writes to Hosted Studio, and its ledger is read to the last whole line.
 
 Server tools that still write or read a project's `files/` on disk (Prep made/checks/references/intake, sound and

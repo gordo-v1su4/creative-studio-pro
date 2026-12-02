@@ -122,6 +122,33 @@ describe('pull-project', () => {
 		expect(await readdir(root)).toEqual([]);
 	});
 
+	test('a series record made or changed here is not replaced without a yes', async () => {
+		const hosted = await fakeHostedStudio();
+		const seriesId = (JSON.parse(hosted.series) as { series_id: string }).series_id;
+		const seriesPath = join(dataDir, 'series', `${seriesId}.json`);
+		await mkdir(join(dataDir, 'series'));
+		await writeFile(seriesPath, '{"local":true}');
+		const questions: string[] = [];
+		const [kept] = await pullProjects(deps(hosted.fetch, async (question) => { questions.push(question); return false; }), TR130);
+		expect(kept.status).toBe('skipped');
+		expect(questions[0]).toContain(`series record series/${seriesId}.json was made or changed here`);
+		expect(await readFile(seriesPath, 'utf8')).toBe('{"local":true}');
+		await pullProjects(deps(hosted.fetch, async () => true), TR130);
+		// Pulled now, so a second pull replaces it without asking.
+		await pullProjects(deps(hosted.fetch), TR130);
+		expect(await readFile(seriesPath, 'utf8')).toBe(hosted.series);
+	});
+
+	test('an unreadable pull mark asks instead of failing', async () => {
+		const hosted = await fakeHostedStudio();
+		await pullProjects(deps(hosted.fetch), TR130);
+		await writeFile(join(root, TR130, 'pulled.json'), '{not json');
+		const questions: string[] = [];
+		await pullProjects(deps(hosted.fetch, async (question) => { questions.push(question); return true; }), TR130);
+		expect(questions[0]).toContain('its pull mark is unreadable');
+		expect(await readPulledMark(root, TR130)).not.toBeNull();
+	});
+
 	test('a ledger cut mid-record is refused', () => {
 		expect(() => foldLedger('{"type":')).toThrow('ends mid-record');
 	});
@@ -142,14 +169,19 @@ describe('export route and the read-only copy', () => {
 		expect(JSON.parse(exported!.body).series_id).toBe(series.series_id);
 	});
 
-	test('refuses every change to a pulled project, and nothing else', async () => {
+	test('refuses every change to a pulled project, its series, and nothing else', async () => {
 		const hosted = await fakeHostedStudio();
 		await pullProjects(deps(hosted.fetch), TR130);
-		const refused = await refusePulledChange(root, 'POST', `/api/projects/${TR130}/layout`);
+		const seriesId = (JSON.parse(hosted.series) as { series_id: string }).series_id;
+		const call = (method: string, path: string, body?: unknown) => refusePulledChange(root, new Request(`http://local${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }), path);
+		const refused = await call('POST', `/api/projects/${TR130}/layout`, {});
 		expect(refused?.status).toBe(409);
 		expect((await refused!.json()).error.code).toBe('READ_ONLY_COPY');
-		expect(await refusePulledChange(root, 'GET', `/api/projects/${TR130}/files/a.mp4`)).toBeNull();
-		expect(await refusePulledChange(root, 'POST', '/api/projects/01a2067a-0000-7000-8000-00000000a861/layout')).toBeNull();
-		expect(await refusePulledChange(root, 'POST', '/api/projects')).toBeNull();
+		expect((await call('POST', `/api/series/${seriesId}`, { action: 'sync' }))?.status).toBe(409);
+		expect((await call('POST', '/api/series/another-series', { action: 'episode_codes', project_id: TR130 }))?.status).toBe(409);
+		expect(await call('POST', '/api/series/another-series', { action: 'sync' })).toBeNull();
+		expect(await call('GET', `/api/projects/${TR130}/files/a.mp4`)).toBeNull();
+		expect(await call('POST', '/api/projects/01a2067a-0000-7000-8000-00000000a861/layout', {})).toBeNull();
+		expect(await call('POST', '/api/projects', {})).toBeNull();
 	});
 });

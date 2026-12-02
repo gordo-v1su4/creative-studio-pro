@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { idSchema } from '$lib/domain/schemas';
@@ -62,14 +62,38 @@ export async function readPulledMark(root: string, projectId: string): Promise<P
 }
 
 const PROJECT_API = /^\/api\/projects\/([^/]+)(?:\/|$)/;
+const SERIES_API = /^\/api\/series\/([^/]+)(?:\/|$)/;
 
-/** A refusal for a change to a pulled project in this copy, or null to let the request through. */
-export async function refusePulledChange(root: string, method: string, pathname: string): Promise<Response | null> {
-	if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return null;
-	const match = PROJECT_API.exec(pathname);
-	if (!match) return null;
-	const mark = await readPulledMark(root, decodeURIComponent(match[1]));
-	if (!mark) return null;
+/** Every pull mark in this copy. */
+async function pulledMarks(root: string): Promise<PulledMark[]> {
+	const names = await readdir(root).catch(() => [] as string[]);
+	const marks = await Promise.all(names.map((name) => readPulledMark(root, name)));
+	return marks.filter((mark): mark is PulledMark => mark !== null);
+}
+
+const refusal = (mark: PulledMark) => {
 	const message = `${mark.code ?? mark.title} is a read-only copy pulled from Hosted Studio; change it there (${mark.origin}).`;
 	return new Response(JSON.stringify({ ok: false, error: { code: 'READ_ONLY_COPY', message, retryable: false, source: 'pulled-copy' } }), { status: 409, headers: { 'content-type': 'application/json' } });
+};
+
+/**
+ * A refusal for a change to a pulled project in this copy, or null to let the request through. A change under
+ * `/api/projects/<id>` is refused for a pulled project; one under `/api/series/<id>` for the series a pulled project
+ * came with, or one naming a pulled project as `project_id` (the series routes write projects, Notion and Review Room).
+ */
+export async function refusePulledChange(root: string, request: Request, pathname: string): Promise<Response | null> {
+	if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') return null;
+	const project = PROJECT_API.exec(pathname);
+	if (project) {
+		const mark = await readPulledMark(root, decodeURIComponent(project[1]));
+		return mark ? refusal(mark) : null;
+	}
+	const series = SERIES_API.exec(pathname);
+	if (!series) return null;
+	const marks = await pulledMarks(root);
+	if (!marks.length) return null;
+	const seriesId = decodeURIComponent(series[1]);
+	const body = (await request.clone().json().catch(() => null)) as { project_id?: unknown } | null;
+	const mark = marks.find((entry) => entry.series_id === seriesId || entry.project_id === body?.project_id);
+	return mark ? refusal(mark) : null;
 }

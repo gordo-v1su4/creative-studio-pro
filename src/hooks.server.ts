@@ -26,7 +26,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (!isPublicSite()) {
 		// A project pulled from Hosted Studio is read-only here: local edits would never go back (ADR 0007, #123).
 		const root = env.CSP_PROJECT_ROOT?.trim();
-		const refused = root ? await refusePulledChange(root, event.request.method, event.url.pathname) : null;
+		const refused = root ? await refusePulledChange(root, event.request, event.url.pathname) : null;
 		return refused ?? resolve(event);
 	}
 	const { pathname } = event.url;
