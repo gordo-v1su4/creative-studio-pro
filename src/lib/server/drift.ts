@@ -11,6 +11,7 @@ import { isHandle } from '$lib/domain/handles';
 import { richText } from './story-writer';
 import { prepStanding, type StandingPrepEntry } from '$lib/domain/drift-standing';
 import type { MediaProbe } from './media-probe';
+import { projectPathOfFile } from './project-media';
 
 /**
  * The drift check's server side (spec GitHub #28 / V1S-506, ADR 0012). Notion is the master of names: Drift 02
@@ -173,7 +174,9 @@ export async function checkDrift(deps: CheckDriftDeps, project: Project): Promis
 			const result = item.state.result;
 			// A reference the series already has a Review Room sheet for has no picture to send.
 			const inRoom = !!item.entry.reference_page_id && !!record.reference_files?.[item.entry.reference_page_id];
-			const size = result && !result.uploaded && !inRoom && deps.probe ? await deps.probe(result.file).catch(() => ({} as MediaProbe)) : null;
+			// #125: also a sheet that was sent but has no sheet in Review Room now; read wherever its bytes are (#124).
+			const file = result && !inRoom && deps.probe ? await deps.media.local(entry.project_id, result.file.startsWith('/api/') ? result.file : (projectPathOfFile(deps.projectRoot, entry.project_id, result.file) ?? ''), entry).catch(() => null) : null;
+			const size = file && deps.probe ? await deps.probe(file).catch(() => ({} as MediaProbe)) : null;
 			const picture = result && size?.width && size.height ? { width: size.width, height: size.height, url: result.url, entry_key: item.entry.key } : null;
 			prep.push({ ...at, kind: item.entry.kind, name: item.entry.name, reference_page_id: item.entry.reference_page_id, picture });
 		}

@@ -56,6 +56,7 @@
 			const many = item.renamed.sheets.length > 1;
 			return `Renamed in Notion from ${item.renamed.from}; ${many ? 'its sheets' : 'its sheet'} in Review Room (${item.renamed.sheets.map((sheet) => sheet.code).join(', ')}) still ${many ? 'carry' : 'carries'} the old name. A new name is a new reference.`;
 		}
+		if (item.type === 'not_in_review_room' && item.picture) return `Its sheet in ${item.found.prep[0]?.project_title ?? 'this'}'s Prep (${item.picture.width}×${item.picture.height}) is not in Review Room.`;
 		if (item.picture) return `Its sheet in ${item.found.prep[0]?.project_title ?? 'this'}'s Prep is ${item.picture.width}×${item.picture.height}; Review Room takes 2048 px or more on the long edge.`;
 		const found = [
 			...item.found.prep.map((at) => `${at.project_title}'s Prep`),
@@ -112,6 +113,8 @@
 										<button type="button" class="tg" disabled={working} onclick={() => void agentWork.answerRename(project, item, 'restore_name')} title="Write {item.renamed.from} back as the Name in Notion; nothing else is changed">Put {item.renamed.from} back in Notion</button>
 									{:else if choice === 'new_reference' && item.renamed}
 										<button type="button" class="tg" disabled={working} onclick={() => void agentWork.answerRename(project, item, 'new_reference')} title="Keep {item.renamed.to} in Notion as a new reference: it gets its own code and sheet when it is next sent, and the old sheet is deleted in Review Room">Make it a new reference</button>
+									{:else if choice === 'send'}
+										<button type="button" class="tg" disabled={working} onclick={() => agentWork.sendSheet(project, item)} title="Put the sheet made in Prep in Review Room as it is; nothing is rendered or spent">Send</button>
 									{:else if choice === 'remake'}
 										<button type="button" class="tg" onclick={() => agentWork.remake(project, item)} title="Make a new sheet in Prep; it is priced there before anything is spent">Remake</button>
 									{:else if choice === 'link'}

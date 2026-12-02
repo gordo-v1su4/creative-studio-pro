@@ -12,7 +12,7 @@ import { uploadReferences, type GenerationStatus, type StillRequest } from '../.
 import { addPrepEntry, setPrepWorkflow, useCurrentAsSource, setSheetInputs, editPrompt, setPrepVersionRemoved } from '../../src/lib/server/prep';
 import { characterSheetInputsSchema, fillCharacterSheet } from '../../src/lib/domain/character-sheet';
 import { RETIRED_IMAGE_MODELS } from '../../src/lib/domain/image-models';
-import { addSource, aspectOf, attachOutside, usePrepVersion, draftSpec, readPrep, removeSource, prepQc, prepView, quotePrep, saveSpec, sendPrep, setBodySource, setImageModel, settlePrep, writePrompt, type PrepDeps } from '../../src/lib/server/prep';
+import { addSource, aspectOf, attachOutside, usePrepVersion, draftSpec, readPrep, removeSource, prepQc, prepUnsent, prepView, sendLandedSheet, quotePrep, saveSpec, sendPrep, setBodySource, setImageModel, settlePrep, writePrompt, type PrepDeps } from '../../src/lib/server/prep';
 import { testStudio } from '../helpers/media-copy';
 import { projectPathOfFile } from '../../src/lib/server/project-media';
 
@@ -682,5 +682,39 @@ describe('#120: a trailer reaches its series the way Prep does, so its sheets ta
 		if (!landed.ok) throw new Error(landed.message);
 		expect(landed.prep.entries['character:Bryson Vane'].result!.note).toContain('Saved to this project');
 		expect(calls).toEqual([]);
+	});
+});
+
+describe('#125: a landed sheet that never reached Review Room', () => {
+	test('is counted, and sending it puts it in Review Room as it is (nothing rendered) and clears the count', async () => {
+		const { deps, projectId } = await setup();
+		const record = (await deps.series.read('ser1'))!;
+		await deps.series.write({ ...record, show_code: 'BLR', review_room: { project_id: 'rr', folders: { 'refs:characters': 'f-chr' }, synced_at: null } } as never);
+		const project = (await deps.store.readProject(projectId))!;
+		// Review Room is not configured when it lands: the sheet stays in Prep, uploaded: false.
+		const normalizeSheet = async (_input: string, output: string) => { await writeFile(output, '2K PNG'); return output; };
+		deps.normalizeSheet = normalizeSheet;
+		const attached = await attachOutside(deps, project, 'r-mara', { file_name: 'mara.png', bytes: new Uint8Array([1, 2, 3]) });
+		if (!attached.ok) throw new Error(attached.message);
+		expect(attached.prep.entries['r-mara'].result!.uploaded).toBeFalse();
+		const unsent = async () => { const p = (await deps.store.readProject(projectId))!; const view = await prepView(deps, p); if (!view.ok) throw new Error(view.message); return prepUnsent(deps, p, view.items); };
+		expect((await unsent()).map((sheet) => `${sheet.name} ${sheet.reason}`)).toEqual(['Mara Voss not_sent']);
+
+		const sent: Uint8Array[] = [];
+		const client = {
+			beginUpload: async () => ({ sessionId: 's', url: 'u', posterUrl: 'p', assetId: 'a1' }),
+			putSigned: async (url: string, bytes: Uint8Array) => { if (url === 'u') sent.push(bytes); },
+			completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), setVersionOriginalFilename: async () => ({}), putMetadata: async () => {}, setCurrentVersion: async () => {},
+			changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] })
+		} as never;
+		const root = join(deps.projectRoot, '..');
+		const probe = async () => ({ width: 2048, height: 1152 }) as never;
+		deps.references = { client, store: deps.series, cacheDir: join(root, 'cache'), sourceDir: join(root, 'sources'), probe, poster: async (_input, output) => { await writeFile(output, 'jpg'); }, normalizeSheet };
+		const done = await sendLandedSheet(deps, (await deps.store.readProject(projectId))!, 'r-mara');
+		if (!done.ok) throw new Error(done.message);
+		expect(done.prep.entries['r-mara'].result!.uploaded).toBeTrue();
+		expect(sent).toEqual([new Uint8Array(Buffer.from('2K PNG'))]);
+		expect((await deps.series.read('ser1'))!.reference_files!['r-mara']).toMatchObject({ asset_id: 'a1', version_id: 'v1' });
+		expect(await unsent()).toEqual([]);
 	});
 });

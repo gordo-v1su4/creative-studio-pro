@@ -47,7 +47,7 @@ interface Writer {
 }
 
 const KIND_IN_NOTION: Record<PrepKind, string> = { character: 'Character', location: 'Location', prop: 'Prop' };
-const VERB: Record<DriftChoice, string> = { add_to_notion: 'Adding to Notion', link: 'Linking', delete: 'Deleting', remake: 'Remaking', restore_name: 'Putting the old name back', new_reference: 'Making a new reference' };
+const VERB: Record<DriftChoice, string> = { add_to_notion: 'Adding to Notion', link: 'Linking', delete: 'Deleting', remake: 'Remaking', send: 'Sending', restore_name: 'Putting the old name back', new_reference: 'Making a new reference' };
 const reason = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)).replace(/\.$/, '');
 
 const WRITERS: Partial<Record<DriftChoice, Writer>> = {

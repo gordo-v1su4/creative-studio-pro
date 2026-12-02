@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import type { Project } from '$lib/domain/schemas';
 import {
-	emptyPrep, emptyState, factsGaps, sameName, handOffLine, identityGaps, notesOf, prepAspect, prepEntries, prepFileSchema, referenceSpecSchema, sheetFileName, templateFor,
+	emptyPrep, emptyState, factsGaps, sameName, handOffLine, identityGaps, notesOf, prepAspect, prepEntries, prepFileSchema, referenceSpecSchema, sheetFileName, sheetsNotInReviewRoom, templateFor,
+	type UnsentSheet,
 	type PrepEntry, type PrepFile, type PrepState, type ReferenceSpec, type ScaleCheck, type PrepKind, type PrepScene
 } from '$lib/domain/prep';
 import type { StillApproval } from '$lib/domain/stills';
@@ -613,6 +614,52 @@ export async function sendPrep(deps: PrepDeps, project: Project, key: string, ap
 	return { ok: true, job_id: sent.job_id, prep };
 }
 
+/** The app printed the exact name on the sheet itself, so it ticks Name on sheet (ADR 0005); answers a note when Notion refused. */
+async function tickNameOnSheet(deps: PrepDeps, seriesId: string, pageId: string, name: string): Promise<string> {
+	if (!deps.notion) return '';
+	try {
+		await deps.notion.updatePage(pageId, { 'Name on sheet': { checkbox: true }, 'File name': { rich_text: [{ type: 'text', text: { content: `${name}.png` } }] } });
+		await deps.series.update(seriesId, (record) => (record.references ? { ...record, references: { ...record.references, items: record.references.items.map((item) => (item.page_id === pageId ? { ...item, name_on_sheet: true, file_name: `${name}.png` } : item)) } } : record));
+		return '';
+	} catch (cause) { return `In the drawer; Notion's Name on sheet could not be ticked: ${cause instanceof Error ? cause.message : 'Notion refused'}`; }
+}
+
+/** #125: the project's landed sheets that are not in Review Room, for Prep's bar. */
+export async function prepUnsent(deps: PrepContextDeps, project: Project, items: PrepView[]): Promise<UnsentSheet[]> {
+	const { record } = await prepContext(deps, project);
+	const entries = items.map((item) => ({ key: item.entry.key, kind: item.entry.kind, name: item.entry.name, reference_page_id: item.entry.reference_page_id, result: item.state.result }));
+	return sheetsNotInReviewRoom(entries, record?.reference_files, !!record);
+}
+
+/**
+ * #125: send a landed sheet that never reached Review Room (its upload failed, or its sheet there is gone) as its
+ * reference's current sheet, the way landing does; nothing is rendered or spent. The stamped sheet goes as it is.
+ */
+export async function sendLandedSheet(deps: PrepDeps, project: Project, key: string): Promise<{ ok: true; prep: PrepFile } | Failure> {
+	const found = await findEntry(deps, project, key);
+	if (!found.ok) return found;
+	const { entry, state } = found.view;
+	const result = state.result;
+	if (!result) return fail(400, `${entry.name} has no sheet in Prep to send`);
+	const { record } = await prepContext(deps, project);
+	if (!record) return fail(409, 'This project is not part of a series, so its sheets stay in Prep');
+	if (!entry.reference_page_id) return fail(409, `${entry.name} has no Notion reference yet; add it to Notion first`);
+	if (!deps.references) return fail(503, 'Review Room is not configured here');
+	const local = await readable(deps, project.project_id, result.file, project);
+	if (!local) return fail(404, `${entry.name}'s sheet is not in the studio store or Review Room`);
+	const full = result.source_file ? await readable(deps, project.project_id, result.source_file, project) : null;
+	const name = sheetFileName(entry.name);
+	const sent = await uploadReference(deps.references, record.series_id, { page_id: entry.reference_page_id, file_name: `${name}.png`, bytes: new Uint8Array(await readFile(local)), full_size: full ?? local });
+	if (!sent.ok) {
+		await update(deps.projectRoot, project.project_id, key, (now) => (now.result ? { ...now, result: { ...now.result, note: sent.message } } : now));
+		return fail(sent.status, sent.message);
+	}
+	const note = await tickNameOnSheet(deps, record.series_id, entry.reference_page_id, name);
+	const prep = await update(deps.projectRoot, project.project_id, key, (now) => (now.result ? { ...now, result: { ...now.result, uploaded: true, note } } : now));
+	await mirrorPrepEntry(deps, project, key).then((done) => { if (!done.ok || done.failed.length) console.warn(`[prep] ${entry.name}: ${done.ok ? done.failed.map((f) => `${f.name}: ${f.message}`).join('; ') : done.message}`); }, (cause) => console.warn(`[prep] ${entry.name}: ${cause instanceof Error ? cause.message : cause}`));
+	return { ok: true, prep };
+}
+
 /**
  * Land a finished sheet: stamp its exact name, upload it to `_References`, tick Name on sheet in Notion. `file` is the
  * saved version as prep.json names it (`<project>/files/prep/made/…`); the stamped sheet becomes the project file
@@ -654,13 +701,7 @@ async function landFrom(deps: PrepDeps, project: Project, view: PrepView, file: 
 		if (!result.ok) note = result.message;
 		else {
 			uploaded = true;
-			// The app printed the exact name on the sheet itself, so it ticks Name on sheet (ADR 0005).
-			if (deps.notion) {
-				try {
-					await deps.notion.updatePage(pageId, { 'Name on sheet': { checkbox: true }, 'File name': { rich_text: [{ type: 'text', text: { content: `${name}.png` } }] } });
-					await deps.series.update(seriesId, (record) => (record.references ? { ...record, references: { ...record.references, items: record.references.items.map((item) => (item.page_id === pageId ? { ...item, name_on_sheet: true, file_name: `${name}.png` } : item)) } } : record));
-				} catch (cause) { note = `In the drawer; Notion's Name on sheet could not be ticked: ${cause instanceof Error ? cause.message : 'Notion refused'}`; }
-			}
+			note = await tickNameOnSheet(deps, seriesId, pageId, name);
 		}
 	}
 	const bodySource = view.state.sources.find((source) => source.url === view.state.body_source_url);

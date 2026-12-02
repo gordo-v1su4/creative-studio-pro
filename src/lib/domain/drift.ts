@@ -35,13 +35,13 @@ export interface DriftInput { show_code: string | undefined; notion: DriftNotion
  */
 export const RENAME_CHOICES = ['restore_name', 'new_reference'] as const;
 export type RenameChoice = (typeof RENAME_CHOICES)[number];
-export type DriftChoice = 'add_to_notion' | 'link' | 'delete' | 'remake' | RenameChoice;
+export type DriftChoice = 'add_to_notion' | 'link' | 'delete' | 'remake' | 'send' | RenameChoice;
 /** Where an item is missing (it is never found in Notion: anything in Notion is in step or is not drift). */
 export type DriftPlace = 'notion' | 'review_room';
 export interface DriftItem {
 	key: string;
 	kind: PrepKind;
-	type: 'only_in_prep' | 'only_in_review_room' | 'picture_too_small' | 'renamed_in_notion';
+	type: 'only_in_prep' | 'only_in_review_room' | 'picture_too_small' | 'not_in_review_room' | 'renamed_in_notion';
 	/** The proposed name: straight apostrophes, no " - ". The operator can edit it before it is written. */
 	name: string;
 	/** Every spelling found, in the order found. */
@@ -212,6 +212,25 @@ export function driftItems(input: DriftInput): DriftItem[] {
 			key, kind: entry.kind, type: 'picture_too_small', name, spellings: [name],
 			found: { prep: [{ project_id: entry.project_id, project_title: entry.project_title }], review_room: null },
 			missing: ['review_room'], link_to: null, choices: ['remake'],
+			picture: { ...picture, project_id: entry.project_id, reference_page_id: page }
+		});
+	}
+	// #125: a Prep sheet at 2K that never reached Review Room (its upload failed, or its sheet there is gone) is sent from
+	// here. It needs its Notion page; one without is the add-to-Notion item above. Under 2K it is the remake above.
+	const unsent = new Set<string>();
+	for (const entry of input.prep) {
+		const picture = entry.picture;
+		if (!picture || Math.max(picture.width, picture.height) < MIN_LONG_EDGE) continue;
+		const page = entry.reference_page_id && notionPages.has(entry.reference_page_id) ? entry.reference_page_id : null;
+		if (!page || liveCodes.has(referenceCode(input.show_code, folderOf(entry.kind), entry.name))) continue;
+		const key = `send:${entry.kind}:${entry.project_id}:${squash(entry.name)}`;
+		if (unsent.has(key)) continue;
+		unsent.add(key);
+		const name = cleanName(entry.name);
+		items.push({
+			key, kind: entry.kind, type: 'not_in_review_room', name, spellings: [name],
+			found: { prep: [{ project_id: entry.project_id, project_title: entry.project_title }], review_room: null },
+			missing: ['review_room'], link_to: null, choices: ['send'],
 			picture: { ...picture, project_id: entry.project_id, reference_page_id: page }
 		});
 	}
