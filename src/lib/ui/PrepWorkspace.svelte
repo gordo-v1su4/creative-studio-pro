@@ -261,7 +261,7 @@
 	const INTAKE_DRAG = 'application/x-csp-intake';
 	let dropHint = $state<string | null>(null);
 	let dropKey = $state<string | null>(null);
-	const NO_CONTEXT = { groupOf: () => null, playable: () => false };
+	const NO_CONTEXT = { groupOf: () => null };
 	function dropOf(event: DragEvent): { meaning: DropMeaning; key: string | null } | null {
 		const types = event.dataTransfer?.types ?? [];
 		const dragged: Dragged | null = types.includes(INTAKE_DRAG) ? { kind: 'intake', imageIds: ['…'] } : types.includes('Files') ? { kind: 'files' } : null;

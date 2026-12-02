@@ -91,6 +91,8 @@
 	.pk { color: var(--color-teal-ink); font-size: 9px; letter-spacing: 0.11em; text-transform: uppercase; }
 	.nf { position: absolute; top: 5px; right: 5px; width: 4px; height: 4px; border-radius: 1px; background: var(--color-ink-3); }
 	.len { margin-left: auto; color: var(--color-ink-3); }
+	/* An excluded take stays set apart from an ordinary dimmed one, watched or not: its picture faint, its version struck. */
+	.take.excluded .frame img { opacity: 0.25; }
 	.take.excluded .v { text-decoration: line-through; }
 	.take:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 2px; }
 </style>

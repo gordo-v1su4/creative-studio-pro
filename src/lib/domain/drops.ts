@@ -1,8 +1,7 @@
 /**
  * What a drop means (SPEC: Drop rules). One resolver answers "what does dropping X on Y do" so the shot grid, the
- * canvas, the outline and the selection strip behave the same: a clip on a shot is a new take, files on open space
- * or a scene are new shots there, a shot on a scene moves it, a shot on the selection joins it, a picture on a
- * reference is a source image. In Prep, files dropped anywhere but on a reference are sorted into references, and
+ * canvas and the outline behave the same: a clip on a shot is a new take, files on open space or a scene are new
+ * shots there, a shot on a scene moves it, a picture on a reference is a source image. In Prep, files dropped anywhere but on a reference are sorted into references, and
  * an image waiting there is corrected by dropping it on a reference, a column or back on the tray. Anything else
  * means nothing, with a line saying why.
  */
@@ -25,8 +24,6 @@ export type DropTarget =
 	| { kind: 'group'; groupId: string }
 	/** Open space in the grid or on the canvas, showing this group. */
 	| { kind: 'space'; groupId: string }
-	/** The selection strip, before the entry at this position. */
-	| { kind: 'selection'; at: number }
 	| { kind: 'reference'; referenceId: string }
 	/** One of Prep's columns: characters, locations or props. */
 	| { kind: 'reference-kind'; refKind: PrepKind }
@@ -37,7 +34,6 @@ export type DropMeaning =
 	| { kind: 'new-take'; cardId: string }
 	| { kind: 'new-shots'; groupId: string }
 	| { kind: 'move'; groupId: string; cardIds: string[] }
-	| { kind: 'select'; cardIds: string[]; at: number }
 	| { kind: 'source-image'; referenceId: string; imageIds?: string[] }
 	/** New pictures in Prep: each is given a proposed place for the operator to accept. */
 	| { kind: 'sort' }
@@ -48,8 +44,6 @@ export type DropMeaning =
 export interface DropContext {
 	/** The group a shot is in, or null when the shot is not on this project. */
 	groupOf: (cardId: string) => string | null;
-	/** Whether a shot can play in a selection (a video pick, or a missing shot's text card). */
-	playable: (cardId: string) => boolean;
 }
 
 const nothing = (why: string): DropMeaning => ({ kind: 'nothing', why });
@@ -65,7 +59,6 @@ export function dropMeaning(dragged: Dragged, target: DropTarget, context: DropC
 			case 'reference': return known && !known.includes('image') ? nothing('A reference takes pictures, not video') : { kind: 'source-image', referenceId: target.referenceId };
 			case 'reference-kind':
 			case 'intake': return known && !known.includes('image') ? nothing('Only pictures can be dropped in Prep') : { kind: 'sort' };
-			case 'selection': return nothing('Add files as shots first, then gather them');
 		}
 	}
 	if (dragged.kind === 'intake') {
@@ -84,12 +77,8 @@ export function dropMeaning(dragged: Dragged, target: DropTarget, context: DropC
 			const moving = shots.filter((cardId) => context.groupOf(cardId) !== target.groupId);
 			return moving.length ? { kind: 'move', groupId: target.groupId, cardIds: moving } : nothing('Already in this scene');
 		}
-		case 'selection': {
-			const playing = shots.filter(context.playable);
-			return playing.length ? { kind: 'select', cardIds: playing, at: target.at } : nothing('A still pick does not play in a selection');
-		}
-		case 'shot': return nothing('Drop a shot on a scene to move it, or on the selection to gather it');
-		case 'space': return nothing('Drop a shot on a scene to move it, or on the selection to gather it');
+		case 'shot': return nothing('Drop a shot on a scene to move it');
+		case 'space': return nothing('Drop a shot on a scene to move it');
 		case 'reference':
 		case 'reference-kind':
 		case 'intake': return nothing('A reference takes pictures');
@@ -102,7 +91,6 @@ export function dropLabel(meaning: DropMeaning, names: { shot?: string; group?: 
 		case 'new-take': return `Drop to add as a take of ${names.shot ?? 'this shot'}`;
 		case 'new-shots': return `Drop to add as shots${names.group ? ` in ${names.group}` : ''}`;
 		case 'move': return `Drop to move ${meaning.cardIds.length === 1 ? 'the shot' : `${meaning.cardIds.length} shots`} to ${names.group ?? 'this scene'}`;
-		case 'select': return 'Drop to add to the selection';
 		case 'source-image': return 'Drop to add as a source image';
 		case 'sort': return 'Drop to sort into references';
 		case 'place': return `Drop to make it a ${meaning.refKind}`;

@@ -48,7 +48,7 @@ test('clicking a take only watches it; the pick changes on the take itself (Make
 	// Make pick is drawn on every take that is not the pick, shown on hover; never added by watching.
 	expect(markup(band)).not.toMatch(/\{#if [^}]*watched/);
 	expect(workspace).toContain("onwatch={(takeId) => (watching = { shot: selectedShotId, take: takeId })}");
-	expect(workspace).toMatch(/key === 'p' && selectedShot && watchedTake/);
+	expect(workspace).toContain('pickByKey({ busy: pickBusy || unsaved || shotBusy !== null');
 });
 
 test('the scene strip shows the open scene in order, each shot as wide as it is long, with Play scene as its one go button', () => {
@@ -56,6 +56,10 @@ test('the scene strip shows the open scene in order, each shot as wide as it is 
 	expect(markup(strip).match(/class="key go"/g)).toHaveLength(1);
 	expect(markup(strip)).not.toContain('set_pick');
 	expect(strip.slice(strip.indexOf('<style>'))).not.toMatch(/border(-(top|bottom|left|right))?: [^0;]/);
+	// The push note keeps to its own width on one line, so the buttons never move.
+	expect(strip).toMatch(/\.ttl \{[^}]*min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis;/);
+	expect(markup(strip)).toContain('title={note || title}>{note || title}</span>');
+	expect(markup(strip)).toContain('disabled={!pushable || busy}');
 	// Its buttons are always drawn; what is gathered only changes their words.
 	expect(markup(strip).slice(markup(strip).indexOf('class="tg"'))).not.toMatch(/\{#if [^}]*gathered/);
 });
@@ -63,7 +67,9 @@ test('the scene strip shows the open scene in order, each shot as wide as it is 
 test('a shot is gathered by shift-click, on its card or in the scene strip', () => {
 	expect(card).toContain('onclick={(event) => onselect(event.shiftKey)}');
 	expect(card).toContain('setData(SHOT_DRAG, card.card_id)');
-	expect(markup(strip)).toContain("event.shiftKey ? `+${shot.card.card_id}`");
+	expect(strip).toContain("onselect(event.shiftKey ? `+${cardId}` : cardId)");
+	// On a touch screen, holding a shot gathers it.
+	expect(strip).toContain("if (event.pointerType !== 'touch') return;");
 });
 
 const sections = readFileSync('src/lib/ui/shots/PromptSections.svelte', 'utf8');

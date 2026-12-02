@@ -106,8 +106,7 @@
 	// A group is a drop target (domain/drops): a shot dropped on it moves there, files become new shots in it.
 	let over = $state<{ groupId: string; line: string; ok: boolean } | null>(null);
 	const meaningOf = (dragged: Dragged, groupId: string) => dropMeaning(dragged, { kind: 'group', groupId }, {
-		groupOf: (cardId) => { const card = project?.production.cards.find((entry) => entry.card_id === cardId); return card ? groupOf(card) : null; },
-		playable: (cardId) => { const card = project?.production.cards.find((entry) => entry.card_id === cardId); return !!project && !!card && !!playItemFor(project, card); }
+		groupOf: (cardId) => { const card = project?.production.cards.find((entry) => entry.card_id === cardId); return card ? groupOf(card) : null; }
 	});
 	const held = (event: DragEvent): Dragged | null => {
 		const types = event.dataTransfer?.types ?? [];

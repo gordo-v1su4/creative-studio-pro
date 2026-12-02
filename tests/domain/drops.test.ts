@@ -4,8 +4,7 @@ import { applyMoveBeats, nextGroupName } from '../../src/lib/domain/groups';
 import type { ProductionState } from '../../src/lib/domain/schemas';
 
 const context: DropContext = {
-	groupOf: (cardId) => ({ a: 'main', b: 'scene-1', c: 'scene-1', 'still-only': 'main' } as Record<string, string>)[cardId] ?? null,
-	playable: (cardId) => cardId !== 'still-only'
+	groupOf: (cardId) => ({ a: 'main', b: 'scene-1', c: 'scene-1', 'still-only': 'main' } as Record<string, string>)[cardId] ?? null
 };
 
 test('a clip dropped on a shot is a new take of that shot', () => {
@@ -28,12 +27,6 @@ test('a shot dropped on a scene moves there; shots already in it stay put', () =
 	expect(dropMeaning({ kind: 'shots', cardIds: ['a'] }, { kind: 'group', groupId: 'scene-1' }, context)).toEqual({ kind: 'move', groupId: 'scene-1', cardIds: ['a'] });
 	expect(dropMeaning({ kind: 'shots', cardIds: ['a', 'b'] }, { kind: 'group', groupId: 'scene-1' }, context)).toEqual({ kind: 'move', groupId: 'scene-1', cardIds: ['a'] });
 	expect(dropMeaning({ kind: 'shots', cardIds: ['b', 'c'] }, { kind: 'group', groupId: 'scene-1' }, context)).toEqual({ kind: 'nothing', why: 'Already in this scene' });
-});
-
-test('a shot dropped on the selection joins it at that place, if it can play', () => {
-	expect(dropMeaning({ kind: 'shots', cardIds: ['a'] }, { kind: 'selection', at: 2 }, context)).toEqual({ kind: 'select', cardIds: ['a'], at: 2 });
-	expect(dropMeaning({ kind: 'shots', cardIds: ['still-only'] }, { kind: 'selection', at: 0 }, context)).toEqual({ kind: 'nothing', why: 'A still pick does not play in a selection' });
-	expect(dropMeaning({ kind: 'shots', cardIds: ['a', 'still-only'] }, { kind: 'selection', at: 0 }, context)).toEqual({ kind: 'select', cardIds: ['a'], at: 0 });
 });
 
 test('a picture dropped on a reference is a source image; anything else there means nothing', () => {

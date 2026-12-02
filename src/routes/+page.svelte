@@ -885,8 +885,7 @@
 
 	/** What the one drop resolver needs to know about this project (domain/drops). */
 	const dropContext = $derived<DropContext>({
-		groupOf: (cardId) => { const card = activeProject?.production.cards.find((entry) => entry.card_id === cardId); return card ? groupOf(card) : null; },
-		playable: (cardId) => { const card = activeProject?.production.cards.find((entry) => entry.card_id === cardId); return !!activeProject && !!card && !!playItemFor(activeProject, card); }
+		groupOf: (cardId) => { const card = activeProject?.production.cards.find((entry) => entry.card_id === cardId); return card ? groupOf(card) : null; }
 	});
 	/** The one shot boxed on the canvas, for the dock's Details tab. */
 	const briefCard = $derived(canvasOpen && selectedBeats.length === 1 ? (activeProject?.production.cards.find((card) => card.card_id === selectedBeats[0]) ?? null) : null);

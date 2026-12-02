@@ -39,6 +39,7 @@
 	import { SIZE_WORDS } from '$lib/domain/shot-spec';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import { selectionEntries } from '$lib/domain/selection';
+	import { bandPush, pickByKey, pushedLine } from '$lib/domain/band';
 	import { playItemFor } from '$lib/domain/slate';
 	import { nextCutName } from '$lib/domain/cuts';
 	import { dropLabel, dropMeaning, type DropContext, type DropTarget } from '$lib/domain/drops';
@@ -234,8 +235,7 @@
 	// Drops on the Shots grid go through the one resolver (domain/drops): files on a shot are new takes of it,
 	// files on open space are new shots.
 	const dropContext = $derived<DropContext>({
-		groupOf: (cardId) => { const card = draft.cards.find((entry) => entry.card_id === cardId); return card ? groupOf(card) : null; },
-		playable: (cardId) => { const card = draft.cards.find((entry) => entry.card_id === cardId); return !!card && !!playItemFor({ ...project, production: draft }, card); }
+		groupOf: (cardId) => { const card = draft.cards.find((entry) => entry.card_id === cardId); return card ? groupOf(card) : null; }
 	});
 	/** What letting go would do while files are held over the grid (null when nothing is held), and the shot under them. */
 	let dropHint = $state<string | null>(null);
@@ -497,7 +497,9 @@
 	/** One button: the selection's order, takes, trims and ramps become a new cut named "Cut N". */
 	async function pushSelection() {
 		if (pickBusy) return;
-		const items = reviewSequence.items.length ? reviewSequence.items : (bandScene?.cards ?? []).map((card) => playItemFor(live, card)).filter((item) => item !== null);
+		// The gathered shots, else the scene in order; shots that cannot play are left out and named (bandPush).
+		const { items, left } = bandPush(live, bandScene?.cards ?? [], reviewSequence.items);
+		if (!items.length) { pushNote = 'Nothing in this scene plays yet'; return; }
 		const built = selectionEntries(project, items, readLengths);
 		if (!built.ok) { pushNote = `Still reading ${built.unknown.length} ${built.unknown.length === 1 ? 'take' : 'takes'}; try again`; return; }
 		pickBusy = true; error = null; pushNote = '';
@@ -507,7 +509,7 @@
 			const body = await response.json();
 			if (!body.ok) throw new Error(body.error?.message ?? 'Push failed');
 			onUpdated(body.data);
-			pushNote = `Pushed as ${name}`;
+			pushNote = pushedLine(name, left);
 		} catch (cause) { pushNote = cause instanceof Error ? cause.message : 'Push failed'; }
 		finally { pickBusy = false; }
 	}
@@ -666,7 +668,11 @@
 		if (key === 'Enter' && onGrid && target?.tagName !== 'BUTTON' && (grownId || selectedShotId)) { event.preventDefault(); toggleGrown(grownId || selectedShotId); return; }
 		if (key === 'g') { event.preventDefault(); void groupGathered(); return; }
 		// P: the take being watched in the band becomes the pick (Shots look 8).
-		if (key === 'p' && selectedShot && watchedTake && watchedTake.asset_id !== selectedPick?.asset_id) { event.preventDefault(); void makePick(selectedShot.card_id, watchedTake.asset_id); return; }
+		if (key === 'p' && selectedShot) {
+			// The same checks as the Make pick button: nothing while busy or unsaved, never an excluded take or the pick itself.
+			const takeId = pickByKey({ busy: pickBusy || unsaved || shotBusy !== null, pickId: selectedPick?.asset_id ?? null, watched: watchedTake });
+			if (takeId) { event.preventDefault(); void makePick(selectedShot.card_id, takeId); return; }
+		}
 		if (key !== ' ' || (target && target.tagName === 'BUTTON')) return;
 		if (!selectedShotId && !draft.cards.length) return;
 		event.preventDefault();
@@ -866,7 +872,7 @@
 		<!-- The takes band stays put under the grid, so selecting a shot never moves the page. -->
 		<div class="bands-area side-solid z-[5]"><div class="bands">
 			<TakesBand facts={selectedFacts} takes={selectedTakes} {watchedId} busy={pickBusy || unsaved || shotBusy !== null} {notFiled} onwatch={(takeId) => (watching = { shot: selectedShotId, take: takeId })} onpick={(takeId) => selectedShot && void makePick(selectedShot.card_id, takeId)} />
-			<SceneStrip project={live} code={bandScene?.code ?? ''} title={bandScene?.title ?? ''} cards={bandScene?.cards ?? []} selectedId={selectedShotId} gathered={reviewSequence.items.map((item) => item.id)} read={readLengths} busy={pickBusy || unsaved || shotBusy !== null} note={pushNote}
+			<SceneStrip project={live} code={bandScene?.code ?? ''} title={bandScene?.title ?? ''} cards={bandScene?.cards ?? []} pushable={bandPush(live, bandScene?.cards ?? [], reviewSequence.items).items.length > 0} selectedId={selectedShotId} gathered={reviewSequence.items.map((item) => item.id)} read={readLengths} busy={pickBusy || unsaved || shotBusy !== null} note={pushNote}
 				onselect={(id) => { if (id.startsWith('+')) { const card = draft.cards.find((entry) => entry.card_id === id.slice(1)); selectedShotId = id.slice(1); if (card) toggleInSelection(card); } else selectedShotId = id; }}
 				onplay={playScene} onpush={() => void pushSelection()} />
 		</div></div>
