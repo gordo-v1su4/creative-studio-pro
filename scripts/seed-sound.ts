@@ -23,7 +23,7 @@ const FIXTURES = resolve(import.meta.dir, '../tests/fixtures/sound-seed');
 const NOW = '2026-12-02T12:00:00.000Z';
 const url = (path: string) => `/api/projects/${SEED_PROJECT_ID}/files/${path}`;
 
-/** The takes: which fixture, and whether it carries sound (for the card text only). */
+/** The takes: which fixture, its beat's text, and the trim the cut uses. Take 1 and 3 carry sound, 2 and 4 none. */
 const TAKES = [
 	{ file: 'take-01.mp4', title: 'Line', beat: 'A held tone, like a spoken line.', in_s: 0.5, out_s: 3.5 },
 	{ file: 'take-02.mp4', title: 'Bars', beat: 'Colour bars, no sound.', in_s: 0, out_s: 2.5 },
@@ -31,7 +31,20 @@ const TAKES = [
 	{ file: 'take-04.mp4', title: 'Pattern', beat: 'A test pattern, no sound.', in_s: 0.5, out_s: 3.5 }
 ];
 
-function must(result: TakeResult): ProductionState {
+const beatId = (i: number) => `seed-beat-${i + 1}`;
+const takeId = (i: number) => `seed-take-${i + 1}`;
+/** Each fixture and where it goes under the project's files/ folder; the project's urls are made from this too. */
+const FILES = {
+	...Object.fromEntries(TAKES.map((take) => [take.file, `takes/${take.file}`])),
+	'song.mp3': 'sound/song.mp3',
+	'ambience.mp3': 'sound/ambience.mp3',
+	'fx-whoosh.mp3': 'sound/sfx/fx-whoosh.mp3',
+	'fx-riser.mp3': 'sound/sfx/fx-riser.mp3',
+	'fx-hit.mp3': 'sound/sfx/fx-hit.mp3'
+} as Record<string, string>;
+const urlOf = (fixture: string) => url(FILES[fixture]);
+
+function orThrow(result: TakeResult): ProductionState {
 	if (!result.ok) throw new Error(`Seed project could not be built: ${result.message}`);
 	return result.production;
 }
@@ -41,25 +54,25 @@ export function buildSoundSeed(): Project {
 	let production: ProductionState = {
 		status: 'draft', title: 'Sound seed', logline: 'A test project for checking Cut → Sound locally.', premise: '', theme: '',
 		cards: TAKES.map((take, i) => ({
-			card_id: `seed-beat-${i + 1}`, order: i, title: take.title, beat: take.beat, purpose: 'Sound check',
+			card_id: beatId(i), order: i, title: take.title, beat: take.beat, purpose: 'Sound check',
 			duration_ms: 4000, image_prompt: take.beat, video_prompt: take.beat, status: 'approved' as const
 		})),
 		assets: TAKES.map((take, i) => ({
-			asset_id: `seed-take-${i + 1}`, card_id: `seed-beat-${i + 1}`, kind: 'video' as const, name: take.file,
-			mime_type: 'video/mp4', url: url(`takes/${take.file}`), width: 320, height: 180, duration_s: 4, created_at: NOW
+			asset_id: takeId(i), card_id: beatId(i), kind: 'video' as const, name: take.file,
+			mime_type: 'video/mp4', url: urlOf(take.file), width: 320, height: 180, duration_s: 4, created_at: NOW
 		})),
 		updated_at: NOW
 	};
 	let n = 0;
-	production = must(applyPushCut(production, {
+	production = orThrow(applyPushCut(production, {
 		cut_id: 'seed-cut', name: 'Sound seed cut',
-		entries: TAKES.map((take, i) => ({ card_id: `seed-beat-${i + 1}`, asset_id: `seed-take-${i + 1}`, in_s: take.in_s, out_s: take.out_s }))
+		entries: TAKES.map((take, i) => ({ card_id: beatId(i), asset_id: takeId(i), in_s: take.in_s, out_s: take.out_s }))
 	}, () => `seed-entry-${++n}`, NOW));
-	production = must(applyLockCut(production, 'seed-cut', NOW));
+	production = orThrow(applyLockCut(production, 'seed-cut', NOW));
 
 	// song.mp3: 16 s at 120 bpm, a kick on every half second; the pad rises through intro, verse, chorus and drops for the outro.
 	const music: CutMusic = {
-		url: url('sound/song.mp3'), name: 'song.mp3', duration_s: 16, bpm: 120,
+		url: urlOf('song.mp3'), name: 'song.mp3', duration_s: 16, bpm: 120,
 		beats: Array.from({ length: 32 }, (_, i) => i * 0.5),
 		sections: [
 			{ start: 0, end: 4, label: 'intro', energy: 0.3 },
@@ -69,19 +82,19 @@ export function buildSoundSeed(): Project {
 		],
 		analysis: { source: 'local', status: 'done', at: NOW }
 	};
-	production = must(applySetCutMusic(production, 'seed-cut', music, NOW));
+	production = orThrow(applySetCutMusic(production, 'seed-cut', music, NOW));
 
 	// Cuts land at 3, 5.5 and 8.5 s; take 3's hit is 1.2 s into its trim, at 6.7 s.
 	const plan: SoundPlan = {
 		...defaultSoundPlan(),
-		ambience: { url: url('sound/ambience.mp3'), name: 'ambience.mp3' },
+		ambience: { url: urlOf('ambience.mp3'), name: 'ambience.mp3' },
 		effects: [
-			{ effect_id: 'seed-fx-whoosh', url: url('sound/sfx/fx-whoosh.mp3'), name: 'fx-whoosh.mp3', at_s: 2.5, gain_db: 0, note: 'Carries the first cut' },
-			{ effect_id: 'seed-fx-riser', url: url('sound/sfx/fx-riser.mp3'), name: 'fx-riser.mp3', at_s: 6.5, gain_db: -3, note: 'Ends on the cut at 8.5 s' },
-			{ effect_id: 'seed-fx-hit', url: url('sound/sfx/fx-hit.mp3'), name: 'fx-hit.mp3', at_s: 6.7, gain_db: 0, note: "On take 3's hit" }
+			{ effect_id: 'seed-fx-whoosh', url: urlOf('fx-whoosh.mp3'), name: 'fx-whoosh.mp3', at_s: 2.5, gain_db: 0, note: 'Carries the first cut' },
+			{ effect_id: 'seed-fx-riser', url: urlOf('fx-riser.mp3'), name: 'fx-riser.mp3', at_s: 6.5, gain_db: -3, note: 'Ends on the cut at 8.5 s' },
+			{ effect_id: 'seed-fx-hit', url: urlOf('fx-hit.mp3'), name: 'fx-hit.mp3', at_s: 6.7, gain_db: 0, note: "On take 3's hit" }
 		]
 	};
-	production = must(applySetSoundPlan(production, 'seed-cut', 1, plan, NOW));
+	production = orThrow(applySetSoundPlan(production, 'seed-cut', 1, plan, NOW));
 
 	return projectSchema.parse({
 		schema_version: 1, project_id: SEED_PROJECT_ID, title: 'Sound seed (test)', created_at: NOW, updated_at: NOW, version: 0,
@@ -90,14 +103,6 @@ export function buildSoundSeed(): Project {
 		series: null, production
 	});
 }
-
-/** Where each fixture goes under the project's files/ folder. */
-const FILES: Array<[string, string]> = [
-	...TAKES.map((take): [string, string] => [take.file, `takes/${take.file}`]),
-	['song.mp3', 'sound/song.mp3'],
-	['ambience.mp3', 'sound/ambience.mp3'],
-	...['fx-whoosh.mp3', 'fx-riser.mp3', 'fx-hit.mp3'].map((name): [string, string] => [name, `sound/sfx/${name}`])
-];
 
 /** Refuse to replace a `sound-seed` folder this script did not write. */
 async function checkOwned(dir: string): Promise<void> {
@@ -116,7 +121,7 @@ export async function seedSoundProject(root: string): Promise<Project> {
 	await checkOwned(dir);
 	const project = buildSoundSeed();
 	await rm(dir, { recursive: true, force: true });
-	for (const [from, to] of FILES) {
+	for (const [from, to] of Object.entries(FILES)) {
 		const target = join(dir, 'files', ...to.split('/'));
 		await mkdir(join(target, '..'), { recursive: true });
 		await copyFile(join(FIXTURES, from), target);

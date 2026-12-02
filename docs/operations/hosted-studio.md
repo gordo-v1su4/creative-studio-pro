@@ -50,8 +50,10 @@ It has four takes (two with sound), a cut whose v1 is locked, a 120 bpm song wit
 and three placed effects, all from `tests/fixtures/sound-seed/` (`make.sh` rebuilds them with ffmpeg). Its media sit in
 the project's own `files/` folder, with no studio-store key and no Review Room or Notion link, so nothing in it goes
 out. A rerun replaces only that folder, and refuses a `sound-seed` folder it did not write. Open
-`<dev server>/?project=sound-seed`, then Sound from the Cut button's menu. Build mix stores its mix in the studio
-store like any project's, so leave it unpressed unless the check needs it.
+`<dev server>/?project=sound-seed`, then Sound from the Cut button's menu. The Sound step's own actions still reach
+out like on any project: Build mix stores its mix in the studio store (a reset drops the project's pointer to it, not
+the object), Suggest effects asks the Agent's model, and Generate effect spends credits. Leave them unpressed unless
+the check needs them; looking at the lanes needs none of them.
 
 A pulled project is read-only in the copy: the top bar says "pulled · read-only", and every change to it (any API
 call but GET under `/api/projects/<id>`, and under `/api/series/<id>` for its series or naming it as `project_id`)
