@@ -11,6 +11,8 @@ services:
       - ./data:/data
       # Higgsfield CLI sign-in (credentials.json + config.json), owned by uid 1000, mode 700; the CLI refreshes it here (#127).
       - ./higgsfield:/home/bun/.config/higgsfield
+      # Suno MCP sign-in (suno.json: client, tokens), owned by uid 1000, mode 700; the app refreshes it here (#130).
+      - ./suno:/home/bun/.config/suno
     healthcheck:
       test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/projects').then(r=>process.exit(r.status===401?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

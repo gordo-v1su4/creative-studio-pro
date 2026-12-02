@@ -199,6 +199,41 @@ rm -rf "$d"
 account, sign in again. Check from the VM: `sudo docker exec creative-studio-pro higgsfield account status`. Only
 `account`, `generate cost`, `model` and `get` are ever run by hand; never `generate create`.
 
+## Suno
+
+The Score step (Cut → Sound) reaches Suno through Suno's MCP server (`https://api.suno.com/mcp`) as an MCP client
+signed in with the operator's Premier account (ADR 0018, #130; `src/lib/server/suno.ts`). Suno's developer API has
+no generation plan on the account yet, so there is no API key and no env variable.
+
+**Connect Suno.** The Score line says "Suno is not connected" until the first sign-in. **Connect Suno** registers the
+app with Suno (dynamic client registration, a public client with PKCE S256), opens Suno's sign-in in a new tab, and
+Suno sends the browser back to `/api/suno/callback` on the same origin, which finishes it. The callback sits behind
+the studio sign-in like every route. The line then shows the account, plan and credits (`billing-credits`, read
+only), and **Refresh** reads them again. The sign-in asks only for `api:v0 profile:read library:read offline_access`
+(`create:read` is not a Suno scope); `credits:spend` and `download` come with the score request in Score 2. The only
+tool the app may call is `billing-credits`; anything else is refused before it is sent.
+
+**Where the sign-in lives.** One file, `suno.json` (the registered client, the tokens, a sign-in in progress), in
+`~/.config/suno` (mode 700, file 600). On the App VM `compose.yaml` mounts `/opt/creative-studio-pro/suno/` (owner
+`gordo`, uid 1000 like the container's `bun`, mode 700) at `/home/bun/.config/suno`, so the sign-in survives restarts
+and releases and is never in git or the image. Create the folder once, before the first release that mounts it,
+and add the mount to the VM's own `compose.yaml`:
+
+```bash
+ssh gordo@app-vm 'install -d -m 700 /opt/creative-studio-pro/suno'
+```
+
+The app refreshes the access token by itself when Suno says it has expired and rewrites `suno.json`, so the folder
+must stay writable. A client is registered per origin (`http://localhost:<port>` and studio.v1su4.com each get their
+own), and the VM's sign-in is its own: never copy a workstation's `suno.json` to it.
+
+**"Suno needs signing in again"** means Suno refused the refresh (revoked, or unused too long). The tokens are dropped
+and the line offers **Sign in again**, which is the same Connect.
+
+**Tool schemas.** `bun scripts/suno-capture-tools.ts` (after Connect on a workstation) saves the live tool list into
+`tests/fixtures/suno/tools.json` and the `billing-credits` answer into `billing-credits.json`; it calls only
+`initialize`, `tools/list` and `billing-credits`. Check the billing file for personal details before committing.
+
 ## Project data is separate from a code release
 
 The hosted App VM store is authoritative for production work. Git branches,

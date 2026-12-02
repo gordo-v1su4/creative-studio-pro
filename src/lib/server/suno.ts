@@ -1,0 +1,311 @@
+import { randomBytes } from 'node:crypto';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { auth, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+
+/**
+ * Suno through its MCP server (ADR 0018, #130): the app signs in once as an MCP client with the operator's Suno
+ * account (OAuth 2.1: dynamic client registration, PKCE S256, refresh tokens) and keeps the sign-in in a private
+ * file on the server, like the Higgsfield CLI sign-in (#127). On the App VM that file sits in a bind-mounted folder
+ * (`/opt/creative-studio-pro/suno` → `/home/bun/.config/suno`, mode 700, file 600), never in git or the image.
+ *
+ * Score 1 spends nothing: the sign-in asks only for read scopes, and the only tool the app may call is
+ * `billing-credits` (read only). Spending tools come with their own scope and price check in Score 2.
+ */
+
+export const SUNO_MCP_URL = 'https://api.suno.com/mcp';
+/** Read scopes only. `credits:spend` and `download` are Score 2's; `create:read` is not a Suno scope (2026-12-02). */
+export const SUNO_SCOPE = 'api:v0 profile:read library:read offline_access';
+/** Tools the app may call. Anything else (audio-create and the other spending tools) is refused before it is sent. */
+export const SUNO_READ_TOOLS = new Set(['billing-credits']);
+export const NEEDS_SIGN_IN = 'Suno needs signing in again';
+
+/** The sign-in folder: `~/.config/suno` (in the container, `/home/bun/.config/suno`, the bind mount). */
+export const sunoDir = (): string => join(homedir(), '.config', 'suno');
+
+/** Everything kept for the sign-in, in one file (`suno.json`, mode 600). */
+export interface SunoAuthFile {
+	/** The redirect the client was registered with; a client made for another origin is registered again. */
+	redirect_url?: string;
+	client?: OAuthClientInformationMixed;
+	tokens?: OAuthTokens;
+	/** A sign-in started and not finished yet. */
+	pending?: { state: string; verifier: string; started_at: string };
+	/** Why the last sign-in stopped working, when it did (a refresh the server refused). */
+	signed_out?: { at: string; reason: string };
+}
+
+export class SunoAuthStore {
+	readonly file: string;
+	constructor(readonly dir: string = sunoDir()) {
+		this.file = join(dir, 'suno.json');
+	}
+
+	async read(): Promise<SunoAuthFile> {
+		try {
+			return JSON.parse(await readFile(this.file, 'utf8')) as SunoAuthFile;
+		} catch (cause) {
+			if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return {};
+			throw cause;
+		}
+	}
+
+	/** Written whole through a temp file, so a crash never leaves half a sign-in; folder 700, file 600. */
+	async update(change: (current: SunoAuthFile) => SunoAuthFile): Promise<SunoAuthFile> {
+		const next = change(await this.read());
+		await mkdir(this.dir, { recursive: true, mode: 0o700 });
+		await chmod(this.dir, 0o700).catch(() => {});
+		const temp = `${this.file}.${process.pid}.tmp`;
+		await writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 });
+		await rename(temp, this.file);
+		await chmod(this.file, 0o600).catch(() => {});
+		return next;
+	}
+}
+
+/**
+ * The SDK's OAuth seam, backed by the store. `connect` mode starts a sign-in: it keeps the PKCE verifier and the
+ * state, and hands back the authorize URL. `use` mode only uses and refreshes tokens: if the refresh is refused it
+ * records "signed out" and never starts a sign-in on its own.
+ */
+export class SunoOAuthProvider implements OAuthClientProvider {
+	authorizeUrl: URL | null = null;
+	private stateValue: string | null = null;
+
+	constructor(
+		private readonly store: SunoAuthStore,
+		readonly redirectUrl: string,
+		private readonly mode: 'connect' | 'use'
+	) {}
+
+	get clientMetadata(): OAuthClientMetadata {
+		return {
+			client_name: 'Creative Studio Pro',
+			redirect_uris: [this.redirectUrl],
+			grant_types: ['authorization_code', 'refresh_token'],
+			response_types: ['code'],
+			token_endpoint_auth_method: 'none',
+			scope: SUNO_SCOPE
+		};
+	}
+
+	state(): string {
+		this.stateValue ??= randomBytes(16).toString('base64url');
+		return this.stateValue;
+	}
+
+	async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
+		const saved = await this.store.read();
+		// A client registered for another origin (localhost vs Hosted Studio) cannot use this redirect.
+		return saved.redirect_url === this.redirectUrl ? saved.client : undefined;
+	}
+
+	async saveClientInformation(client: OAuthClientInformationMixed): Promise<void> {
+		await this.store.update((current) => ({ ...current, client, redirect_url: this.redirectUrl }));
+	}
+
+	async tokens(): Promise<OAuthTokens | undefined> {
+		return (await this.store.read()).tokens;
+	}
+
+	async saveTokens(tokens: OAuthTokens): Promise<void> {
+		// Suno may not send a new refresh token on refresh; keep the one we have then.
+		await this.store.update((current) => ({
+			...current,
+			tokens: { ...tokens, refresh_token: tokens.refresh_token ?? current.tokens?.refresh_token },
+			pending: undefined,
+			signed_out: undefined
+		}));
+	}
+
+	async redirectToAuthorization(url: URL): Promise<void> {
+		this.authorizeUrl = url;
+	}
+
+	async saveCodeVerifier(verifier: string): Promise<void> {
+		if (this.mode !== 'connect') return;
+		const state = this.state();
+		await this.store.update((current) => ({ ...current, pending: { state, verifier, started_at: new Date().toISOString() } }));
+	}
+
+	async codeVerifier(): Promise<string> {
+		const pending = (await this.store.read()).pending;
+		if (!pending) throw new Error('No Suno sign-in is in progress');
+		return pending.verifier;
+	}
+
+	async invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery'): Promise<void> {
+		await this.store.update((current) => {
+			const next = { ...current };
+			if (scope === 'all' || scope === 'client') { delete next.client; delete next.redirect_url; }
+			if (scope === 'all' || scope === 'tokens') {
+				if (next.tokens && this.mode === 'use') next.signed_out = { at: new Date().toISOString(), reason: 'Suno refused the refresh' };
+				delete next.tokens;
+			}
+			if (scope === 'all' || scope === 'verifier') delete next.pending;
+			return next;
+		});
+	}
+}
+
+/** The callback on this origin that finishes the sign-in. */
+export const sunoRedirect = (origin: string): string => `${origin.replace(/\/$/, '')}/api/suno/callback`;
+
+export class SunoError extends Error {
+	constructor(message: string, readonly needsSignIn = false) {
+		super(message);
+	}
+}
+
+/** Starts a sign-in: registers a client if needed and returns the Suno page to open. */
+export async function startSunoSignIn(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<{ url: string } | { connected: true }> {
+	const provider = new SunoOAuthProvider(store, sunoRedirect(origin), 'connect');
+	// Drop any old pending sign-in and tokens: Connect always means a fresh sign-in.
+	await store.update((current) => ({ ...current, tokens: undefined, pending: undefined }));
+	// The scope is passed explicitly: otherwise the SDK asks for every scope Suno advertises, spending ones included.
+	const result = await auth(provider, { serverUrl: SUNO_MCP_URL, scope: SUNO_SCOPE, fetchFn });
+	if (result === 'AUTHORIZED') return { connected: true };
+	if (!provider.authorizeUrl) throw new SunoError('Suno gave no sign-in page');
+	return { url: provider.authorizeUrl.toString() };
+}
+
+/** Finishes a sign-in from the callback's code and state. */
+export async function finishSunoSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<void> {
+	const pending = (await store.read()).pending;
+	if (!pending) throw new SunoError('No Suno sign-in is in progress: start it again from Connect Suno');
+	if (pending.state !== state) throw new SunoError('This Suno sign-in does not match the one started: start it again from Connect Suno');
+	const provider = new SunoOAuthProvider(store, sunoRedirect(origin), 'connect');
+	const result = await auth(provider, { serverUrl: SUNO_MCP_URL, scope: SUNO_SCOPE, authorizationCode: code, fetchFn });
+	if (result !== 'AUTHORIZED') throw new SunoError('Suno did not finish the sign-in');
+}
+
+export interface SunoToolInfo {
+	name: string;
+	description?: string;
+	inputSchema: unknown;
+}
+
+/** A connected session: read-only calls only. */
+export interface SunoSession {
+	listTools(): Promise<SunoToolInfo[]>;
+	callReadTool(name: string, args?: Record<string, unknown>): Promise<unknown>;
+	close(): Promise<void>;
+}
+
+/** Opens an MCP session with the stored sign-in, refreshing it when Suno says it has expired. */
+export async function openSunoSession(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<SunoSession> {
+	const saved = await store.read();
+	if (!saved.tokens) throw new SunoError(saved.signed_out ? NEEDS_SIGN_IN : 'Suno is not connected', true);
+	const provider = new SunoOAuthProvider(store, saved.redirect_url ?? sunoRedirect(origin), 'use');
+	const transport = new StreamableHTTPClientTransport(new URL(SUNO_MCP_URL), { authProvider: provider, ...(fetchFn ? { fetch: fetchFn } : {}) });
+	const client = new Client({ name: 'creative-studio-pro', version: '1' });
+	try {
+		await client.connect(transport);
+	} catch (cause) {
+		await client.close().catch(() => {});
+		throw toSunoError(cause, provider);
+	}
+	return {
+		async listTools() {
+			const tools: SunoToolInfo[] = [];
+			let cursor: string | undefined;
+			do {
+				const page = await client.listTools(cursor ? { cursor } : undefined);
+				tools.push(...page.tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })));
+				cursor = page.nextCursor;
+			} while (cursor);
+			return tools;
+		},
+		async callReadTool(name, args = {}) {
+			if (!SUNO_READ_TOOLS.has(name)) throw new SunoError(`Suno: "${name}" is not a call the app may make (read only for now)`);
+			try {
+				const result = (await client.callTool({ name, arguments: args })) as ToolResult & { isError?: boolean };
+				if (result.isError) throw new SunoError(`Suno ${name}: ${toolText(result) || 'failed'}`);
+				return toolPayload(result);
+			} catch (cause) {
+				throw toSunoError(cause, provider);
+			}
+		},
+		close: () => client.close()
+	};
+}
+
+function toSunoError(cause: unknown, provider: SunoOAuthProvider): SunoError {
+	if (cause instanceof SunoError) return cause;
+	// Asked to sign in again (the refresh was refused) or rejected as unauthorized.
+	if (provider.authorizeUrl || (cause instanceof Error && /unauthori[sz]ed|invalid_grant|401/i.test(cause.message))) return new SunoError(NEEDS_SIGN_IN, true);
+	return new SunoError(`Suno: ${cause instanceof Error ? cause.message : String(cause)}`);
+}
+
+type ToolResult = { content?: unknown; structuredContent?: unknown };
+const toolText = (result: ToolResult): string =>
+	Array.isArray(result.content) ? result.content.filter((part): part is { type: 'text'; text: string } => part?.type === 'text').map((part) => part.text).join('\n') : '';
+
+/** A tool's answer: its structured content, else its text parsed as JSON, else the text. */
+export function toolPayload(result: ToolResult): unknown {
+	if (result.structuredContent !== undefined) return result.structuredContent;
+	const text = toolText(result);
+	try { return JSON.parse(text); } catch { return text; }
+}
+
+export interface SunoAccount {
+	/** The account's name or email, when Suno says it. */
+	account: string | null;
+	plan: string | null;
+	credits: number | null;
+	/** Suno's own wording, when the answer had no field the app knows. */
+	raw?: string;
+}
+
+/** Reads the account and credit balance out of `billing-credits`' answer. */
+export function readBilling(payload: unknown): SunoAccount {
+	const record = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+	const pick = (...keys: string[]): unknown => {
+		for (const key of keys) {
+			const value = key.split('.').reduce<unknown>((at, part) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[part] : undefined), record);
+			if (value !== undefined && value !== null && value !== '') return value;
+		}
+		return undefined;
+	};
+	const creditsValue = pick('credits', 'credits_left', 'total_credits_left', 'remaining_credits', 'balance', 'credit_balance');
+	const credits = typeof creditsValue === 'number' ? creditsValue : typeof creditsValue === 'string' && creditsValue.trim() !== '' && Number.isFinite(Number(creditsValue)) ? Number(creditsValue) : null;
+	const planValue = pick('plan', 'plan_name', 'subscription.plan', 'subscription_type', 'tier');
+	const accountValue = pick('email', 'account', 'username', 'handle', 'display_name', 'user.email', 'user.handle');
+	const text = typeof payload === 'string' ? payload : null;
+	return {
+		account: typeof accountValue === 'string' ? accountValue : null,
+		plan: typeof planValue === 'string' ? planValue : planValue && typeof planValue === 'object' && typeof (planValue as { name?: unknown }).name === 'string' ? (planValue as { name: string }).name : null,
+		credits,
+		...(credits === null && text ? { raw: text.slice(0, 300) } : {})
+	};
+}
+
+export type SunoStatus =
+	| { state: 'disconnected' }
+	| { state: 'signed_out'; message: string }
+	| { state: 'connected'; account: SunoAccount }
+	| { state: 'error'; message: string };
+
+/** What the Score step shows: not connected, needs signing in again, or the account and its credits. */
+export async function sunoStatus(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<SunoStatus> {
+	const saved = await store.read();
+	if (!saved.tokens) return saved.signed_out ? { state: 'signed_out', message: NEEDS_SIGN_IN } : { state: 'disconnected' };
+	let session: SunoSession | null = null;
+	try {
+		session = await openSunoSession(store, origin, fetchFn);
+		return { state: 'connected', account: readBilling(await session.callReadTool('billing-credits')) };
+	} catch (cause) {
+		if (cause instanceof SunoError && cause.needsSignIn) {
+			// Keep the signed-out mark even when the SDK dropped the tokens without saying why.
+			await store.update((current) => ({ ...current, tokens: undefined, signed_out: current.signed_out ?? { at: new Date().toISOString(), reason: cause.message } }));
+			return { state: 'signed_out', message: NEEDS_SIGN_IN };
+		}
+		return { state: 'error', message: cause instanceof Error ? cause.message : String(cause) };
+	} finally {
+		await session?.close().catch(() => {});
+	}
+}
