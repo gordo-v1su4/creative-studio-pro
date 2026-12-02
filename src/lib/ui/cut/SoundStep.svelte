@@ -15,6 +15,8 @@
 	import Waveform from '$lib/ui/timeline/Waveform.svelte';
 	import { soundDesk } from './sound-desk.svelte';
 	import SunoConnect from './SunoConnect.svelte';
+	import { cutList, typing } from './cut-list.svelte';
+	import { page } from '$app/state';
 
 	let { project, cut, version, facts, detailsHost = null, onUpdated, onAgent }: {
 		project: Project; cut: Cut; version: number; facts: string; detailsHost?: HTMLElement | null;
@@ -44,6 +46,9 @@
 	$effect(() => { const url = plan.ambience?.url; bedPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (plan.ambience?.url === url) bedPeaks = peaks; }); });
 	$effect(() => { const url = cut.music?.url; songPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (cut.music?.url === url) songPeaks = peaks; }); });
 
+	/* The lanes' waves (#134): quiet grey before the playhead, the accent after it, each shaded lighter at its edges. */
+	const WAVE_OFF = { edge: 'oklch(0.93 0.004 70 / 0.30)', body: 'oklch(0.93 0.004 70 / 0.18)' };
+	const WAVE_ON = { edge: 'oklch(0.83 0.09 180 / 0.95)', body: 'oklch(0.66 0.08 180 / 0.80)' };
 	const pct = (seconds: number, total: number) => `${Math.max(0, Math.min(100, (seconds / Math.max(1e-6, total)) * 100))}%`;
 	const db = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)} dB`;
 	const placed = $derived(plan.effects.filter((effect) => !effect.suggested).length);
@@ -62,6 +67,15 @@
 		const place = (target: HTMLElement | null) => { if (target && node.parentNode !== target) target.appendChild(node); };
 		place(host);
 		return { update: place, destroy: () => node.remove() };
+	}
+
+	/** TEMPORARY (#134 options): which layout, from ?sound=a|b|c. */
+	const layout = $derived(((v) => (v === 'a' || v === 'c' ? v : 'b'))(page.url.searchParams.get('sound')));
+
+	function listKey(event: KeyboardEvent) {
+		if (event.key !== '[' || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+		event.preventDefault();
+		cutList.toggle();
 	}
 
 	function suggest() {
@@ -90,7 +104,7 @@
 					{#each [false, true] as played (played)}
 						<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 							{#each lane.clips as clip, i (i)}
-								{#if clip.wave}<div class="part" style:left={pct(clip.start, lane.total)} style:width={pct(clip.length, lane.total)}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>{/if}
+								{#if clip.wave}<div class="part" style:left={pct(clip.start, lane.total)} style:width={pct(clip.length, lane.total)}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} solid fill={0.86} color={played ? WAVE_ON.edge : WAVE_OFF.edge} body={played ? WAVE_ON.body : WAVE_OFF.body} /></div>{/if}
 							{/each}
 						</div>
 					{/each}
@@ -100,7 +114,7 @@
 						{#each [false, true] as played (played)}
 							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 								{#each Array.from({ length: Math.min(200, Math.ceil(lane.total / Math.max(0.5, length))) }, (_, n) => n) as i (i)}
-									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>
+									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} solid fill={0.86} color={played ? WAVE_ON.edge : WAVE_OFF.edge} body={played ? WAVE_ON.body : WAVE_OFF.body} /></div>
 								{/each}
 							</div>
 						{/each}
@@ -113,7 +127,7 @@
 						{#each [false, true] as played (played)}
 							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 								{#each pieces as piece, i (i)}
-									<div class="part" class:bed={piece.gain_db < 0} style:left={pct(piece.at_s, lane.total)} style:width={pct(piece.to - piece.from, lane.total)}><Waveform peaks={songPeaks} from={piece.from} to={piece.to} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>
+									<div class="part" class:bed={piece.gain_db < 0} style:left={pct(piece.at_s, lane.total)} style:width={pct(piece.to - piece.from, lane.total)}><Waveform peaks={songPeaks} from={piece.from} to={piece.to} solid fill={0.86} color={played ? WAVE_ON.edge : WAVE_OFF.edge} body={played ? WAVE_ON.body : WAVE_OFF.body} /></div>
 								{/each}
 							</div>
 						{/each}
@@ -133,47 +147,86 @@
 				<b class="head" style:left={pct(lane.time, lane.total)}></b>
 			</div>
 		</div>
+		{#if layout === 'c'}
+			{#if layer.key === 'ambience'}{@render ambLine(false)}{:else if layer.key === 'music'}{@render musicLine(false)}{:else if layer.key === 'effects'}{@render fxLine(lane, false)}{/if}
+		{/if}
 	{/each}
 
-	<div class="lines">
-		<div class="ln">
-			<span class="cp lab">Ambience</span>
-			<span class="t">{plan.ambience?.name ?? 'No bed'}</span>
-			{#if plan.ambience}<button type="button" class="key" onclick={() => desk.removeAmbience()}>Remove</button>{/if}
-			<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.setAmbience(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
-		</div>
-		<SunoConnect />
-		<div class="ln">
-			<span class="cp lab">Music</span>
-			{#if song}
-				<span class="t" title={`${song.name} · ${song.bpm} BPM · ${song.duration_s.toFixed(1)}s`}>{song.name} · {song.bpm} BPM</span>
-				<label class="fd cp" title="When the cut runs longer than the song, these bars repeat quietly and the song's own ending lands on the last frame. Shots are never trimmed to the song.">Loop from<input class="num" type="text" inputmode="decimal" value={loopFrom.toFixed(1)} onchange={(event) => setFlow({ loop_from_s: num(event) })} aria-label="Loop from, seconds" /></label>
-				<label class="fd cp">To<input class="num" type="text" inputmode="decimal" value={loopTo.toFixed(1)} onchange={(event) => setFlow({ loop_to_s: num(event) })} aria-label="Loop to, seconds" /></label>
-				<label class="fd cp">Loop level<input class="num" type="text" inputmode="decimal" value={String(bed)} onchange={(event) => setFlow({ bed_db: num(event) })} aria-label="Loop level, dB" /></label>
-				{#if flow}<button type="button" class="key" onclick={() => desk.setFlow(undefined)}>Default</button>{/if}
-			{:else}
-				<span class="t dim">No song on this cut: attach one in Picture</span>
-			{/if}
-		</div>
-		<div class="ln">
-			<span class="cp lab">Effects</span>
-			<span class="t">{placed} placed{desk.suggested.length ? ` · ${desk.suggested.length} suggested` : ''}</span>
-			<label class="fd cp">Add at<input class="num" type="text" inputmode="decimal" value={(effectAt ?? lane.time).toFixed(2)} onchange={(event) => (effectAt = Math.max(0, num(event)))} aria-label="Add the effect at, seconds" /></label>
-			<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.addEffect(event.currentTarget.files?.[0], effectAt ?? lane.time); event.currentTarget.value = ''; }} /></label>
-			<button type="button" class="key agent" onclick={suggest} disabled={desk.proposing} title="The Agent picks hits, whooshes and risers from your effects folder for the cuts and impacts in this version; each lands as a suggestion you keep or remove. Generating new ones always asks first, with the price.">{desk.proposing ? 'Listening…' : 'Suggest effects'}</button>
-		</div>
-		<div class="ln">
-			<span class="cp lab">Auto-mix</span>
-			<label class="fd cp">Crossfade ms<input class="num" type="text" inputmode="numeric" value={String(Math.round(plan.crossfade_s * 1000))} onchange={(event) => desk.setMix({ crossfade_s: Math.min(1, Math.max(0, num(event) / 1000)) })} aria-label="Crossfade, milliseconds" /></label>
-			<label class="fd cp">Duck music dB<input class="num" type="text" inputmode="numeric" value={String(plan.duck_db)} onchange={(event) => desk.setMix({ duck_db: Math.min(0, Math.max(-40, num(event))) })} aria-label="Duck music, dB" /></label>
-			<label class="fd cp">Limiter dBFS<input class="num" type="text" inputmode="decimal" value={String(plan.limiter_db)} onchange={(event) => desk.setMix({ limiter_db: Math.min(0, Math.max(-12, num(event))) })} aria-label="Limiter, dBFS" /></label>
-		</div>
-		{#if desk.error}<p class="said" role="alert">{desk.error}</p>{/if}
+	{#if layout === 'c'}{@render autoLine(false)}{/if}
+{/snippet}
+
+{#snippet ambLine(named: boolean)}
+	<div class="ln">
+		<span class="cp lab">{named ? 'Ambience' : ''}</span>
+		<span class="t">{plan.ambience?.name ?? 'No bed'}</span>
+		{#if plan.ambience}<button type="button" class="key" onclick={() => desk.removeAmbience()}>Remove</button>{/if}
+		<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.setAmbience(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
 	</div>
 {/snippet}
 
+{#snippet musicLine(named: boolean)}
+	<div class="ln">
+		<span class="cp lab">{named ? 'Music' : ''}</span>
+		{#if song}
+			<span class="t" title={`${song.name} · ${song.bpm} BPM · ${song.duration_s.toFixed(1)}s`}>{song.name} · {song.bpm} BPM</span>
+			<label class="fd cp" title="When the cut runs longer than the song, these bars repeat quietly and the song's own ending lands on the last frame. Shots are never trimmed to the song.">Loop from<input class="num" type="text" inputmode="decimal" value={loopFrom.toFixed(1)} onchange={(event) => setFlow({ loop_from_s: num(event) })} aria-label="Loop from, seconds" /></label>
+			<label class="fd cp">To<input class="num" type="text" inputmode="decimal" value={loopTo.toFixed(1)} onchange={(event) => setFlow({ loop_to_s: num(event) })} aria-label="Loop to, seconds" /></label>
+			<label class="fd cp">Loop level<input class="num" type="text" inputmode="decimal" value={String(bed)} onchange={(event) => setFlow({ bed_db: num(event) })} aria-label="Loop level, dB" /></label>
+			{#if flow}<button type="button" class="key" onclick={() => desk.setFlow(undefined)}>Default</button>{/if}
+		{:else}
+			<span class="t dim">No song on this cut: attach one in Picture</span>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet fxLine(lane: LaneView, named: boolean)}
+	<div class="ln">
+		<span class="cp lab">{named ? 'Effects' : ''}</span>
+		<span class="t">{placed} placed{desk.suggested.length ? ` · ${desk.suggested.length} suggested` : ''}</span>
+		<label class="fd cp">Add at<input class="num" type="text" inputmode="decimal" value={(effectAt ?? lane.time).toFixed(2)} onchange={(event) => (effectAt = Math.max(0, num(event)))} aria-label="Add the effect at, seconds" /></label>
+		<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.addEffect(event.currentTarget.files?.[0], effectAt ?? lane.time); event.currentTarget.value = ''; }} /></label>
+		<button type="button" class="key agent" onclick={suggest} disabled={desk.proposing} title="The Agent picks hits, whooshes and risers from your effects folder for the cuts and impacts in this version; each lands as a suggestion you keep or remove. Generating new ones always asks first, with the price.">{desk.proposing ? 'Listening…' : 'Suggest effects'}</button>
+	</div>
+{/snippet}
+
+{#snippet autoLine(inLines: boolean)}
+	<div class={['ln', !inLines && 'auto']}>
+		<span class="cp lab">Auto-mix</span>
+		<label class="fd cp">Crossfade ms<input class="num" type="text" inputmode="numeric" value={String(Math.round(plan.crossfade_s * 1000))} onchange={(event) => desk.setMix({ crossfade_s: Math.min(1, Math.max(0, num(event) / 1000)) })} aria-label="Crossfade, milliseconds" /></label>
+		<label class="fd cp">Duck music dB<input class="num" type="text" inputmode="numeric" value={String(plan.duck_db)} onchange={(event) => desk.setMix({ duck_db: Math.min(0, Math.max(-40, num(event))) })} aria-label="Duck music, dB" /></label>
+		<label class="fd cp">Limiter dBFS<input class="num" type="text" inputmode="decimal" value={String(plan.limiter_db)} onchange={(event) => desk.setMix({ limiter_db: Math.min(0, Math.max(-12, num(event))) })} aria-label="Limiter, dBFS" /></label>
+	</div>
+	{#if !inLines && desk.error}<p class="said" role="alert">{desk.error}</p>{/if}
+{/snippet}
+
+{#snippet settings(lane: LaneView)}
+	{#if layout === 'c'}
+		<div class="score-panel">
+			<SunoConnect />
+			<p class="hint">Score takes from Suno land here, beside the picture they are cut to.</p>
+		</div>
+	{:else}
+		<div class="lines">
+			{@render ambLine(true)}
+			<SunoConnect />
+			{@render musicLine(true)}
+			{@render fxLine(lane, true)}
+			{@render autoLine(true)}
+			{#if desk.error}<p class="said" role="alert">{desk.error}</p>{/if}
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet listToggle()}
+	<button type="button" class="side-key" aria-pressed={!cutList.hidden} onclick={() => cutList.toggle()} aria-label={cutList.hidden ? 'Show the cuts list' : 'Hide the cuts list'} title={cutList.hidden ? 'Show the cuts list  [' : 'Hide the cuts list  ['}>
+		<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" /><path d="M6 2.75v10.5" />{#if !cutList.hidden}<path d="M3.6 6h.8M3.6 8h.8M3.6 10h.8" stroke-linecap="round" />{/if}</svg>
+	</button>
+{/snippet}
+
+<svelte:window onkeydown={listKey} />
+
 {#key `${cut.cut_id}:${version}:${mixUrl ?? ''}`}
-	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} />
+	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} side={settings} lead={listToggle} mixLayout={layout} />
 {/key}
 
 {#if detailsHost}
@@ -208,18 +261,20 @@
 
 <style>
 	.code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
-	.mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+	/* A sound lane grows into the room the step has left (#134), between its own height and 88px. */
+	.mrow { display: flex; min-height: var(--lane-h, 22px); max-height: 88px; flex: 1 1 var(--lane-h, 22px); flex-wrap: wrap; align-items: stretch; gap: 3px 10px; }
+	.mrow > .mh { align-self: center; }
 	.mrow[data-off] .lane { opacity: 0.35; }
-	.mh { display: flex; min-width: 0; height: 22px; flex: 0 0 284px; align-items: center; gap: 8px; }
+	.mh { display: flex; min-width: 0; height: var(--lane-h, 22px); flex: 0 0 var(--head, 284px); align-items: center; gap: 8px; }
 	.mh .lab { width: 78px; flex: none; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-3); }
 	.mh .db { width: 52px; flex: none; text-align: right; color: var(--color-ink); }
 	.ml { position: relative; min-width: 0; flex: 1 1 320px; }
-	.lane { height: 22px; cursor: ew-resize; touch-action: none; }
+	.lane { height: auto; min-height: var(--lane-h, 22px); cursor: ew-resize; touch-action: none; }
 	.layer { position: absolute; inset: 0; pointer-events: none; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.part.bed { opacity: 0.55; }
 	.loop { position: absolute; top: 50%; padding-left: 4px; transform: translateY(-50%); color: var(--color-ink-2); pointer-events: none; }
-	.empty { position: absolute; top: 50%; left: 0; transform: translateY(-50%); color: var(--color-ink-3); pointer-events: none; }
+	.empty { position: absolute; top: 50%; left: 8px; transform: translateY(-50%); color: var(--color-ink-3); pointer-events: none; }
 	.fx { position: absolute; inset: 0; background: var(--color-raised); pointer-events: none; }
 	.fx i { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -1px; background: var(--color-graphite-500); }
 	.fx i.suggested { background: #6d5bd0; }
@@ -229,9 +284,17 @@
 	.gain::-webkit-slider-thumb { width: 2px; height: 13px; appearance: none; -webkit-appearance: none; border-radius: 0; background: oklch(.952 .004 70); }
 	.gain::-moz-range-thumb { width: 2px; height: 13px; border: 0; border-radius: 0; background: oklch(.952 .004 70); }
 	.gain:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
-	.lines { display: flex; flex-direction: column; padding: 8px 0 6px; }
+	.lines { display: flex; flex: none; flex-direction: column; padding: 8px 0 6px; }
 	.ln { display: flex; min-height: 24px; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
-	.ln .lab { width: 78px; flex: none; color: var(--color-ink-3); }
+	.ln .lab { width: var(--head, 78px); flex: none; color: var(--color-ink-3); }
+	.ln.auto { padding-top: 6px; }
+	.score-panel { display: flex; flex-direction: column; gap: 4px; --head: 64px; }
+	.score-panel .hint { margin: 0; padding-left: calc(var(--head) + 10px); color: var(--color-ink-3); font-size: 12px; }
+	.side-key { display: inline-flex; width: 24px; height: 22px; flex: none; align-items: center; justify-content: center; margin-right: 2px; border: 0; border-radius: 5px; background: var(--color-control); padding: 0; color: var(--color-ink-2); cursor: pointer; }
+	.side-key:hover { background: oklch(.26 .0039 70); color: var(--color-ink); }
+	.side-key[aria-pressed='false'] { background: color-mix(in oklch, var(--color-teal) 22%, var(--color-control)); color: var(--color-ink); }
+	.side-key:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
+	@media (max-width: 767px) { .side-key { display: none; } }
 	.ln .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
 	.ln .t.dim { color: var(--color-ink-3); }
 	.fd { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink-3); }
@@ -252,4 +315,6 @@
 	.effect .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
 	.effect .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 	@media (pointer: coarse) { .num { height: 36px; } }
+	/* A phone: the name and its fader on one line, the lane under it at its own height. */
+	@media (max-width: 767px) { .mrow { max-height: none; flex: none !important; } .lane { height: var(--lane-h, 22px); } }
 </style>

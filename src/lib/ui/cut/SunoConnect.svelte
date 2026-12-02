@@ -101,7 +101,7 @@
 
 <style>
 	.ln { display: flex; min-height: 24px; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
-	.ln .lab { width: 78px; flex: none; color: var(--color-ink-3); }
+	.ln .lab { width: var(--head, 78px); flex: none; color: var(--color-ink-3); }
 	.ln .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
 	.ln .t.dim { color: var(--color-ink-3); }
 	.ln .t.warn { color: #ffb86b; }

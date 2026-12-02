@@ -53,7 +53,7 @@
 	 * Keys: space pause · ←/→ one frame (shift: 10) · ↑/↓ previous/next clip ·
 	 * I / O set in / out · Esc close.
 	 */
-	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, detailsHost = null, entry = $bindable(0), time = $bindable(0), onscore, startAt = null, onstarted }: {
+	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, side, lead, mixLayout = 'b', detailsHost = null, entry = $bindable(0), time = $bindable(0), onscore, startAt = null, onstarted }: {
 		project: Project; onUpdated: (project: Project) => void; source?: PlayerSource; onclose?: () => void;
 		/**
 		 * Drawn in the work area as a step of the Cut stage rather than over the page (slice 7): it opens paused,
@@ -68,6 +68,12 @@
 		actions?: Snippet;
 		/** Inline 'mix' only: rows under the picture lane, given where the playhead is. */
 		below?: Snippet<[LaneView]>;
+		/** Inline 'mix' only: Sound's settings rows, placed by the layout (beside the picture, or under the lanes). */
+		side?: Snippet<[LaneView]>;
+		/** Inline only: a key at the start of the header (Sound's list toggle). */
+		lead?: Snippet;
+		/** Inline 'mix' only, TEMPORARY (#134 options): which Sound layout. */
+		mixLayout?: 'a' | 'b' | 'c';
 		detailsHost?: HTMLElement | null;
 		/** The entry at the playhead; set it to jump there (the Cut outline does). */
 		entry?: number;
@@ -1034,6 +1040,7 @@
 	let zoomMax = $state(1);
 
 	const laneClips = $derived(clips.map((clip, i) => ({ start: starts[i] ?? 0, length: lengths[i] ?? 0, wave: takePeaks[clip.src] ?? null, in: clip.in, out: clip.out, speed: clip.speed })));
+	const laneView: LaneView = $derived({ time: programTime, total, seek: seekProgram, clips: laneClips });
 	/** The selected entry's takes with the labels the Shots stage gives them (v001…). */
 	const takeRows = $derived.by(() => {
 		if (!current || !currentCard) return [];
@@ -1300,10 +1307,22 @@
 	{/if}
 {/snippet}
 
+{#snippet pictureBox()}
+	<div class="picture">
+		<div class="pin">
+			<canvas bind:this={canvas} class="screen" onclick={togglePause}></canvas>
+			{#if standIn}<div class="cover" style={standIn} aria-hidden="true"></div>{/if}
+			<video bind:this={seekPreview} muted playsinline preload="auto" aria-hidden="true" class="cover peek" style:visibility={previewVisible ? 'visible' : 'hidden'} onloadedmetadata={seekPreviewAfterMetadata} onseeked={showSeekPreview} onloadeddata={showSeekPreview}></video>
+			<FrameCounter shot={counterShot} timecode={frameTimecode(programTime, editFps)} />
+		</div>
+	</div>
+{/snippet}
+
 {#if inline}
 	<!-- A step of the Cut stage: header, picture, transport and lanes in the work area (slice 7). -->
-	<div class={['docked', lanes === 'edit' && 'edit', cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
+	<div class={['docked', lanes === 'edit' && 'edit', lanes === 'mix' && `mixd mix-${mixLayout}`, cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
 		<div class="bar">
+			{@render lead?.()}
 			<span class="code teal">v{shownVersion}</span>
 			<h1>{cut?.name ?? ''}</h1>
 			<span class="code facts" title={facts}>{facts}{saveState === 'saving' ? ' · saving…' : saveState === 'saved' ? ' · saved' : ''}{unread > 0 ? ` · reading ${clips.length - unread}/${clips.length}` : ''}{buffering && !paused ? ' · buffering' : ''}{!clips.length && expected ? ` · loading ${loading}/${expected}` : ''}</span>
@@ -1319,14 +1338,13 @@
 			{/if}
 			{@render actions?.()}
 		</div>
-		<div class="picture">
-			<div class="pin">
-				<canvas bind:this={canvas} class="screen" onclick={togglePause}></canvas>
-				{#if standIn}<div class="cover" style={standIn} aria-hidden="true"></div>{/if}
-				<video bind:this={seekPreview} muted playsinline preload="auto" aria-hidden="true" class="cover peek" style:visibility={previewVisible ? 'visible' : 'hidden'} onloadedmetadata={seekPreviewAfterMetadata} onseeked={showSeekPreview} onloadeddata={showSeekPreview}></video>
-				<FrameCounter shot={counterShot} timecode={frameTimecode(programTime, editFps)} />
+		{#if lanes === 'mix' && side && mixLayout !== 'b'}
+			<div class="band">
+				{#if mixLayout === 'a'}<div class="side">{@render side(laneView)}</div>{@render pictureBox()}{:else}{@render pictureBox()}<div class="side">{@render side(laneView)}</div>{/if}
 			</div>
-		</div>
+		{:else}
+			{@render pictureBox()}
+		{/if}
 		<div class="deck">
 		{#if modify && lanes === 'edit'}{@render modifyWindow()}{/if}
 		<div class="transport" role="group" aria-label="Transport">
@@ -1370,11 +1388,12 @@
 			</div>
 		{:else}
 			<div class="mix">
-				<div class="mrow">
-					<div class="mh"><span class="cp">Picture</span></div>
+				<div class="mrow pr">
+					<div class="mh"><span class="cp hr">Frames</span>{#if source.kind === 'cut'}<span class="cp hm">Markers</span>{/if}<span class="cp hp">Picture</span></div>
 					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" markerLane={source.kind === 'cut' ? markers : undefined} />{/if}</div>
 				</div>
-				{@render below?.({ time: programTime, total, seek: seekProgram, clips: laneClips })}
+				{@render below?.(laneView)}
+				{#if side && mixLayout === 'b'}{@render side(laneView)}{/if}
 			</div>
 		{/if}
 		</div>
@@ -1699,6 +1718,45 @@
 	.docked .mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
 	.docked .mh { display: flex; min-width: 0; height: 22px; flex: 0 0 284px; align-items: center; color: var(--color-ink-3); }
 	.docked .ml { position: relative; min-width: 0; flex: 1 1 320px; }
+	/*
+	 * Sound (#134): a smaller picture and the room to the audio. One header column (--head) runs down the whole step:
+	 * the ruler, markers and picture lane, every sound lane and every settings row put their names in it, and their
+	 * lanes and controls all start on the same line after it. Nothing sits in the column that isn't a row's name.
+	 */
+	.docked.mixd { --head: 224px; --pic-h: 44px; --lane-h: 34px; container-type: size; }
+	.docked.mixd .transport { padding: 6px 14px 2px; }
+	.docked.mixd .deck { flex: 1; min-height: 0; }
+	.docked.mixd .mix { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+	.docked.mixd .mix > :global(*) { flex: none; }
+	.docked.mixd .mix > :global(.mrow:not(.pr)) { flex: 1 1 var(--lane-h); }
+	.docked.mixd .mh { flex-basis: var(--head); }
+	.docked.mixd .mrow.pr { align-items: flex-start; }
+	.docked.mixd .pr .mh { height: auto; flex-direction: column; align-items: stretch; gap: 3px; }
+	.docked.mixd .pr .mh span { display: flex; align-items: center; }
+	.docked.mixd .pr .hr { height: 18px; }
+	.docked.mixd .pr .hm { height: 14px; }
+	.docked.mixd .pr .hp { height: var(--pic-h); }
+	/* B: the picture on top, a third of the height at most; the rest is lanes, then the settings rows under them. */
+	.docked.mix-b .picture { flex: none; height: clamp(150px, 27cqh, 300px); min-height: 0; }
+	/* A and C: the picture shares a band with the settings (A: settings left, picture right; C: picture left, score right). */
+	.docked.mixd .band { display: flex; flex: none; gap: 16px; height: clamp(170px, 32cqh, 330px); padding: 2px 14px 4px; }
+	.docked.mixd .band .picture { flex: none; height: 100%; min-height: 0; aspect-ratio: 16 / 9; padding: 0; }
+	.docked.mixd .band .pin { width: 100%; height: 100%; }
+	.docked.mixd .band .side { min-width: 0; flex: 1; overflow-y: auto; scrollbar-width: thin; }
+	.docked.mix-a .band { height: clamp(150px, 26cqh, 280px); }
+	.docked.mix-a .band .picture { max-width: 44%; }
+	.docked.mixd .band .side :global(.ln) { flex-wrap: nowrap; }
+	@media (max-width: 767px) {
+		.docked.mixd { --head: 100%; container-type: inline-size; overflow-y: auto; }
+		.docked.mixd .deck, .docked.mixd .mix { flex: none; overflow: visible; }
+		.docked.mixd .band { height: auto; flex-direction: column; }
+		.docked.mixd .band .picture { width: 100%; height: auto; max-width: none; }
+		.docked.mixd .band .pin { height: auto; }
+		.docked.mix-b .picture { height: auto; }
+		.docked.mix-b .pin { width: 100%; height: auto; }
+		.docked.mixd .pr .hr, .docked.mixd .pr .hm { display: none !important; }
+		.docked.mixd .pr .hp { height: auto; }
+	}
 	.docked .said { margin: 0; flex: none; padding: 0 14px 8px; color: var(--color-amber); font: 10.5px var(--font-mono); }
 	.docked .said.bad { color: #ff7a6b; }
 	@media (pointer: coarse) { .ib, .docked.edit .ib { width: 36px; height: 36px; } }

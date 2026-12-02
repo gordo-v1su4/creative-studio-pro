@@ -452,7 +452,8 @@
 	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.content { position: relative; }
 	.lanes { position: relative; display: flex; flex-direction: column; gap: 3px; }
-	.pic { position: relative; height: 120px; }
+	/* Sound (#134) sets a slimmer picture lane through --pic-h; Picture keeps 120. */
+	.pic { position: relative; height: var(--pic-h, 120px); }
 	.clip { position: absolute; top: 0; bottom: 0; z-index: 1; overflow: hidden; border-radius: 4px; background: var(--color-raised); cursor: grab; }
 	.clip:active { cursor: grabbing; }
 	.clip .strip { position: absolute; inset: 0; opacity: 0.55; pointer-events: none; }
