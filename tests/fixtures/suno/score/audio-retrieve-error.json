@@ -1,0 +1,6 @@
+{
+  "id": "example-clip-2",
+  "status": "error",
+  "title": "Example title",
+  "metadata": { "error_message": "Example failure" }
+}

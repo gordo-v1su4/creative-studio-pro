@@ -1,4 +1,4 @@
-import type { Cut, CutEntry, CutMusic, CutVersion, ProductionState, SoundPlan } from './schemas';
+import type { Cut, CutEntry, CutMusic, CutVersion, ProductionState, ScoreRequest, SoundPlan } from './schemas';
 import type { TakeResult } from './takes';
 import { programElapsed } from '../media/speed-curve';
 import { isSlateId, slateCardId } from './slate';
@@ -57,8 +57,14 @@ function withCuts(production: ProductionState, cuts: Cut[]): ProductionState {
 
 /** A whole-production save (board, beats, takes) keeps the stored cuts, whatever the saved copy holds. */
 export function keepStoredCuts(saved: ProductionState, stored: ProductionState): ProductionState {
-	const { cuts: _cuts, score: _score, ...rest } = saved;
-	return { ...rest, ...(stored.cuts ? { cuts: stored.cuts } : {}), ...(stored.score ? { score: stored.score } : {}) };
+	const { cuts: _cuts, score: _score, score_request: _request, ...rest } = saved;
+	return { ...rest, ...(stored.cuts ? { cuts: stored.cuts } : {}), ...(stored.score ? { score: stored.score } : {}), ...(stored.score_request ? { score_request: stored.score_request } : {}) };
+}
+
+/** Record or clear the latest score request (#131). */
+export function applySetScoreRequest(production: ProductionState, request: ScoreRequest | null): TakeResult {
+	const { score_request: _old, ...rest } = production;
+	return { ok: true, production: request ? { ...rest, score_request: request } : rest };
 }
 
 /** Set or clear the project's score. */

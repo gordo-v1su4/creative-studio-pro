@@ -1,7 +1,10 @@
 // Saves Suno's live tool list (each tool's name, description and input schema) into tests/fixtures/suno/tools.json,
 // the read-only `account-me` answer (handle only) into account-me.json and `account-usage` into account-usage.json, with
 // placeholders for the handle, plan, numbers and dates, with the stored sign-in (#130).
-// Reads only: initialize, tools/list, account-me and account-usage. Run after Connect Suno: `bun scripts/suno-capture-tools.ts`.
+// Score 2 (#131): also the newest library song as `audio-retrieve` answers it (score/audio-retrieve-complete.json),
+// keeping only the keys the app reads, with placeholders.
+// Reads only: initialize, tools/list, account-me, account-usage, one library-list page of one song and one
+// audio-retrieve. Run after Connect Suno: `bun scripts/suno-capture-tools.ts`.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { openSunoSession, SunoAuthStore, SunoError, type SunoSession } from '../src/lib/server/suno';
@@ -34,8 +37,28 @@ try {
 		await writeFile(join(out, 'account-usage.json'), `${JSON.stringify(safeUsage(usage), null, 2)}\n`);
 		console.log('account-me and account-usage saved with placeholder values');
 	}
+	const library = await session.callReadTool('library-list', { limit: 1 });
+	const newest = isRecord(library) && Array.isArray(library.items) ? library.items[0] : isRecord(library) && Array.isArray(library.clips) ? library.clips[0] : null;
+	if (isRecord(newest) && typeof newest.id === 'string') {
+		const clip = await session.callReadTool('audio-retrieve', { id: newest.id });
+		await mkdir(join(out, 'score'), { recursive: true });
+		await writeFile(join(out, 'score', 'audio-retrieve-complete.json'), `${JSON.stringify(safeClip(clip), null, 2)}
+`);
+		console.log('audio-retrieve saved with placeholder values (keys: ' + Object.keys(isRecord(clip) ? clip : {}).sort().join(', ') + ')');
+	} else console.log('library-list gave no song: score/audio-retrieve-complete.json was not written');
 } finally {
 	await session.close();
+}
+
+/** A song as the app reads it: id, status, title, duration and the file address, each a placeholder. */
+function safeClip(clip: unknown): Record<string, unknown> {
+	if (!isRecord(clip)) return {};
+	const kept: Record<string, unknown> = { id: 'example-clip-1' };
+	if (typeof clip.status === 'string' && /^[a-z_]+$/.test(clip.status)) kept.status = clip.status;
+	if ('title' in clip) kept.title = 'Example title';
+	for (const key of ['audio_url', 'song_url'] as const) if (typeof clip[key] === 'string') kept[key] = `https://cdn1.suno.ai/example-clip-1.mp3`;
+	if (isRecord(clip.metadata) && typeof clip.metadata.duration === 'number') kept.metadata = { duration: 120 };
+	return kept;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
