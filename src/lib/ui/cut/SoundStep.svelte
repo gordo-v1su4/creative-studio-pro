@@ -53,11 +53,11 @@
 	/* The lanes' waves (#134): quiet grey before the playhead, the accent after it, each shaded lighter at its edges. */
 	/* Each lane its own colour in the muted tone of the picture strip's blocks (#134, operator: green, maroon, purple), swept slightly darker to lighter across the lane
 	   as project-stack-structure draws it; before the playhead it is lit, after it the same colour dimmed. */
-	const HUES: Record<Layer, [number, number, number]> = { take: [165, 0.055, 0], ambience: [295, 0.06, 0], music: [15, 0.06, -0.02], effects: [295, 0.06, 0] };
+	const HUES: Record<Layer, [number, number, number]> = { take: [165, 0.035, 0], ambience: [295, 0.04, 0], music: [15, 0.04, -0.02], effects: [295, 0.04, 0] };
 	function sweepOf(key: Layer, played: boolean, start: number, length: number, total: number) {
 		const [h, c, dl] = HUES[key];
 		const a = played ? 1 : 0.45;
-		const colors = [0.36, 0.41, 0.46].map((l, i) => `oklch(${l + dl} ${c} ${h + i * 6} / ${a})`) as [string, string, string];
+		const colors = [0.32, 0.36, 0.40].map((l, i) => `oklch(${l + dl} ${c} ${h + i * 6} / ${a})`) as [string, string, string];
 		const of = Math.max(1e-6, length / Math.max(1e-6, total));
 		return { colors, at: start / Math.max(1e-6, total), of };
 	}
