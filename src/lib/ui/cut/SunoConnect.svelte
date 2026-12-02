@@ -1,8 +1,7 @@
 <script lang="ts">
 	/**
-	 * The Score step's Suno line in Cut → Sound (#130, ADR 0018): Connect Suno signs in once (Suno's page opens in a
-	 * new tab, `/api/suno/callback` finishes it on the server; when the browser blocks that tab, Sign in here does it in
-	 * this tab and the callback sends the browser back), then the line shows the account and its credits, read
+	 * The Score step's Suno line in Cut → Sound (#130, ADR 0018): Connect Suno signs in once (Suno's page opens in this
+	 * tab, never a pop-up; `/api/suno/callback` finishes it on the server and sends the browser back here), then the line shows the account and its credits, read
 	 * only. When Suno refuses the refresh it says so and offers Connect again, and a sign-in made before score requests
 	 * (#131) is offered Connect again for their scopes. Nothing here spends credits.
 	 */
@@ -18,9 +17,6 @@
 	let { onstatus }: { /** Told each status read, so the score panel knows whether it may ask. */ onstatus?: (status: Status) => void } = $props();
 	let status = $state<Status | null>(null);
 	let busy = $state(false);
-	let waiting = $state(false);
-	/** Suno's sign-in page when the browser blocked the pop-up, for Sign in here; null otherwise. */
-	let blocked = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	// Each status read is numbered; only the latest one's answer is kept, so an overlapping older one never wins.
 	let reads = 0;
@@ -59,7 +55,6 @@
 			if (read !== reads) return;
 			status = data;
 			onstatus?.(data);
-			if (status.state === 'connected') { waiting = false; blocked = null; }
 		} catch (cause) {
 			if (read === reads) error = cause instanceof Error ? cause.message : String(cause);
 		} finally {
@@ -67,51 +62,26 @@
 		}
 	}
 
+	/**
+	 * Sign in to Suno in this tab, never a pop-up (operator, 2026-12-02: pop-ups were blocked or got lost). The server
+	 * keeps where to come back to (this page, with its project) with the sign-in, and `/api/suno/callback` sends the
+	 * browser back here when Suno is done. Only ever on the operator's click.
+	 */
 	async function connect() {
-		// Opened before the request so the browser treats it as the click's own tab, not a pop-up.
-		const tab = window.open('about:blank', '_blank');
 		reads++; // a status read still under way is older than this sign-in
 		busy = true;
 		error = null;
 		try {
 			const { data } = await answer(await fetch('/api/suno/connect', { method: 'POST' }), 'Could not start the Suno sign-in');
 			const url = (data as { url?: unknown } | undefined)?.url;
-			if (url !== undefined) {
-				const page = sunoPage(url);
-				if (!page) throw new Error('The Suno sign-in page is not on suno.com, so it was not opened');
-				if (!tab) {
-					// Never send the app itself away unasked: Sign in here does it, on the operator's click.
-					blocked = page;
-					error = 'This browser blocked the pop-up: Sign in here opens Suno in this tab and comes back here';
-					return;
-				}
-				tab.location.href = page;
-				blocked = null;
-				waiting = true;
-			} else {
-				tab?.close();
+			if (url === undefined) {
 				busy = false;
 				await load();
+				return;
 			}
-		} catch (cause) {
-			tab?.close();
-			error = cause instanceof Error ? cause.message : String(cause);
-		} finally {
-			busy = false;
-		}
-	}
-
-	/**
-	 * The pop-up was blocked: sign in in this tab. The server keeps where to come back to (this page, with its
-	 * project) with the sign-in, and `/api/suno/callback` sends the browser back here when Suno is done.
-	 */
-	async function signInHere() {
-		const page = blocked;
-		if (!page) return;
-		const state = new URL(page).searchParams.get('state');
-		busy = true;
-		error = null;
-		try {
+			const page = sunoPage(url);
+			if (!page) throw new Error('The Suno sign-in page is not on suno.com, so it was not opened');
+			const state = new URL(page).searchParams.get('state');
 			if (!state) throw new Error('The Suno sign-in page has no state: Connect Suno again');
 			const back = `${location.pathname}${location.search}${location.hash}`;
 			await answer(await fetch('/api/suno/return', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state, return_to: back }) }), 'Could not keep the way back');
@@ -122,19 +92,11 @@
 		}
 	}
 
-	onMount(() => {
-		void load();
-		const onMessage = (event: MessageEvent) => { if (event.origin === location.origin && event.data?.suno === 'connected') void load(); };
-		const onFocus = () => { if (waiting) void load(); };
-		window.addEventListener('message', onMessage);
-		window.addEventListener('focus', onFocus);
-		return () => { window.removeEventListener('message', onMessage); window.removeEventListener('focus', onFocus); };
-	});
+	onMount(() => void load());
 
 	const credits = (n: number) => n.toLocaleString('en-US');
 	const line = $derived.by(() => {
 		if (!status) return busy ? 'Reading Suno…' : '';
-		if (waiting && status.state !== 'connected') return 'Finish signing in on Suno’s page, then come back here';
 		switch (status.state) {
 			case 'disconnected': return 'Suno is not connected';
 			case 'signed_out': return status.message;
@@ -156,10 +118,6 @@
 		<button type="button" class="key go" onclick={() => void connect()} disabled={busy} title="The sign-in was made before score requests: sign in once more to allow them (credits:spend, download)">Connect again</button>
 	{:else if connected}
 		<button type="button" class="key" onclick={() => void load()} disabled={busy} title="Read the account and credits again (read only)">{busy ? 'Reading…' : 'Refresh'}</button>
-	{:else if waiting || blocked}
-		{#if waiting}<button type="button" class="key" onclick={() => void load()} disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>{/if}
-		{#if blocked}<button type="button" class="key go" onclick={() => void signInHere()} disabled={busy} title="Go to Suno's sign-in in this tab; when it is done the app opens again here, with Suno connected">Sign in here</button>{/if}
-		<button type="button" class="key" onclick={() => void connect()} disabled={busy} title="Try the sign-in in a new tab again">Open again</button>
 	{:else if status}
 		<button type="button" class="key go" onclick={() => void connect()} disabled={busy} title="Sign in to Suno once; the sign-in is kept on the server and refreshes by itself">{status.state === 'signed_out' ? 'Sign in again' : 'Connect Suno'}</button>
 		{#if status.state === 'error'}<button type="button" class="key" onclick={() => void load()} disabled={busy}>Retry</button>{/if}
