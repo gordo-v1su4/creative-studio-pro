@@ -199,10 +199,15 @@
 	// Sound draws every take's wave at once, so read them all up front (a few at a time) instead of as each clip plays.
 	$effect(() => {
 		if (lanes !== 'mix') return;
-		const queue = [...new Set(clips.map((clip) => clip.src))].filter((src) => untrack(() => !(src in takePeaks)));
-		// Claimed up front, so a clips change mid-read never queues the same file twice.
+		const queue = [...new Set(clips.filter((clip) => clip.hasAudio).map((clip) => clip.src))].filter((src) => untrack(() => !(src in takePeaks)));
+		// Claimed up front, so a clips change mid-read never queues the same file twice. A read that gives no wave drops
+		// its claim, so a later clips change asks again (loadPeaks keeps no failed read, and a silent file answers at once).
 		for (const src of queue) takePeaks[src] = null;
-		const next = (): void => { const src = queue.shift(); if (!src) return; void loadPeaks(src).then((peaks) => { takePeaks[src] = peaks; }, () => {}).finally(next); };
+		const next = (): void => {
+			const src = queue.shift();
+			if (!src) return;
+			void loadPeaks(src).then((peaks) => { if (peaks) takePeaks[src] = peaks; else delete takePeaks[src]; }, () => { delete takePeaks[src]; }).finally(next);
+		};
 		for (let i = 0; i < 3; i++) next();
 	});
 	const timelineClips = $derived(clips.map((clip) => ({ ...clip, wave: takePeaks[clip.src] ?? null })));

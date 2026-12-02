@@ -323,7 +323,9 @@ const asNumber = (value: unknown): number | null => (typeof value === 'number' &
 export function readAccount(me: unknown, usage: unknown): SunoAccount {
 	const profile = asRecord(me);
 	const account = asRecord(asRecord(usage).suno_account);
-	const handle = typeof profile.handle === 'string' ? profile.handle : typeof profile.display_name === 'string' ? profile.display_name : null;
+	let handle: string | null = null;
+	if (typeof profile.handle === 'string') handle = profile.handle;
+	else if (typeof profile.display_name === 'string') handle = profile.display_name;
 	const plan = asRecord(account.plan).name;
 	return {
 		account: handle ? `@${handle}` : null,
@@ -349,7 +351,8 @@ async function readStatus(store: SunoAuthStore, origin: string, fetchFn?: typeof
 	let session: SunoSession | null = null;
 	try {
 		session = await openSunoSession(store, origin, fetchFn);
-		return { state: 'connected', account: readAccount(await session.callReadTool('account-me'), await session.callReadTool('account-usage')) };
+		const [me, usage] = await Promise.all([session.callReadTool('account-me'), session.callReadTool('account-usage')]);
+		return { state: 'connected', account: readAccount(me, usage) };
 	} catch (cause) {
 		if (cause instanceof SunoError && cause.needsSignIn) {
 			// Keep the signed-out mark even when the SDK dropped the tokens without saying why.

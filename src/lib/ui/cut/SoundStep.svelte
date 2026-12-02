@@ -26,7 +26,7 @@
 
 	onMount(() => { soundDesk.open = true; });
 	onDestroy(() => { soundDesk.open = false; });
-	$effect(() => { const p = project, id = cut.cut_id, v = version; untrack(() => soundDesk.sync(p, id, v)); });
+	$effect(() => { const p = project, id = cut.cut_id, v = version; untrack(() => { soundDesk.sync(p, id, v); converge(); }); });
 
 	const desk = soundDesk;
 	const plan = $derived(desk.plan);
@@ -43,11 +43,25 @@
 	function setLane(key: Layer, patch: { mute?: boolean; gain_db?: number }) {
 		for (const each of tied(key)) desk.setLayer(each, patch);
 	}
+	/* A plan saved before the tie can hold a different level or On for effects and the bed. Bring them together once
+	   when it loads, to what the Effects lane shows (its fader; On while either is on), so the fader, the plan and
+	   what plays agree. */
+	function converge() {
+		const { effects, ambience } = desk.plan.layers;
+		if (effects.gain_db === ambience.gain_db && effects.mute === ambience.mute) return;
+		setLane('effects', { gain_db: effects.gain_db, mute: effects.mute && ambience.mute });
+	}
 
 	// Peaks of the ambience bed and the song, read once per file.
 	let bedPeaks = $state<number[] | null>(null);
 	let songPeaks = $state<number[] | null>(null);
-	$effect(() => { const url = plan.ambience?.url; bedPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (plan.ambience?.url === url) bedPeaks = peaks; }); });
+	let bedReading = $state(false);
+	$effect(() => {
+		const url = plan.ambience?.url;
+		bedPeaks = null;
+		bedReading = !!url;
+		if (url) void loadPeaks(url).then((peaks) => { if (plan.ambience?.url === url) { bedPeaks = peaks; bedReading = false; } });
+	});
 	$effect(() => { const url = cut.music?.url; songPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (cut.music?.url === url) songPeaks = peaks; }); });
 
 	/* Each lane its own colour in the muted tone of the picture strip's blocks (#134, operator: green, maroon, purple), swept slightly darker to lighter across the lane
@@ -153,6 +167,8 @@
 				<b class="head" style:left={pct(lane.time, lane.total)}></b>
 				</div>
 				{#if layer.key === 'music' && !(song && songPeaks?.length)}<span class="cp empty">{song ? 'Reading the song…' : 'No song · attach one in Picture'}</span>{/if}
+				<!-- The bed's cue only while nothing else is drawn in the lane, so it never sits over the placed effects. -->
+				{#if layer.key === 'effects' && !(plan.ambience && bedPeaks?.length) && plan.effects.length === 0}<span class="cp empty">{plan.ambience && bedReading ? 'Reading the bed…' : 'No bed'}</span>{/if}
 			</div>
 		</div>
 	{/each}

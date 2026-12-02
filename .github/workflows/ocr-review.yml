@@ -36,8 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # npm now holds back install scripts it hasn't been told to allow, so OpenCodeReview's postinstall never put
-      # /usr/local/bin/ocr in place and the first attempt always died in setup (exit 127); only the retry ran.
+      # This silences npm's hold on OpenCodeReview's install scripts, and `ocr version` then works, but it does not
+      # fix the first attempt: the action's Configure step still fails on `ocr config …` with "Cannot find module
+      # '/usr/local/bin/ocr'". The first attempt dies in setup before any tokens are spent; the retry step succeeds
+      # and is the real run.
       npm_config_allow_scripts: '@alibaba-group/open-code-review'
     steps:
       - name: Resolve PR

@@ -61,9 +61,11 @@
 		} catch (cause) { said = cause instanceof Error ? cause.message : 'Rename failed'; }
 	}
 	function focusName(node: HTMLInputElement) { node.focus(); node.select(); }
+	// Hidden on Sound the column is zero wide but still in the page: inert keeps its rows out of the tab order and from screen readers.
+	const hiddenOnSound = $derived(cutList.hidden && step === 'sound');
 </script>
 
-<nav class="tree" aria-label="Cuts" data-hidden={cutList.hidden && step === 'sound' ? '' : undefined}>
+<nav class="tree" aria-label="Cuts" data-hidden={hiddenOnSound ? '' : undefined} inert={hiddenOnSound}>
 	<p class="cp head">Cuts · {cuts.length}{#if said}<span class="said">{said}</span>{/if}</p>
 	{#if !project}
 		<p class="none">No project open</p>

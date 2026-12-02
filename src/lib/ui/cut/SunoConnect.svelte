@@ -16,37 +16,76 @@
 	let status = $state<Status | null>(null);
 	let busy = $state(false);
 	let waiting = $state(false);
+	let blocked = $state(false);
 	let error = $state<string | null>(null);
+	// Each status read is numbered; only the latest one's answer is kept, so an overlapping older one never wins.
+	let reads = 0;
+
+	const STATES = new Set(['disconnected', 'signed_out', 'connected', 'error']);
+	/** The `{ ok, data }` answer of an app route, or an error that says what came back instead. */
+	async function answer(response: Response, what: string): Promise<{ data?: unknown }> {
+		let body: { ok?: boolean; data?: unknown; error?: { message?: string } } | null = null;
+		try { body = await response.json(); } catch { /* not JSON: said below */ }
+		if (!body || typeof body !== 'object') throw new Error(`${what}: the app answered ${response.status} without JSON`);
+		if (!response.ok || !body.ok) throw new Error(body.error?.message ?? `${what} (${response.status})`);
+		return body;
+	}
+	function isStatus(value: unknown): value is Status {
+		const v = value as { state?: unknown; account?: unknown; message?: unknown } | null;
+		if (!v || typeof v !== 'object' || typeof v.state !== 'string' || !STATES.has(v.state)) return false;
+		if (v.state === 'connected') return !!v.account && typeof v.account === 'object';
+		if (v.state === 'signed_out' || v.state === 'error') return typeof v.message === 'string';
+		return true;
+	}
+	/** Suno's sign-in page only: https on suno.com or one of its subdomains. */
+	function sunoPage(url: unknown): string | null {
+		if (typeof url !== 'string' || !URL.canParse(url)) return null;
+		const target = new URL(url);
+		const host = target.hostname.toLowerCase();
+		return target.protocol === 'https:' && (host === 'suno.com' || host.endsWith('.suno.com')) ? target.href : null;
+	}
 
 	async function load() {
+		const read = ++reads;
 		busy = true;
 		error = null;
 		try {
-			const body = await (await fetch('/api/suno/status')).json();
-			if (!body.ok) throw new Error(body.error?.message ?? 'Could not read Suno');
-			status = body.data as Status;
-			if (status.state === 'connected') waiting = false;
+			const { data } = await answer(await fetch('/api/suno/status'), 'Could not read Suno');
+			if (!isStatus(data)) throw new Error('Could not read Suno: the app sent an answer this page does not know');
+			if (read !== reads) return;
+			status = data;
+			if (status.state === 'connected') { waiting = false; blocked = false; }
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : String(cause);
+			if (read === reads) error = cause instanceof Error ? cause.message : String(cause);
 		} finally {
-			busy = false;
+			if (read === reads) busy = false;
 		}
 	}
 
 	async function connect() {
 		// Opened before the request so the browser treats it as the click's own tab, not a pop-up.
 		const tab = window.open('about:blank', '_blank');
+		reads++; // a status read still under way is older than this sign-in
 		busy = true;
 		error = null;
 		try {
-			const body = await (await fetch('/api/suno/connect', { method: 'POST' })).json();
-			if (!body.ok) throw new Error(body.error?.message ?? 'Could not start the Suno sign-in');
-			if (body.data.url) {
-				if (tab) tab.location.href = body.data.url;
-				else window.location.href = body.data.url;
+			const { data } = await answer(await fetch('/api/suno/connect', { method: 'POST' }), 'Could not start the Suno sign-in');
+			const url = (data as { url?: unknown } | undefined)?.url;
+			if (url !== undefined) {
+				const page = sunoPage(url);
+				if (!page) throw new Error('The Suno sign-in page is not on suno.com, so it was not opened');
+				if (!tab) {
+					// Never send the app itself away: the cut being worked on would be lost.
+					blocked = true;
+					error = 'Allow pop-ups for this site, then Open again';
+					return;
+				}
+				tab.location.href = page;
+				blocked = false;
 				waiting = true;
 			} else {
 				tab?.close();
+				busy = false;
 				await load();
 			}
 		} catch (cause) {
@@ -89,8 +128,8 @@
 	<span class="t" class:dim={!connected} class:warn={status?.state === 'signed_out' || status?.state === 'error'} title={line}>{line}</span>
 	{#if connected}
 		<button type="button" class="key" onclick={() => void load()} disabled={busy} title="Read the account and credits again (read only)">{busy ? 'Reading…' : 'Refresh'}</button>
-	{:else if waiting}
-		<button type="button" class="key" onclick={() => void load()} disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>
+	{:else if waiting || blocked}
+		{#if waiting}<button type="button" class="key" onclick={() => void load()} disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>{/if}
 		<button type="button" class="key" onclick={() => void connect()} disabled={busy}>Open again</button>
 	{:else if status}
 		<button type="button" class="key go" onclick={() => void connect()} disabled={busy} title="Sign in to Suno once; the sign-in is kept on the server and refreshes by itself">{status.state === 'signed_out' ? 'Sign in again' : 'Connect Suno'}</button>
