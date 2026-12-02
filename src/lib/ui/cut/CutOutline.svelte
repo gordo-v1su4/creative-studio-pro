@@ -13,7 +13,9 @@
 	import { programElapsed } from '$lib/media/speed-curve';
 	import { ASSEMBLY_VIEW, assemblyViews } from '$lib/domain/groups';
 	import { ui } from '$lib/ui/app-state.svelte';
+	import { shortName, shotCode } from '$lib/domain/shot-card';
 	import { cutView } from './cut-view.svelte';
+	import { cutList } from './cut-list.svelte';
 
 	let { project, tab, onOpenAssembly }: {
 		project: Project | null;
@@ -32,7 +34,8 @@
 		return (cutVersionEntries(open, shown) ?? []).map((entry, i) => {
 			const card = project.production.cards.find((item) => item.card_id === entry.card_id);
 			return {
-				id: entry.entry_id, number: i + 1, title: card?.title ?? 'Missing shot',
+				// The shot's code (`DRP_0010`), the name the shot goes by everywhere; its description is only the tooltip.
+				id: entry.entry_id, number: i + 1, code: card ? shortName(shotCode(project, card)) : 'Missing', title: card?.title ?? 'Missing shot',
 				length: programElapsed(entry.speed, entry.out_s - entry.in_s),
 				status: shotStatus(project.production.assets.filter((asset) => asset.card_id === entry.card_id))
 			};
@@ -60,7 +63,7 @@
 	function focusName(node: HTMLInputElement) { node.focus(); node.select(); }
 </script>
 
-<nav class="tree" aria-label="Cuts">
+<nav class="tree" aria-label="Cuts" data-hidden={cutList.hidden && step === 'sound' ? '' : undefined}>
 	<p class="cp head">Cuts · {cuts.length}{#if said}<span class="said">{said}</span>{/if}</p>
 	{#if !project}
 		<p class="none">No project open</p>
@@ -88,8 +91,8 @@
 		{#if open && shown !== null}
 			<p class="cp act">Entries · v{shown}</p>
 			{#each entries as item, i (item.id)}
-				<button type="button" class="entry" data-status={item.status} aria-current={step === 'picture' && cutView.entry === i ? 'true' : undefined} onclick={() => (cutView.entry = i)} title={item.title}>
-					<span class="num">{item.number}</span><span class="name">{item.title}</span><span class="count">{item.length.toFixed(1)}s</span>
+				<button type="button" class="entry" data-status={item.status} aria-current={step === 'picture' && cutView.entry === i ? 'true' : undefined} onclick={() => (cutView.entry = i)} title={`${item.code} · ${item.title}`}>
+					<span class="num">{item.number}</span><span class="name code">{item.code}</span><span class="count">{item.length.toFixed(1)}s</span>
 				</button>
 			{/each}
 		{/if}
@@ -134,10 +137,14 @@
 	.name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
 	.num, .count { flex: none; font: 10.5px var(--font-mono); letter-spacing: 0.01em; }
 	.count { margin-left: auto; color: var(--color-ink-3); }
+	.name.code { font: 11px var(--font-mono); letter-spacing: 0.01em; }
 	.entry[data-status='approved'] .num { color: var(--color-teal); }
 	.entry[data-status='awaiting'] .num { color: var(--color-amber); }
 	.entry[data-status='changes'] .num { color: #ff7a6b; }
 	.entry[data-status='progress'] .num { color: var(--color-amber); }
 	.entry[data-status='missing'] .num { color: var(--color-ink-3); }
 	.name-edit { width: 100%; height: 24px; box-sizing: border-box; border: 0; border-radius: 5px; background: var(--color-raised); padding: 0 8px; color: var(--color-ink); font: 12.5px var(--font-sans); outline: none; }
+	/* Hidden on Sound (#134): the column closes to nothing, like the Claude app's sidebar; Sound's header keeps the key. */
+	:global(.work-area:has(.wa-outline .tree[data-hidden])) { --outline-width: 0px !important; }
+	:global(.wa-outline:has(.tree[data-hidden])) { margin-right: 0 !important; }
 </style>

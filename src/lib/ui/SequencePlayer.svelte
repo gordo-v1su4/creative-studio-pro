@@ -14,6 +14,9 @@
 		time: number; total: number; seek: (seconds: number) => void;
 		/** Each entry where it plays, with its take's own peaks when it has sound. */
 		clips: Array<{ start: number; length: number; wave: number[] | null; in: number; out: number; speed: SpeedPoint[] | undefined }>;
+		/** The lanes' zoom (1 = the whole cut fits) and how far they are scrolled, in px, so Sound's lanes follow the picture row. */
+		zoom: number;
+		x: number;
 	};
 </script>
 
@@ -53,7 +56,7 @@
 	 * Keys: space pause · ←/→ one frame (shift: 10) · ↑/↓ previous/next clip ·
 	 * I / O set in / out · Esc close.
 	 */
-	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, detailsHost = null, entry = $bindable(0), time = $bindable(0), onscore, startAt = null, onstarted }: {
+	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, side, lead, detailsHost = null, entry = $bindable(0), time = $bindable(0), onscore, startAt = null, onstarted }: {
 		project: Project; onUpdated: (project: Project) => void; source?: PlayerSource; onclose?: () => void;
 		/**
 		 * Drawn in the work area as a step of the Cut stage rather than over the page (slice 7): it opens paused,
@@ -68,6 +71,10 @@
 		actions?: Snippet;
 		/** Inline 'mix' only: rows under the picture lane, given where the playhead is. */
 		below?: Snippet<[LaneView]>;
+		/** Inline 'mix' only: Sound's settings rows, under the lanes on the same header column. */
+		side?: Snippet<[LaneView]>;
+		/** Inline only: a key at the start of the header (Sound's list toggle). */
+		lead?: Snippet;
 		detailsHost?: HTMLElement | null;
 		/** The entry at the playhead; set it to jump there (the Cut outline does). */
 		entry?: number;
@@ -187,6 +194,15 @@
 		takePeaks[clip.src] = null;
 		void loadPeaks(clip.src).then((peaks) => { takePeaks[clip.src] = peaks; });
 	}
+	// Sound draws every take's wave at once, so read them all up front (a few at a time) instead of as each clip plays.
+	$effect(() => {
+		if (lanes !== 'mix') return;
+		const queue = [...new Set(clips.map((clip) => clip.src))].filter((src) => untrack(() => !(src in takePeaks)));
+		// Claimed up front, so a clips change mid-read never queues the same file twice.
+		for (const src of queue) takePeaks[src] = null;
+		const next = (): void => { const src = queue.shift(); if (!src) return; void loadPeaks(src).then((peaks) => { takePeaks[src] = peaks; }, () => {}).finally(next); };
+		for (let i = 0; i < 3; i++) next();
+	});
 	const timelineClips = $derived(clips.map((clip) => ({ ...clip, wave: takePeaks[clip.src] ?? null })));
 
 	function syncSong(play = !paused && !scrubbing && !buffering) {
@@ -1032,8 +1048,11 @@
 	/** Zoom of the edit lanes, driven by keys in the transport row. */
 	let zoom = $state(1);
 	let zoomMax = $state(1);
+	/** How far the lanes are scrolled (px), for Sound's audio lanes to follow the picture row. */
+	let viewX = $state(0);
 
 	const laneClips = $derived(clips.map((clip, i) => ({ start: starts[i] ?? 0, length: lengths[i] ?? 0, wave: takePeaks[clip.src] ?? null, in: clip.in, out: clip.out, speed: clip.speed })));
+	const laneView: LaneView = $derived({ time: programTime, total, seek: seekProgram, clips: laneClips, zoom, x: viewX });
 	/** The selected entry's takes with the labels the Shots stage gives them (v001…). */
 	const takeRows = $derived.by(() => {
 		if (!current || !currentCard) return [];
@@ -1302,8 +1321,9 @@
 
 {#if inline}
 	<!-- A step of the Cut stage: header, picture, transport and lanes in the work area (slice 7). -->
-	<div class={['docked', lanes === 'edit' && 'edit', cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
+	<div class={['docked', lanes === 'edit' && 'edit', lanes === 'mix' && 'mixd', cut?.music && !mixUrl && 'sung']} role="region" aria-label={lanes === 'mix' ? 'Sound' : 'Picture'}>
 		<div class="bar">
+			{@render lead?.()}
 			<span class="code teal">v{shownVersion}</span>
 			<h1>{cut?.name ?? ''}</h1>
 			<span class="code facts" title={facts}>{facts}{saveState === 'saving' ? ' · saving…' : saveState === 'saved' ? ' · saved' : ''}{unread > 0 ? ` · reading ${clips.length - unread}/${clips.length}` : ''}{buffering && !paused ? ' · buffering' : ''}{!clips.length && expected ? ` · loading ${loading}/${expected}` : ''}</span>
@@ -1334,7 +1354,7 @@
 			{#if lanes === 'edit' && source.kind === 'cut'}
 				<button type="button" class="ib cut" onclick={splitAtPlayhead} disabled={!canSplit} aria-label="Split at the playhead" title={frozen ? 'A locked cut can’t be split' : canSplit ? 'Split the entry at the playhead (S)' : 'Split the entry at the playhead (S) · not within 2 frames of its edge'}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="3.6" cy="10.4" r="1.9" /><circle cx="10.4" cy="10.4" r="1.9" /><path d="M4.9 9 10.6 1.6M9.1 9 3.4 1.6" stroke-linecap="round" /></svg></button>
 			{/if}
-			{#if lanes === 'edit'}
+			{#if lanes === 'edit' || lanes === 'mix'}
 				<button type="button" class="tg loop" aria-pressed={looping} onclick={toggleLoop} disabled={!clips.length} title={looping ? 'Looping the picked entries, or the entry under the playhead · click to stop (L)' : 'Loop the picked entries, or the entry under the playhead (L)'}>Loop</button>
 				<button type="button" class="tg" aria-pressed={muted} onclick={() => (muted = !muted)} disabled={!clips.length} title={muted ? 'Muted: the takes and the song or mix are silent · click to hear them' : 'Mute the takes and the song or mix'}>Mute</button>
 			{/if}
@@ -1352,7 +1372,7 @@
 			{:else if cut?.music}
 				<button type="button" class="tg" aria-pressed={songOn} onclick={() => { songOn = !songOn; syncSong(); }} title={`${cut.music.name} plays from the cut's start`}>Song {songOn ? 'on' : 'off'}</button>
 			{/if}
-			{#if lanes === 'edit'}
+			{#if lanes === 'edit' || lanes === 'mix'}
 <span class="zkeys">
 				<button type="button" class="tg" onclick={() => (zoom = Math.max(1, zoom / 1.6))} disabled={zoom <= 1} aria-label="Zoom out" title="Zoom out (⌘/Ctrl + scroll)">−</button>
 				<span class="code zm">{zoom < 1.05 ? 'Fit' : `${zoom.toFixed(1)}×`}</span>
@@ -1370,11 +1390,12 @@
 			</div>
 		{:else}
 			<div class="mix">
-				<div class="mrow">
-					<div class="mh"><span class="cp">Picture</span></div>
-					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" markerLane={source.kind === 'cut' ? markers : undefined} />{/if}</div>
+				<div class="mrow pr">
+					<div class="mh"><span class="cp hr">Frames</span>{#if source.kind === 'cut'}<span class="cp hm">Markers</span>{/if}<span class="cp hp">Picture</span></div>
+					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" bind:zoom bind:zoomMax bind:viewX markerLane={source.kind === 'cut' ? markers : undefined} />{/if}</div>
 				</div>
-				{@render below?.({ time: programTime, total, seek: seekProgram, clips: laneClips })}
+				{@render below?.(laneView)}
+				{@render side?.(laneView)}
 			</div>
 		{/if}
 		</div>
@@ -1665,9 +1686,10 @@
 	 */
 	/* Header 36 + deck margins 20 + transport 38 + lanes 423 (ruler, markers, picture, take sound, score, sound effects, and its padding). The
 	   score and sound-effects lanes are always there, empty until they have sound (operator), so a song adds nothing. */
-	.docked.edit { --deck-room: 522px; container-type: size; }
-	.docked.edit .picture { flex: none; min-height: 0; margin: 2px 14px 0; padding: 0; border-radius: 6px; background: #000; }
-	.docked.edit .pin { height: auto; width: max(212px, min(100%, calc((100cqh - var(--deck-room)) * 16 / 9))); }
+	/* Sound (#134, operator: the viewer must not shift between the steps) sizes its picture by Picture's own rule. */
+	.docked:is(.edit, .mixd) { --deck-room: 522px; container-type: size; }
+	.docked:is(.edit, .mixd) .picture { flex: none; min-height: 0; margin: 2px 14px 0; padding: 0; border-radius: 6px; background: #000; }
+	.docked:is(.edit, .mixd) .pin { height: auto; width: max(212px, min(100%, calc((100cqh - var(--deck-room)) * 16 / 9))); }
 	/* The deck: transport and lanes on one flat graphite surface, no top highlight or depth (operator). */
 	.docked .deck { position: relative; display: flex; min-height: 0; flex-direction: column; }
 	.docked.edit .deck { flex: 1; margin: 8px 14px 12px; border-radius: 8px; background: oklch(.145 .002 70); }
@@ -1699,11 +1721,36 @@
 	.docked .mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
 	.docked .mh { display: flex; min-width: 0; height: 22px; flex: 0 0 284px; align-items: center; color: var(--color-ink-3); }
 	.docked .ml { position: relative; min-width: 0; flex: 1 1 320px; }
+	/*
+	 * Sound (#134): a smaller picture and the room to the audio. One header column (--head) runs down the whole step:
+	 * the ruler, markers and picture lane, every sound lane and every settings row put their names in it, and their
+	 * lanes and controls all start on the same line after it. Nothing sits in the column that isn't a row's name.
+	 */
+	/* The picture is the tallest lane (operator, #134); audio lanes grow to fill but stop below it. */
+	.docked.mixd { --head: 148px; --pic-h: 80px; --lane-h: 46px; }
+	.docked.mixd .transport { padding: 6px 14px 2px; }
+	.docked.mixd .deck { flex: 1; min-height: 0; }
+	.docked.mixd .mix { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+	.docked.mixd .mix > :global(*) { flex: none; }
+	.docked.mixd .mix > :global(.mrow:not(.pr)) { flex: 1 1 var(--lane-h); }
+	.docked.mixd .mh { flex-basis: var(--head); }
+	.docked.mixd .mrow.pr { align-items: flex-start; }
+	.docked.mixd .pr .mh { height: auto; flex-direction: column; align-items: stretch; gap: 3px; }
+	.docked.mixd .pr .mh span { display: flex; align-items: center; }
+	.docked.mixd .pr .hr { height: 18px; }
+	.docked.mixd .pr .hm { height: 14px; }
+	.docked.mixd .pr .hp { height: var(--pic-h); }
+	@media (max-width: 767px) {
+		.docked.mixd { --head: 100%; overflow-y: auto; }
+		.docked.mixd .deck, .docked.mixd .mix { flex: none; overflow: visible; }
+		.docked.mixd .pr .hr, .docked.mixd .pr .hm { display: none !important; }
+		.docked.mixd .pr .hp { height: auto; }
+	}
 	.docked .said { margin: 0; flex: none; padding: 0 14px 8px; color: var(--color-amber); font: 10.5px var(--font-mono); }
 	.docked .said.bad { color: #ff7a6b; }
 	@media (pointer: coarse) { .ib, .docked.edit .ib { width: 36px; height: 36px; } }
 	/* A phone: no side bars, the picture takes the column and the deck runs under it at its own height. */
-	@media (max-width: 767px) { .docked.edit { container-type: inline-size; overflow-y: auto; } .docked.edit .picture { margin-inline: 10px; } .docked.edit .pin { width: 100%; } .docked.edit .deck { flex: none; margin-inline: 10px; } }
+	@media (max-width: 767px) { .docked:is(.edit, .mixd) { container-type: inline-size; overflow-y: auto; } .docked:is(.edit, .mixd) .picture { margin-inline: 10px; } .docked:is(.edit, .mixd) .pin { width: 100%; } .docked.edit .deck { flex: none; margin-inline: 10px; } }
 
 	.entry-details { display: flex; flex-direction: column; gap: 14px; padding: 12px 8px 10px; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
 	.entry-details section { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
