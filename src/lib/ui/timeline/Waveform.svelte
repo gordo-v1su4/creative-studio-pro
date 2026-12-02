@@ -11,12 +11,15 @@
 	 * With `solid` (Sound's lanes, #134, after the operator's project-stack-structure waveform): one closed mirrored shape
 	 * instead of columns, `color` at its edges shading to `body` through the middle, a faint centre line and a hairline edge.
 	 */
-	let { peaks, from, to, speed = undefined, color = 'oklch(.708 .0049 70)', body = undefined, mirror = true, fill = 1, solid = false }: {
+	let { peaks, from, to, speed = undefined, color = 'oklch(.708 .0049 70)', body = undefined, mirror = true, fill = 1, solid = false, sweep = undefined }: {
 		peaks: number[]; from: number; to: number; speed?: SpeedPoint[]; color?: string; body?: string; mirror?: boolean;
 		/** How much of the height the loudest peak takes (1: all of it). Below 1 leaves headroom so peaks never look cut off. */
 		fill?: number;
 		/** One smooth closed shape with a vertical shade, rather than a column per pixel. */
 		solid?: boolean;
+		/** With `solid`: a left-to-right gradient across the whole lane rather than this piece, as project-stack-structure
+		 *  draws it. `at` and `of` are where the piece starts and how wide it is, as fractions of the lane. */
+		sweep?: { colors: [string, string, string]; at: number; of: number };
 	} = $props();
 
 	/** Peak samples either side of a column that its body averages over (about 30 ms each way). */
@@ -63,10 +66,18 @@
 			amp.forEach((h, x) => { shape[x ? 'lineTo' : 'moveTo'](x, mid - h); shape.lineTo(x + 1, mid - h); });
 			for (let x = amp.length - 1; x >= 0; x--) { shape.lineTo(x + 1, mid + amp[x]); shape.lineTo(x, mid + amp[x]); }
 			shape.closePath();
-			const shade = g.createLinearGradient(0, 0, 0, height);
-			shade.addColorStop(0, color);
-			shade.addColorStop(0.5, body ?? color);
-			shade.addColorStop(1, color);
+			let shade: CanvasGradient;
+			if (sweep) {
+				const lane = width / Math.max(1e-6, sweep.of);
+				const x0 = -sweep.at * lane;
+				shade = g.createLinearGradient(x0, 0, x0 + lane, 0);
+				sweep.colors.forEach((stop, i) => shade.addColorStop(i / 2, stop));
+			} else {
+				shade = g.createLinearGradient(0, 0, 0, height);
+				shade.addColorStop(0, color);
+				shade.addColorStop(0.5, body ?? color);
+				shade.addColorStop(1, color);
+			}
 			g.fillStyle = shade;
 			g.fill(shape);
 			g.strokeStyle = 'rgb(255 255 255 / 0.08)';

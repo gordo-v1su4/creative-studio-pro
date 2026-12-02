@@ -51,8 +51,16 @@
 	$effect(() => { const url = cut.music?.url; songPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (cut.music?.url === url) songPeaks = peaks; }); });
 
 	/* The lanes' waves (#134): quiet grey before the playhead, the accent after it, each shaded lighter at its edges. */
-	const WAVE_OFF = { edge: 'rgb(235 232 228 / 0.42)', body: 'rgb(235 232 228 / 0.30)' };
-	const WAVE_ON = { edge: 'oklch(0.83 0.1 180 / 0.95)', body: 'oklch(0.68 0.1 180 / 0.85)' };
+	/* Each lane its own colour in the muted tone of the picture strip's blocks (#134, operator: green, maroon, purple), swept slightly darker to lighter across the lane
+	   as project-stack-structure draws it; before the playhead it is lit, after it the same colour dimmed. */
+	const HUES: Record<Layer, [number, number, number]> = { take: [165, 0.055, 0], ambience: [295, 0.06, 0], music: [15, 0.06, -0.02], effects: [295, 0.06, 0] };
+	function sweepOf(key: Layer, played: boolean, start: number, length: number, total: number) {
+		const [h, c, dl] = HUES[key];
+		const a = played ? 1 : 0.45;
+		const colors = [0.36, 0.41, 0.46].map((l, i) => `oklch(${l + dl} ${c} ${h + i * 6} / ${a})`) as [string, string, string];
+		const of = Math.max(1e-6, length / Math.max(1e-6, total));
+		return { colors, at: start / Math.max(1e-6, total), of };
+	}
 	const pct = (seconds: number, total: number) => `${Math.max(0, Math.min(100, (seconds / Math.max(1e-6, total)) * 100))}%`;
 	const db = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)} dB`;
 	const placed = $derived(plan.effects.filter((effect) => !effect.suggested).length);
@@ -107,7 +115,7 @@
 					{#each [false, true] as played (played)}
 						<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 							{#each lane.clips as clip, i (i)}
-								{#if clip.wave}<div class="part" style:left={pct(clip.start, lane.total)} style:width={pct(clip.length, lane.total)}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} solid color={played ? WAVE_ON.edge : WAVE_OFF.edge} body={played ? WAVE_ON.body : WAVE_OFF.body} /></div>{/if}
+								{#if clip.wave}<div class="part" style:left={pct(clip.start, lane.total)} style:width={pct(clip.length, lane.total)}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} solid sweep={sweepOf('take', played, clip.start, clip.length, lane.total)} /></div>{/if}
 							{/each}
 						</div>
 					{/each}
@@ -117,7 +125,7 @@
 						{#each [false, true] as played (played)}
 							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 								{#each pieces as piece, i (i)}
-									<div class="part" class:bed={piece.gain_db < 0} style:left={pct(piece.at_s, lane.total)} style:width={pct(piece.to - piece.from, lane.total)}><Waveform peaks={songPeaks} from={piece.from} to={piece.to} solid color={played ? WAVE_ON.edge : WAVE_OFF.edge} body={played ? WAVE_ON.body : WAVE_OFF.body} /></div>
+									<div class="part" class:bed={piece.gain_db < 0} style:left={pct(piece.at_s, lane.total)} style:width={pct(piece.to - piece.from, lane.total)}><Waveform peaks={songPeaks} from={piece.from} to={piece.to} solid sweep={sweepOf('music', played, piece.at_s, piece.to - piece.from, lane.total)} /></div>
 								{/each}
 							</div>
 						{/each}
@@ -133,7 +141,7 @@
 						{#each [false, true] as played (played)}
 							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 								{#each Array.from({ length: Math.min(200, Math.ceil(lane.total / Math.max(0.5, length))) }, (_, n) => n) as i (i)}
-									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} solid color={played ? WAVE_ON.edge : WAVE_OFF.edge} body={played ? WAVE_ON.body : WAVE_OFF.body} /></div>
+									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} solid sweep={sweepOf('effects', played, i * length, Math.min(length, lane.total - i * length), lane.total)} /></div>
 								{/each}
 							</div>
 						{/each}
