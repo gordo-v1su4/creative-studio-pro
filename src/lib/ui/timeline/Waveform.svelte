@@ -37,21 +37,27 @@
 		g.clearRect(0, 0, width, height);
 		const span = Math.max(1e-6, to - from);
 		const played = programElapsed(speed, span);
-		const full = (mirror ? height : height - 1) * Math.min(1, Math.max(0.05, fill));
 		if (solid) {
+			// project-stack-structure's SolidWaveform, line for line: each column is the loudest peak in its slice, lifted by
+			// a 0.72 power so the body reads full, drawn edge to edge with 4px headroom as one closed shape.
 			const mid = height / 2;
-			g.fillStyle = 'rgb(110 110 110 / 0.14)';
-			g.fillRect(0, Math.floor(mid), width, 1);
-			const half: number[] = [];
+			const reach = Math.max(1, mid - 4);
+			g.strokeStyle = 'rgb(110 110 110 / 0.14)';
+			g.lineWidth = 1;
+			g.beginPath(); g.moveTo(0, mid); g.lineTo(width, mid); g.stroke();
+			const amp: number[] = [];
 			for (let x = 0; x < width; x++) {
 				const t0 = from + fractionAtProgram(speed, span, (x / width) * played) * span;
 				const t1 = from + fractionAtProgram(speed, span, ((x + 1) / width) * played) * span;
-				half.push((waveLevel(peaks, Math.floor(t0 * PEAKS_HZ), Math.ceil(t1 * PEAKS_HZ) + 1, REACH).peak * full) / 2);
+				const a = Math.floor(t0 * PEAKS_HZ), b = Math.max(a + 1, Math.ceil(t1 * PEAKS_HZ));
+				let peak = 0;
+				for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(peaks[i] ?? 0));
+				amp.push(Math.pow(Math.min(1, peak), 0.72) * reach);
 			}
 			const shape = new Path2D();
 			shape.moveTo(0, mid);
-			half.forEach((h, x) => shape.lineTo(x + 0.5, mid - h));
-			for (let x = half.length - 1; x >= 0; x--) shape.lineTo(x + 0.5, mid + half[x]);
+			amp.forEach((h, x) => shape.lineTo(x, mid - h));
+			for (let x = amp.length - 1; x >= 0; x--) shape.lineTo(x, mid + amp[x]);
 			shape.closePath();
 			const shade = g.createLinearGradient(0, 0, 0, height);
 			shade.addColorStop(0, color);
@@ -60,10 +66,10 @@
 			g.fillStyle = shade;
 			g.fill(shape);
 			g.strokeStyle = 'rgb(255 255 255 / 0.08)';
-			g.lineWidth = 1;
 			g.stroke(shape);
 			return;
 		}
+		const full = (mirror ? height : height - 1) * Math.min(1, Math.max(0.05, fill));
 		for (let x = 0; x < width; x++) {
 			// The source time under each column, through the ramp (program → source).
 			const t0 = from + fractionAtProgram(speed, span, (x / width) * played) * span;
