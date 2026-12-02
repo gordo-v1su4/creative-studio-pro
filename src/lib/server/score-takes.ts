@@ -74,7 +74,15 @@ export function mapScoreRequest(tool: SunoToolInfo | undefined, fields: ScoreFie
 	return { args, sent, not_sent: notSent };
 }
 
-const asRecord = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+/** A JSON text answer (Suno's tools answer `audio-create` as text, 2026-12-02 live) is read as the object it holds. */
+const parsed = (value: unknown): unknown => {
+	if (typeof value !== 'string') return value;
+	try { return JSON.parse(value); } catch { return value; }
+};
+const asRecord = (value: unknown): Record<string, unknown> => {
+	const v = parsed(value);
+	return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+};
 
 /** The clip ids a creation answered with: `clip_ids`, else each of `clips`, else its own `id`. */
 export function clipIdsOf(reply: unknown): string[] {
