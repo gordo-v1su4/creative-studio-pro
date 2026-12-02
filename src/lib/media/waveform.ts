@@ -1,7 +1,8 @@
 /**
  * Waveform peaks for drawing (V1S-126): a file's audio decoded in the browser,
  * reduced to the loudest sample per 1 / PEAKS_HZ s, normalised 0..1. Cached
- * per URL; null when the file has no audio the browser can decode.
+ * per URL; null when the file has no audio the browser can decode, or could not
+ * be read (that null is not cached).
  */
 export const PEAKS_HZ = 100;
 
@@ -12,8 +13,17 @@ export function loadPeaks(url: string): Promise<number[] | null> {
 	const hit = cache.get(url);
 	if (hit) return hit;
 	const job = (async () => {
+		let bytes: ArrayBuffer;
 		try {
-			const bytes = await (await fetch(url)).arrayBuffer();
+			const response = await fetch(url);
+			if (!response.ok) throw new Error(`${response.status}`);
+			bytes = await response.arrayBuffer();
+		} catch {
+			// A failed read is not cached, so asking again really reads again; a file with no audio stays cached as null.
+			cache.delete(url);
+			return null;
+		}
+		try {
 			context ??= new AudioContext();
 			const audio = await context.decodeAudioData(bytes);
 			const data = audio.getChannelData(0);

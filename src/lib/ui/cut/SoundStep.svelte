@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
 	 * Cut → Sound (slice 7): the locked version plays with its mix, and each sound layer is a lane under the
-	 * picture with its on/off and gain beside it (take audio, ambience, music, effects). Below the lanes, one line per
-	 * layer for its file and settings, then the auto-mix. Placed effects are edited in the dock's Details; the Agent's
+	 * picture with its on/off and gain beside it: take audio, music, and effects with the ambience bed under them (#134).
+	 * Below the lanes, one line per lane for its file and settings, then the auto-mix. Placed effects are edited in the dock's Details; the Agent's
 	 * effects pass shows in the Agent tab. What a mix is and how it is built is unchanged (V1S-128, V1S-129).
 	 */
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -14,6 +14,8 @@
 	import SequencePlayer, { type LaneView } from '$lib/ui/SequencePlayer.svelte';
 	import Waveform from '$lib/ui/timeline/Waveform.svelte';
 	import { soundDesk } from './sound-desk.svelte';
+	import SunoConnect from './SunoConnect.svelte';
+	import { cutList, typing } from './cut-list.svelte';
 
 	let { project, cut, version, facts, detailsHost = null, onUpdated, onAgent }: {
 		project: Project; cut: Cut; version: number; facts: string; detailsHost?: HTMLElement | null;
@@ -24,7 +26,7 @@
 
 	onMount(() => { soundDesk.open = true; });
 	onDestroy(() => { soundDesk.open = false; });
-	$effect(() => { const p = project, id = cut.cut_id, v = version; untrack(() => soundDesk.sync(p, id, v)); });
+	$effect(() => { const p = project, id = cut.cut_id, v = version; untrack(() => { soundDesk.sync(p, id, v); converge(); }); });
 
 	const desk = soundDesk;
 	const plan = $derived(desk.plan);
@@ -32,17 +34,46 @@
 	const mixUrl = $derived(mix ? `${mix.url}?t=${encodeURIComponent(mix.built_at)}` : undefined);
 	const LAYERS: Array<{ key: Layer; label: string; title: string }> = [
 		{ key: 'take', label: 'Take audio', title: "Each take's own sound, crossfaded at cuts; cut-off hits ring out; ramps stretch up to 1.5×, muted above" },
-		{ key: 'ambience', label: 'Ambience', title: 'One bed looped under the whole cut' },
 		{ key: 'music', label: 'Music', title: "The cut's song, ducked under hits, dialogue and effects" },
-		{ key: 'effects', label: 'Effects', title: 'Hits, whooshes and risers placed at times in the cut' }
+		{ key: 'effects', label: 'Effects', title: 'The ambience bed looped under the whole cut, with hits, whooshes and risers placed at times on top' }
 	];
+	/* Three lanes (#134, operator): the ambience bed is drawn in the Effects lane and follows its On and fader. The plan
+	   still keeps it as its own layer, so the mix renders as before. */
+	const tied = (key: Layer): Layer[] => (key === 'effects' ? ['effects', 'ambience'] : [key]);
+	function setLane(key: Layer, patch: { mute?: boolean; gain_db?: number }) {
+		for (const each of tied(key)) desk.setLayer(each, patch);
+	}
+	/* A plan saved before the tie can hold a different level or On for effects and the bed. Bring them together once
+	   when it loads, to what the Effects lane shows (its fader; On while either is on), so the fader, the plan and
+	   what plays agree. */
+	function converge() {
+		const { effects, ambience } = desk.plan.layers;
+		if (effects.gain_db === ambience.gain_db && effects.mute === ambience.mute) return;
+		setLane('effects', { gain_db: effects.gain_db, mute: effects.mute && ambience.mute });
+	}
 
 	// Peaks of the ambience bed and the song, read once per file.
 	let bedPeaks = $state<number[] | null>(null);
 	let songPeaks = $state<number[] | null>(null);
-	$effect(() => { const url = plan.ambience?.url; bedPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (plan.ambience?.url === url) bedPeaks = peaks; }); });
+	let bedReading = $state(false);
+	$effect(() => {
+		const url = plan.ambience?.url;
+		bedPeaks = null;
+		bedReading = !!url;
+		if (url) void loadPeaks(url).then((peaks) => { if (plan.ambience?.url === url) { bedPeaks = peaks; bedReading = false; } });
+	});
 	$effect(() => { const url = cut.music?.url; songPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (cut.music?.url === url) songPeaks = peaks; }); });
 
+	/* Each lane its own colour in the muted tone of the picture strip's blocks (#134, operator: green, maroon, purple), swept slightly darker to lighter across the lane
+	   as project-stack-structure draws it; before the playhead it is lit, after it the same colour dimmed. */
+	const HUES: Record<Layer, [number, number, number]> = { take: [165, 0.035, 0], ambience: [295, 0.04, 0], music: [15, 0.04, -0.02], effects: [295, 0.04, 0] };
+	function sweepOf(key: Layer, played: boolean, start: number, length: number, total: number) {
+		const [h, c, dl] = HUES[key];
+		const a = played ? 1 : 0.45;
+		const colors = [0.32, 0.36, 0.40].map((l, i) => `oklch(${l + dl} ${c} ${h + i * 6} / ${a})`) as [string, string, string];
+		const of = Math.max(1e-6, length / Math.max(1e-6, total));
+		return { colors, at: start / Math.max(1e-6, total), of };
+	}
 	const pct = (seconds: number, total: number) => `${Math.max(0, Math.min(100, (seconds / Math.max(1e-6, total)) * 100))}%`;
 	const db = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)} dB`;
 	const placed = $derived(plan.effects.filter((effect) => !effect.suggested).length);
@@ -63,6 +94,12 @@
 		return { update: place, destroy: () => node.remove() };
 	}
 
+	function listKey(event: KeyboardEvent) {
+		if (event.key !== '[' || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+		event.preventDefault();
+		cutList.toggle();
+	}
+
 	function suggest() {
 		onAgent?.();
 		void desk.propose();
@@ -70,59 +107,57 @@
 </script>
 
 {#snippet build()}
-	<button type="button" class="key go" onclick={() => void desk.build()} disabled={desk.building} title="Render the mix of this version: the four layers, auto-levelled, ducked and limited">{desk.building ? 'Building the mix…' : mix ? 'Rebuild mix' : 'Build mix'}</button>
+	<button type="button" class="key go" onclick={() => void desk.build()} disabled={desk.building} title="Render the mix of this version: take audio, music, effects and the bed, auto-levelled, ducked and limited">{desk.building ? 'Building the mix…' : mix ? 'Rebuild mix' : 'Build mix'}</button>
 {/snippet}
 
 {#snippet layers(lane: LaneView)}
 	{#each LAYERS as layer (layer.key)}
-		{@const settings = plan.layers[layer.key]}
+		<!-- Effects also carries the bed: it reads On while either layer is on, so a click never turns a muted bed back on unseen. -->
+		{@const settings = layer.key === 'effects' ? { ...plan.layers.effects, mute: plan.layers.effects.mute && plan.layers.ambience.mute } : plan.layers[layer.key]}
 		<div class="mrow" data-off={settings.mute ? '' : undefined}>
 			<div class="mh" title={layer.title}>
 				<span class="cp lab">{layer.label}</span>
-				<button type="button" class="tg" aria-pressed={!settings.mute} onclick={() => desk.setLayer(layer.key, { mute: !settings.mute })} aria-label={`${layer.label} ${settings.mute ? 'off' : 'on'}`}>{settings.mute ? 'Off' : 'On'}</button>
-				<input class="gain" type="range" min="-24" max="12" step="0.5" value={settings.gain_db} style:--at={`${((settings.gain_db + 24) / 36) * 100}%`} oninput={(event) => desk.setLayer(layer.key, { gain_db: num(event) })} aria-label={`${layer.label} gain`} />
+				<button type="button" class="tg" aria-pressed={!settings.mute} onclick={() => setLane(layer.key, { mute: !settings.mute })} aria-label={`${layer.label} ${settings.mute ? 'off' : 'on'}`}>{settings.mute ? 'Off' : 'On'}</button>
+				<input class="gain" type="range" min="-24" max="12" step="0.5" value={settings.gain_db} style:--at={`${((settings.gain_db + 24) / 36) * 100}%`} oninput={(event) => setLane(layer.key, { gain_db: num(event) })} aria-label={`${layer.label} gain`} />
 				<span class="code db">{db(settings.gain_db)}</span>
 			</div>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div class="ml lane" onpointerdown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); lane.seek(((event.clientX - rect.left) / rect.width) * lane.total); }}>
+			<div class="ml lane" onwheel={(event) => { if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return; event.preventDefault(); lane.scroll(event.deltaX); }} onpointerdown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); lane.seek(((lane.x + event.clientX - rect.left) / (rect.width * lane.zoom)) * lane.total); }}>
+				<!-- The lane's content is as wide as the picture row's zoom and scrolls with it (#134). -->
+				<div class="track" style:width={`${lane.zoom * 100}%`} style:transform={`translateX(${-lane.x}px)`}>
 				{#if layer.key === 'take'}
 					{#each [false, true] as played (played)}
 						<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 							{#each lane.clips as clip, i (i)}
-								{#if clip.wave}<div class="part" style:left={pct(clip.start, lane.total)} style:width={pct(clip.length, lane.total)}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>{/if}
+								{#if clip.wave}<div class="part" style:left={pct(clip.start, lane.total)} style:width={pct(clip.length, lane.total)}><Waveform peaks={clip.wave} from={clip.in} to={clip.out} speed={clip.speed} solid sweep={sweepOf('take', played, clip.start, clip.length, lane.total)} /></div>{/if}
 							{/each}
 						</div>
 					{/each}
-				{:else if layer.key === 'ambience'}
-					{#if plan.ambience && bedPeaks?.length}
-						{@const length = bedPeaks.length / PEAKS_HZ}
-						{#each [false, true] as played (played)}
-							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
-								{#each Array.from({ length: Math.min(200, Math.ceil(lane.total / Math.max(0.5, length))) }, (_, n) => n) as i (i)}
-									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>
-								{/each}
-							</div>
-						{/each}
-					{:else}
-						<span class="cp empty">{plan.ambience ? 'Reading the bed…' : 'No bed'}</span>
-					{/if}
 				{:else if layer.key === 'music'}
 					{#if song && songPeaks?.length}
 						{@const pieces = musicFlow({ song_s: song.duration_s, cut_s: lane.total, beats: song.beats, flow }).pieces}
 						{#each [false, true] as played (played)}
 							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 								{#each pieces as piece, i (i)}
-									<div class="part" class:bed={piece.gain_db < 0} style:left={pct(piece.at_s, lane.total)} style:width={pct(piece.to - piece.from, lane.total)}><Waveform peaks={songPeaks} from={piece.from} to={piece.to} color={played ? 'oklch(.708 .0049 70)' : 'oklch(.393 .004 70)'} /></div>
+									<div class="part" class:bed={piece.gain_db < 0} style:left={pct(piece.at_s, lane.total)} style:width={pct(piece.to - piece.from, lane.total)}><Waveform peaks={songPeaks} from={piece.from} to={piece.to} solid sweep={sweepOf('music', played, piece.at_s, piece.to - piece.from, lane.total)} /></div>
 								{/each}
 							</div>
 						{/each}
 						{#each pieces.filter((piece) => piece.gain_db < 0).slice(0, 1) as piece (piece.at_s)}
 							<span class="cp loop" style:left={pct(piece.at_s, lane.total)}>Loop</span>
 						{/each}
-					{:else}
-						<span class="cp empty">{song ? 'Reading the song…' : 'No song · attach one in Picture'}</span>
 					{/if}
 				{:else}
+					{#if plan.ambience && bedPeaks?.length}
+						{@const length = bedPeaks.length / PEAKS_HZ}
+						{#each [false, true] as played (played)}
+							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
+								{#each Array.from({ length: Math.min(200, Math.ceil(lane.total / Math.max(0.5, length))) }, (_, n) => n) as i (i)}
+									<div class="part" style:left={pct(i * length, lane.total)} style:width={pct(Math.min(length, lane.total - i * length), lane.total)}><Waveform peaks={bedPeaks} from={0} to={Math.min(length, lane.total - i * length)} solid sweep={sweepOf('effects', played, i * length, Math.min(length, lane.total - i * length), lane.total)} /></div>
+								{/each}
+							</div>
+						{/each}
+					{/if}
 					<div class="fx">
 						{#each plan.effects as effect (effect.effect_id)}
 							<i class:suggested={effect.suggested} style:left={pct(effect.at_s, lane.total)} title={`${effect.name} · ${timecode(effect.at_s)}${effect.suggested ? ' · suggested' : ''}`}></i>
@@ -130,48 +165,80 @@
 					</div>
 				{/if}
 				<b class="head" style:left={pct(lane.time, lane.total)}></b>
+				</div>
+				{#if layer.key === 'music' && !(song && songPeaks?.length)}<span class="cp empty">{song ? 'Reading the song…' : 'No song · attach one in Picture'}</span>{/if}
+				<!-- The bed's cue only while nothing else is drawn in the lane, so it never sits over the placed effects. -->
+				{#if layer.key === 'effects' && !(plan.ambience && bedPeaks?.length) && plan.effects.length === 0}<span class="cp empty">{plan.ambience && bedReading ? 'Reading the bed…' : 'No bed'}</span>{/if}
 			</div>
 		</div>
 	{/each}
 
+{/snippet}
+
+{#snippet bedPart()}
+		<span class="fd cp">Bed</span>
+		<span class="t">{plan.ambience?.name ?? 'None'}</span>
+		{#if plan.ambience}<button type="button" class="key" onclick={() => desk.removeAmbience()}>Remove</button>{/if}
+		<label class="key file" title="One ambience bed, looped under the whole cut">Choose bed<input type="file" accept="audio/*" onchange={(event) => { void desk.setAmbience(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
+{/snippet}
+
+{#snippet musicLine()}
+	<div class="ln">
+		<span class="cp lab">Music</span>
+		{#if song}
+			<span class="t" title={`${song.name} · ${song.bpm} BPM · ${song.duration_s.toFixed(1)}s`}>{song.name} · {song.bpm} BPM</span>
+			<label class="fd cp" title="When the cut runs longer than the song, these bars repeat quietly and the song's own ending lands on the last frame. Shots are never trimmed to the song.">Loop from<input class="num" type="text" inputmode="decimal" value={loopFrom.toFixed(1)} onchange={(event) => setFlow({ loop_from_s: num(event) })} aria-label="Loop from, seconds" /></label>
+			<label class="fd cp">To<input class="num" type="text" inputmode="decimal" value={loopTo.toFixed(1)} onchange={(event) => setFlow({ loop_to_s: num(event) })} aria-label="Loop to, seconds" /></label>
+			<label class="fd cp">Loop level<input class="num" type="text" inputmode="decimal" value={String(bed)} onchange={(event) => setFlow({ bed_db: num(event) })} aria-label="Loop level, dB" /></label>
+			{#if flow}<button type="button" class="key" onclick={() => desk.setFlow(undefined)}>Default</button>{/if}
+		{:else}
+			<span class="t dim">No song on this cut: attach one in Picture</span>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet fxLine(lane: LaneView)}
+	<div class="ln">
+		<span class="cp lab">Effects</span>
+		<span class="t">{placed} placed{desk.suggested.length ? ` · ${desk.suggested.length} suggested` : ''}</span>
+		<label class="fd cp">Add at<input class="num" type="text" inputmode="decimal" value={(effectAt ?? lane.time).toFixed(2)} onchange={(event) => (effectAt = Math.max(0, num(event)))} aria-label="Add the effect at, seconds" /></label>
+		<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.addEffect(event.currentTarget.files?.[0], effectAt ?? lane.time); event.currentTarget.value = ''; }} /></label>
+		{@render bedPart()}
+		<button type="button" class="key agent" onclick={suggest} disabled={desk.proposing} title="The Agent picks hits, whooshes and risers from your effects folder for the cuts and impacts in this version; each lands as a suggestion you keep or remove. Generating new ones always asks first, with the price.">{desk.proposing ? 'Listening…' : 'Suggest effects'}</button>
+	</div>
+{/snippet}
+
+{#snippet autoLine()}
+	<div class="ln">
+		<span class="cp lab">Auto-mix</span>
+		<label class="fd cp">Crossfade ms<input class="num" type="text" inputmode="numeric" value={String(Math.round(plan.crossfade_s * 1000))} onchange={(event) => desk.setMix({ crossfade_s: Math.min(1, Math.max(0, num(event) / 1000)) })} aria-label="Crossfade, milliseconds" /></label>
+		<label class="fd cp">Duck music dB<input class="num" type="text" inputmode="numeric" value={String(plan.duck_db)} onchange={(event) => desk.setMix({ duck_db: Math.min(0, Math.max(-40, num(event))) })} aria-label="Duck music, dB" /></label>
+		<label class="fd cp">Limiter dBFS<input class="num" type="text" inputmode="decimal" value={String(plan.limiter_db)} onchange={(event) => desk.setMix({ limiter_db: Math.min(0, Math.max(-12, num(event))) })} aria-label="Limiter, dBFS" /></label>
+	</div>
+{/snippet}
+
+{#snippet settings(lane: LaneView)}
 	<div class="lines">
-		<div class="ln">
-			<span class="cp lab">Ambience</span>
-			<span class="t">{plan.ambience?.name ?? 'No bed'}</span>
-			{#if plan.ambience}<button type="button" class="key" onclick={() => desk.removeAmbience()}>Remove</button>{/if}
-			<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.setAmbience(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
-		</div>
-		<div class="ln">
-			<span class="cp lab">Music</span>
-			{#if song}
-				<span class="t" title={`${song.name} · ${song.bpm} BPM · ${song.duration_s.toFixed(1)}s`}>{song.name} · {song.bpm} BPM</span>
-				<label class="fd cp" title="When the cut runs longer than the song, these bars repeat quietly and the song's own ending lands on the last frame. Shots are never trimmed to the song.">Loop from<input class="num" type="text" inputmode="decimal" value={loopFrom.toFixed(1)} onchange={(event) => setFlow({ loop_from_s: num(event) })} aria-label="Loop from, seconds" /></label>
-				<label class="fd cp">To<input class="num" type="text" inputmode="decimal" value={loopTo.toFixed(1)} onchange={(event) => setFlow({ loop_to_s: num(event) })} aria-label="Loop to, seconds" /></label>
-				<label class="fd cp">Loop level<input class="num" type="text" inputmode="decimal" value={String(bed)} onchange={(event) => setFlow({ bed_db: num(event) })} aria-label="Loop level, dB" /></label>
-				{#if flow}<button type="button" class="key" onclick={() => desk.setFlow(undefined)}>Default</button>{/if}
-			{:else}
-				<span class="t dim">No song on this cut: attach one in Picture</span>
-			{/if}
-		</div>
-		<div class="ln">
-			<span class="cp lab">Effects</span>
-			<span class="t">{placed} placed{desk.suggested.length ? ` · ${desk.suggested.length} suggested` : ''}</span>
-			<label class="fd cp">Add at<input class="num" type="text" inputmode="decimal" value={(effectAt ?? lane.time).toFixed(2)} onchange={(event) => (effectAt = Math.max(0, num(event)))} aria-label="Add the effect at, seconds" /></label>
-			<label class="key file">Choose file<input type="file" accept="audio/*" onchange={(event) => { void desk.addEffect(event.currentTarget.files?.[0], effectAt ?? lane.time); event.currentTarget.value = ''; }} /></label>
-			<button type="button" class="key agent" onclick={suggest} disabled={desk.proposing} title="The Agent picks hits, whooshes and risers from your effects folder for the cuts and impacts in this version; each lands as a suggestion you keep or remove. Generating new ones always asks first, with the price.">{desk.proposing ? 'Listening…' : 'Suggest effects'}</button>
-		</div>
-		<div class="ln">
-			<span class="cp lab">Auto-mix</span>
-			<label class="fd cp">Crossfade ms<input class="num" type="text" inputmode="numeric" value={String(Math.round(plan.crossfade_s * 1000))} onchange={(event) => desk.setMix({ crossfade_s: Math.min(1, Math.max(0, num(event) / 1000)) })} aria-label="Crossfade, milliseconds" /></label>
-			<label class="fd cp">Duck music dB<input class="num" type="text" inputmode="numeric" value={String(plan.duck_db)} onchange={(event) => desk.setMix({ duck_db: Math.min(0, Math.max(-40, num(event))) })} aria-label="Duck music, dB" /></label>
-			<label class="fd cp">Limiter dBFS<input class="num" type="text" inputmode="decimal" value={String(plan.limiter_db)} onchange={(event) => desk.setMix({ limiter_db: Math.min(0, Math.max(-12, num(event))) })} aria-label="Limiter, dBFS" /></label>
-		</div>
+		{@render musicLine()}
+		{@render fxLine(lane)}
+		{@render autoLine()}
 		{#if desk.error}<p class="said" role="alert">{desk.error}</p>{/if}
 	</div>
 {/snippet}
 
+{#snippet listToggle()}
+	<button type="button" class="side-key" aria-pressed={!cutList.hidden} onclick={() => cutList.toggle()} aria-label={cutList.hidden ? 'Show the cuts list' : 'Hide the cuts list'} title={cutList.hidden ? 'Show the cuts list  [' : 'Hide the cuts list  ['}>
+		<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" /><path d="M6 2.75v10.5" />{#if !cutList.hidden}<path d="M3.6 6h.8M3.6 8h.8M3.6 10h.8" stroke-linecap="round" />{/if}</svg>
+	</button>
+{/snippet}
+
+<svelte:window onkeydown={listKey} />
+
+<!-- The score line sits where Picture's does, so the viewer under it never moves between the steps (#134). -->
+<div class="scorestrip"><SunoConnect /></div>
+
 {#key `${cut.cut_id}:${version}:${mixUrl ?? ''}`}
-	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} />
+	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} side={settings} lead={listToggle} />
 {/key}
 
 {#if detailsHost}
@@ -206,30 +273,43 @@
 
 <style>
 	.code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
-	.mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+	/* A sound lane grows into the room the step has left (#134), between its own height and 68px, below the picture lane. */
+	.mrow { display: flex; min-height: var(--lane-h, 22px); max-height: 68px; flex: 1 1 var(--lane-h, 22px); flex-wrap: wrap; align-items: stretch; gap: 3px 10px; }
+	.mrow > .mh { align-self: center; }
+	/* A lane's header (#134, operator): its name on top, then On, the fader and the level under it, so the column is narrow
+	   and the lanes start further left. */
 	.mrow[data-off] .lane { opacity: 0.35; }
-	.mh { display: flex; min-width: 0; height: 22px; flex: 0 0 284px; align-items: center; gap: 8px; }
-	.mh .lab { width: 78px; flex: none; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-3); }
-	.mh .db { width: 52px; flex: none; text-align: right; color: var(--color-ink); }
+	.mh { display: grid; min-width: 0; flex: 0 0 var(--head, 148px); grid-template-columns: auto minmax(36px, 1fr) auto; align-items: center; gap: 3px 6px; }
+	.mh .lab { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); }
+	.mh .db { min-width: 48px; color: var(--color-ink); }
 	.ml { position: relative; min-width: 0; flex: 1 1 320px; }
-	.lane { height: 22px; cursor: ew-resize; touch-action: none; }
+	/* The lane's own dark well, as in project-stack-structure: a little lighter at the edges than through the middle. */
+	.lane { height: auto; min-height: var(--lane-h, 22px); overflow: hidden; border-radius: 4px; background: linear-gradient(oklch(.165 .002 70), oklch(.13 .002 70) 50%, oklch(.165 .002 70)); cursor: ew-resize; touch-action: none; }
+	.track { position: absolute; top: 0; bottom: 0; left: 0; will-change: transform; }
 	.layer { position: absolute; inset: 0; pointer-events: none; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.part.bed { opacity: 0.55; }
 	.loop { position: absolute; top: 50%; padding-left: 4px; transform: translateY(-50%); color: var(--color-ink-2); pointer-events: none; }
-	.empty { position: absolute; top: 50%; left: 0; transform: translateY(-50%); color: var(--color-ink-3); pointer-events: none; }
-	.fx { position: absolute; inset: 0; background: var(--color-raised); pointer-events: none; }
+	.empty { position: absolute; top: 50%; left: 8px; transform: translateY(-50%); color: var(--color-ink-3); pointer-events: none; }
+	.fx { position: absolute; inset: 0; pointer-events: none; }
 	.fx i { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -1px; background: var(--color-graphite-500); }
 	.fx i.suggested { background: #6d5bd0; }
 	.head { position: absolute; top: -2px; bottom: -2px; z-index: 2; width: 3px; margin-left: -1px; background: oklch(.952 .004 70); pointer-events: none; }
 	/* A slider is a tall rectangle on a fine groove (DESIGN.md rule 8). */
-	.gain { width: auto; min-width: 40px; height: 22px; flex: 1; margin: 0; appearance: none; -webkit-appearance: none; background: linear-gradient(var(--color-graphite-400), var(--color-graphite-400)) 0 50% / var(--at) 3px no-repeat, linear-gradient(oklch(.274 .004 70), oklch(.274 .004 70)) 0 50% / 100% 3px no-repeat; cursor: ew-resize; }
+	.gain { width: 100%; min-width: 36px; height: 22px; margin: 0; appearance: none; -webkit-appearance: none; background: linear-gradient(var(--color-graphite-400), var(--color-graphite-400)) 0 50% / var(--at) 3px no-repeat, linear-gradient(oklch(.274 .004 70), oklch(.274 .004 70)) 0 50% / 100% 3px no-repeat; cursor: ew-resize; }
 	.gain::-webkit-slider-thumb { width: 2px; height: 13px; appearance: none; -webkit-appearance: none; border-radius: 0; background: oklch(.952 .004 70); }
 	.gain::-moz-range-thumb { width: 2px; height: 13px; border: 0; border-radius: 0; background: oklch(.952 .004 70); }
 	.gain:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
-	.lines { display: flex; flex-direction: column; padding: 8px 0 6px; }
+	.lines { display: flex; flex: none; flex-direction: column; padding: 8px 0 6px; }
 	.ln { display: flex; min-height: 24px; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
-	.ln .lab { width: 78px; flex: none; color: var(--color-ink-3); }
+	.ln .lab { width: var(--head, 78px); flex: none; color: var(--color-ink-3); }
+	.scorestrip { display: flex; min-height: 30px; flex: none; flex-wrap: wrap; box-sizing: border-box; align-items: center; padding: 8px 14px 2px; --head: auto; --ln-h: 20px; }
+	.scorestrip :global(.ln) { min-width: 0; flex-wrap: nowrap; }
+	.side-key { display: inline-flex; width: 24px; height: 20px; flex: none; align-items: center; justify-content: center; margin-right: 2px; border: 0; border-radius: 5px; background: var(--color-control); padding: 0; color: var(--color-ink-2); cursor: pointer; }
+	.side-key:hover { background: oklch(.26 .0039 70); color: var(--color-ink); }
+	.side-key[aria-pressed='false'] { background: color-mix(in oklch, var(--color-teal) 22%, var(--color-control)); color: var(--color-ink); }
+	.side-key:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
+	@media (max-width: 767px) { .side-key { display: none; } }
 	.ln .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
 	.ln .t.dim { color: var(--color-ink-3); }
 	.fd { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink-3); }
@@ -250,4 +330,6 @@
 	.effect .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
 	.effect .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 	@media (pointer: coarse) { .num { height: 36px; } }
+	/* A phone: the name and its fader on one line, the lane under it at its own height. */
+	@media (max-width: 767px) { .mrow { max-height: none; flex: none !important; } .lane { height: var(--lane-h, 22px); } }
 </style>

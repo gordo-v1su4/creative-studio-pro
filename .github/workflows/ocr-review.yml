@@ -35,6 +35,12 @@ jobs:
       )
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # This silences npm's hold on OpenCodeReview's install scripts, and `ocr version` then works, but it does not
+      # fix the first attempt: the action's Configure step still fails on `ocr config …` with "Cannot find module
+      # '/usr/local/bin/ocr'". The first attempt dies in setup before any tokens are spent; the retry step succeeds
+      # and is the real run.
+      npm_config_allow_scripts: '@alibaba-group/open-code-review'
     steps:
       - name: Resolve PR
         id: context
@@ -70,8 +76,8 @@ jobs:
           # Two inputs of the action: llm_reasoning_effort is how hard the model thinks; effort is how deep the review goes (ocr review --effort).
           llm_reasoning_effort: low
           effort: low
-          # Hard stop at 5M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
-          max_tokens_budget: '5000000'
+          # Hard stop at 10M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
+          max_tokens_budget: '10000000'
           # Only add comments on lines this bot hasn't already commented on, so a re-run doesn't repeat itself.
           incremental: 'true'
           review_concurrency: '2'
@@ -94,8 +100,8 @@ jobs:
           # Two inputs of the action: llm_reasoning_effort is how hard the model thinks; effort is how deep the review goes (ocr review --effort).
           llm_reasoning_effort: low
           effort: low
-          # Hard stop at 5M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
-          max_tokens_budget: '5000000'
+          # Hard stop at 10M tokens: over it, no more groups run, findings so far still post, and the job exits 0.
+          max_tokens_budget: '10000000'
           # Only add comments on lines this bot hasn't already commented on, so a re-run doesn't repeat itself.
           incremental: 'true'
           review_concurrency: '2'

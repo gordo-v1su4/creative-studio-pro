@@ -57,6 +57,7 @@
 		songOn = true,
 		zoom = $bindable(1),
 		zoomMax = $bindable(1),
+		viewX = $bindable(0),
 		showZoom = true,
 		rows = 'all',
 		fps = 24,
@@ -96,9 +97,11 @@
 		zoom?: number;
 		/** The most the track may be zoomed, written here for zoom keys drawn elsewhere. */
 		zoomMax?: number;
+		/** How far the lanes are scrolled, in px, written here so lanes drawn elsewhere (Sound's) can follow. */
+		viewX?: number;
 		/** Draw the zoom keys above the lanes. */
 		showZoom?: boolean;
-		/** 'all': ruler, picture, take sound and song lanes. 'picture': ruler and picture only, always fitted. */
+		/** 'all': ruler, picture, take sound and song lanes. 'picture': ruler and picture only (Sound's row), zoomed by keys drawn elsewhere up to SOUND_MAX_ZOOM. */
 		rows?: 'all' | 'picture';
 		/** The cut's frame rate: the ruler counts these frames and trims land on them. */
 		fps?: number;
@@ -146,14 +149,16 @@
 	const total = $derived(lengths.reduce((sum, length) => sum + length, 0));
 	// Freeze the layout mid-gesture so blocks don't slide under the pointer.
 	const scale = $derived(gesture && gesture.kind !== 'seek' ? gesture.scale : (width * zoom) / Math.max(1, total));
-	const maxZoom = $derived(rows === 'picture' ? 1 : Math.max(1, (MAX_PX_PER_S * Math.max(1, total)) / width));
+	/** Sound's picture row zooms with its audio lanes, which draw whole waveforms, so it stops well short of Picture's. */
+	const SOUND_MAX_ZOOM = 12;
+	const maxZoom = $derived(Math.max(1, Math.min(rows === 'picture' ? SOUND_MAX_ZOOM : Infinity, (MAX_PX_PER_S * Math.max(1, total)) / width)));
 	$effect(() => { zoomMax = maxZoom; });
 	// A zoom asked for from outside (the keys drawn elsewhere) counts as the operator's own.
 	let lastZoom = 1;
 	$effect(() => { if (Math.abs(zoom - lastZoom) > 1e-6 && untrack(() => clips.length)) zoomTouched = true; lastZoom = zoom; });
 	// A long cut opens readable, until the operator picks a zoom themselves.
 	$effect(() => {
-		if (rows === 'picture') { zoom = 1; return; }
+		if (rows === 'picture') return;
 		if (zoomTouched || !clips.length) return;
 		zoom = lastZoom = Math.min(maxZoom, Math.max(1, (clips.length * OPEN_CLIP_PX) / width));
 	});
@@ -172,9 +177,18 @@
 		requestAnimationFrame(() => (view.scrollLeft = Math.max(0, time * nextScale - offset)));
 	}
 
+	// A scroll asked for from outside (Sound's lanes, by setting viewX) moves the scroller; it reads back clamped.
+	$effect(() => {
+		const x = viewX;
+		const view = untrack(() => scroller);
+		if (!view || Math.abs(view.scrollLeft - x) < 0.5) return;
+		view.scrollLeft = x;
+		viewX = scrollX = view.scrollLeft;
+	});
+
 	function wheel(event: WheelEvent) {
 		// ⌘/Ctrl + wheel, and a trackpad pinch (which arrives as Ctrl + wheel), zoom; plain wheel scrolls.
-		if (!(event.ctrlKey || event.metaKey) || rows === 'picture') return;
+		if (!(event.ctrlKey || event.metaKey)) return;
 		event.preventDefault();
 		setZoom(zoom * Math.exp(-event.deltaY * 0.01), event.clientX);
 	}
@@ -335,7 +349,7 @@
 			</div>
 		{/if}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div bind:this={scroller} class="scroller" onwheel={wheel} onscroll={() => (scrollX = scroller?.scrollLeft ?? 0)}>
+		<div bind:this={scroller} class="scroller" onwheel={wheel} onscroll={() => (viewX = scrollX = scroller?.scrollLeft ?? 0)}>
 		<div class="content" style:width={`${Math.max(width, Math.max(total, extent) * scale)}px`}>
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div bind:this={host} class={['lanes', alt && 'alt']} onpointerdown={lanesDown}>
@@ -452,7 +466,8 @@
 	.scroller { min-width: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: oklch(.271 .004 70) transparent; }
 	.content { position: relative; }
 	.lanes { position: relative; display: flex; flex-direction: column; gap: 3px; }
-	.pic { position: relative; height: 120px; }
+	/* Sound (#134) sets a slimmer picture lane through --pic-h; Picture keeps 120. */
+	.pic { position: relative; height: var(--pic-h, 120px); }
 	.clip { position: absolute; top: 0; bottom: 0; z-index: 1; overflow: hidden; border-radius: 4px; background: var(--color-raised); cursor: grab; }
 	.clip:active { cursor: grabbing; }
 	.clip .strip { position: absolute; inset: 0; opacity: 0.55; pointer-events: none; }
