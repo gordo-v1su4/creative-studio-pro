@@ -45,3 +45,6 @@ app-settings.json.*.tmp
 
 # Live chat cost ledger (local, per machine)
 data/live-chat-ledger.json
+
+# The operator's personal details the pre-commit hook keeps out of this public repo (one per line).
+.personal-markers

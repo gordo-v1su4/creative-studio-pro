@@ -24,5 +24,8 @@
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "vercel-plugin@vercel-vercel-plugin": false
   }
 }

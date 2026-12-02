@@ -1,8 +1,10 @@
 name: CSP CI
-# Paused 2026-10-23 at the operator's request: manual runs only (Actions → CSP CI → Run workflow).
-# To turn it back on, restore the `push:` and `pull_request:` triggers.
+# Pushes don't run it (paused 2026-10-23 at the operator's request). A pull request into main does (retro
+# 2026-12-02), so a red test shows on the release PR before the merge, not first in the deploy job after it.
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 jobs:
   verify:
     strategy:
