@@ -6,7 +6,7 @@
 	 */
 	import { onMount } from 'svelte';
 
-	type Account = { account: string | null; plan: string | null; credits: number | null; raw?: string };
+	type Account = { account: string | null; plan: string | null; credits: number | null; monthly_limit: number | null };
 	type Status =
 		| { state: 'disconnected' }
 		| { state: 'signed_out'; message: string }
@@ -76,7 +76,7 @@
 			case 'error': return status.message;
 			case 'connected': {
 				const a = status.account;
-				const parts = [a.account ?? 'Suno', a.plan, a.credits !== null ? `${credits(a.credits)} credits` : a.raw ?? 'credits unknown'].filter(Boolean);
+				const parts = [a.account ?? 'Suno', a.plan, a.credits !== null ? `${credits(a.credits)} credits left` : 'credits unknown'].filter(Boolean);
 				return parts.join(' · ');
 			}
 		}

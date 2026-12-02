@@ -2,8 +2,11 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import tools from '../fixtures/suno/tools.json';
+import accountMe from '../fixtures/suno/account-me.json';
+import accountUsage from '../fixtures/suno/account-usage.json';
 import {
-	finishSunoSignIn, NEEDS_SIGN_IN, openSunoSession, readBilling, startSunoSignIn, SUNO_READ_TOOLS, SUNO_SCOPE,
+	finishSunoSignIn, NEEDS_SIGN_IN, openSunoSession, readAccount, startSunoSignIn, SUNO_READ_TOOLS, SUNO_SCOPE,
 	SunoAuthStore, SunoOAuthProvider, sunoRedirect, sunoStatus
 } from '$lib/server/suno';
 
@@ -129,15 +132,44 @@ describe('Suno status', () => {
 	});
 });
 
-describe('Suno billing answer', () => {
-	test('reads credits, plan and account from the usual field names', () => {
-		expect(readBilling({ credits: 2500, plan: 'Premier', email: 'a@b.c' })).toEqual({ account: 'a@b.c', plan: 'Premier', credits: 2500 });
-		expect(readBilling({ total_credits_left: '120', subscription: { plan: 'Pro' } })).toEqual({ account: null, plan: 'Pro', credits: 120 });
+describe('Suno tools, as captured live (tests/fixtures/suno)', () => {
+	const byName = new Map(tools.tools.map((tool) => [tool.name, tool]));
+
+	test('every tool has a name and an object input schema', () => {
+		expect(tools.tools.length).toBeGreaterThan(0);
+		for (const tool of tools.tools) {
+			expect(tool.name).toMatch(/^[a-z0-9-]+$/);
+			expect((tool.inputSchema as { type?: string }).type).toBe('object');
+		}
 	});
-	test('keeps Suno’s own words when it finds no number', () => {
-		expect(readBilling('You have plenty')).toEqual({ account: null, plan: null, credits: null, raw: 'You have plenty' });
+
+	test('the app may call only the two account reads, and both exist and take no arguments', () => {
+		expect([...SUNO_READ_TOOLS].sort()).toEqual(['account-me', 'account-usage']);
+		for (const name of SUNO_READ_TOOLS) {
+			const tool = byName.get(name);
+			expect(tool).toBeDefined();
+			expect(Object.keys((tool!.inputSchema as { properties?: object }).properties ?? {})).toEqual([]);
+		}
 	});
-	test('only billing-credits may be called', () => {
-		expect([...SUNO_READ_TOOLS]).toEqual(['billing-credits']);
+
+	test('the spending tools Score 2 needs are there, and none of them may be called yet', () => {
+		for (const name of ['audio-create', 'audio-extensions-create', 'audio-wait', 'audio-retrieve', 'audio-download', 'library-list']) {
+			expect(byName.has(name)).toBe(true);
+			expect(SUNO_READ_TOOLS.has(name)).toBe(false);
+		}
+		const create = byName.get('audio-create')!.inputSchema as { properties: Record<string, unknown> };
+		for (const field of ['style', 'lyrics', 'negative_style', 'instrumental', 'title', 'model']) expect(create.properties).toHaveProperty(field);
+	});
+
+	test('billing-credits, named by another client, is not a Suno tool', () => {
+		expect(byName.has('billing-credits')).toBe(false);
+	});
+
+	test('the account line reads handle, plan and credits from the captured answers', () => {
+		expect(readAccount(accountMe, accountUsage)).toEqual({ account: '@gordogonzalez', plan: 'Premier Plan', credits: 4285, monthly_limit: 10000 });
+	});
+
+	test('an answer without those fields gives an empty line, not a guess', () => {
+		expect(readAccount({}, 'text')).toEqual({ account: null, plan: null, credits: null, monthly_limit: null });
 	});
 });

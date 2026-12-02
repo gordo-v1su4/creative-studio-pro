@@ -14,14 +14,14 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
  * (`/opt/creative-studio-pro/suno` → `/home/bun/.config/suno`, mode 700, file 600), never in git or the image.
  *
  * Score 1 spends nothing: the sign-in asks only for read scopes, and the only tool the app may call is
- * `billing-credits` (read only). Spending tools come with their own scope and price check in Score 2.
+ * `account-me` and `account-usage` (both read only, no arguments). Spending tools come with their own scope and price check in Score 2.
  */
 
 export const SUNO_MCP_URL = 'https://api.suno.com/mcp';
 /** Read scopes only. `credits:spend` and `download` are Score 2's; `create:read` is not a Suno scope (2026-12-02). */
 export const SUNO_SCOPE = 'api:v0 profile:read library:read offline_access';
 /** Tools the app may call. Anything else (audio-create and the other spending tools) is refused before it is sent. */
-export const SUNO_READ_TOOLS = new Set(['billing-credits']);
+export const SUNO_READ_TOOLS = new Set(['account-me', 'account-usage']);
 export const NEEDS_SIGN_IN = 'Suno needs signing in again';
 
 /** The sign-in folder: `~/.config/suno` (in the container, `/home/bun/.config/suno`, the bind mount). */
@@ -253,34 +253,32 @@ export function toolPayload(result: ToolResult): unknown {
 }
 
 export interface SunoAccount {
-	/** The account's name or email, when Suno says it. */
+	/** The suno.com handle, as `@handle`. */
 	account: string | null;
 	plan: string | null;
+	/** Song-generation credits left. */
 	credits: number | null;
-	/** Suno's own wording, when the answer had no field the app knows. */
-	raw?: string;
+	/** Credits a month on the plan, when Suno says. */
+	monthly_limit: number | null;
 }
 
-/** Reads the account and credit balance out of `billing-credits`' answer. */
-export function readBilling(payload: unknown): SunoAccount {
-	const record = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
-	const pick = (...keys: string[]): unknown => {
-		for (const key of keys) {
-			const value = key.split('.').reduce<unknown>((at, part) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[part] : undefined), record);
-			if (value !== undefined && value !== null && value !== '') return value;
-		}
-		return undefined;
-	};
-	const creditsValue = pick('credits', 'credits_left', 'total_credits_left', 'remaining_credits', 'balance', 'credit_balance');
-	const credits = typeof creditsValue === 'number' ? creditsValue : typeof creditsValue === 'string' && creditsValue.trim() !== '' && Number.isFinite(Number(creditsValue)) ? Number(creditsValue) : null;
-	const planValue = pick('plan', 'plan_name', 'subscription.plan', 'subscription_type', 'tier');
-	const accountValue = pick('email', 'account', 'username', 'handle', 'display_name', 'user.email', 'user.handle');
-	const text = typeof payload === 'string' ? payload : null;
+const asRecord = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' ? (value as Record<string, unknown>) : {});
+const asNumber = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
+/**
+ * The account line from `account-me` (`{ handle, display_name, ... }`) and `account-usage`
+ * (`{ suno_account: { credits_remaining, monthly_limit, plan: { name } } }`), as captured on 2026-12-02.
+ */
+export function readAccount(me: unknown, usage: unknown): SunoAccount {
+	const profile = asRecord(me);
+	const account = asRecord(asRecord(usage).suno_account);
+	const handle = typeof profile.handle === 'string' ? profile.handle : typeof profile.display_name === 'string' ? profile.display_name : null;
+	const plan = asRecord(account.plan).name;
 	return {
-		account: typeof accountValue === 'string' ? accountValue : null,
-		plan: typeof planValue === 'string' ? planValue : planValue && typeof planValue === 'object' && typeof (planValue as { name?: unknown }).name === 'string' ? (planValue as { name: string }).name : null,
-		credits,
-		...(credits === null && text ? { raw: text.slice(0, 300) } : {})
+		account: handle ? `@${handle}` : null,
+		plan: typeof plan === 'string' ? plan : null,
+		credits: asNumber(account.credits_remaining),
+		monthly_limit: asNumber(account.monthly_limit)
 	};
 }
 
@@ -297,7 +295,7 @@ export async function sunoStatus(store: SunoAuthStore, origin: string, fetchFn?:
 	let session: SunoSession | null = null;
 	try {
 		session = await openSunoSession(store, origin, fetchFn);
-		return { state: 'connected', account: readBilling(await session.callReadTool('billing-credits')) };
+		return { state: 'connected', account: readAccount(await session.callReadTool('account-me'), await session.callReadTool('account-usage')) };
 	} catch (cause) {
 		if (cause instanceof SunoError && cause.needsSignIn) {
 			// Keep the signed-out mark even when the SDK dropped the tokens without saying why.

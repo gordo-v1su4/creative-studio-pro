@@ -1,0 +1,35 @@
+{
+  "allowed_models": [
+    "v6-mini",
+    "v6",
+    "v6-wild"
+  ],
+  "features": [
+    "generate.simple",
+    "generate.cover",
+    "generate.extend",
+    "audio.upload",
+    "audio.download",
+    "controls.advanced",
+    "speech",
+    "audio.midi",
+    "voices",
+    "generate.stems",
+    "generate.mashup",
+    "generate.custom"
+  ],
+  "metered_features": {},
+  "suno_account": {
+    "cancel_on": null,
+    "credits_remaining": 4285,
+    "download_credits_remaining": 52,
+    "monthly_limit": 10000,
+    "monthly_usage": 6345,
+    "plan": {
+      "name": "Premier Plan",
+      "period": "year"
+    },
+    "renews_on": "2027-03-02T22:13:37Z",
+    "visuals_credits_remaining": 20450
+  }
+}

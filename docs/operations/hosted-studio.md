@@ -208,10 +208,10 @@ no generation plan on the account yet, so there is no API key and no env variabl
 **Connect Suno.** The Score line says "Suno is not connected" until the first sign-in. **Connect Suno** registers the
 app with Suno (dynamic client registration, a public client with PKCE S256), opens Suno's sign-in in a new tab, and
 Suno sends the browser back to `/api/suno/callback` on the same origin, which finishes it. The callback sits behind
-the studio sign-in like every route. The line then shows the account, plan and credits (`billing-credits`, read
-only), and **Refresh** reads them again. The sign-in asks only for `api:v0 profile:read library:read offline_access`
+the studio sign-in like every route. The line then shows the account, plan and credits (`account-me` and
+`account-usage`, both read only), and **Refresh** reads them again. The sign-in asks only for `api:v0 profile:read library:read offline_access`
 (`create:read` is not a Suno scope); `credits:spend` and `download` come with the score request in Score 2. The only
-tool the app may call is `billing-credits`; anything else is refused before it is sent.
+tools the app may call are `account-me` and `account-usage`; anything else is refused before it is sent.
 
 **Where the sign-in lives.** One file, `suno.json` (the registered client, the tokens, a sign-in in progress), in
 `~/.config/suno` (mode 700, file 600). On the App VM `compose.yaml` mounts `/opt/creative-studio-pro/suno/` (owner
@@ -231,8 +231,8 @@ own), and the VM's sign-in is its own: never copy a workstation's `suno.json` to
 and the line offers **Sign in again**, which is the same Connect.
 
 **Tool schemas.** `bun scripts/suno-capture-tools.ts` (after Connect on a workstation) saves the live tool list into
-`tests/fixtures/suno/tools.json` and the `billing-credits` answer into `billing-credits.json`; it calls only
-`initialize`, `tools/list` and `billing-credits`. Check the billing file for personal details before committing.
+`tests/fixtures/suno/tools.json` and the `account-usage` answer into `account-usage.json`; it calls only
+`initialize`, `tools/list` and `account-usage`. Check that file for personal details before committing.
 
 ## Project data is separate from a code release
 
