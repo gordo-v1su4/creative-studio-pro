@@ -248,7 +248,7 @@
 <style>
 	.code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
 	/* A sound lane grows into the room the step has left (#134), between its own height and 88px. */
-	.mrow { display: flex; min-height: var(--lane-h, 22px); max-height: 88px; flex: 1 1 var(--lane-h, 22px); flex-wrap: wrap; align-items: stretch; gap: 3px 10px; }
+	.mrow { display: flex; min-height: var(--lane-h, 22px); max-height: 68px; flex: 1 1 var(--lane-h, 22px); flex-wrap: wrap; align-items: stretch; gap: 3px 10px; }
 	.mrow > .mh { align-self: center; }
 	/* A lane's header (#134, operator): its name on top, then On, the fader and the level under it, so the column is narrow
 	   and the lanes start further left. */

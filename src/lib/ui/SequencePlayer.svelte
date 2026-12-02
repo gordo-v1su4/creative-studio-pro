@@ -1712,7 +1712,8 @@
 	 * the ruler, markers and picture lane, every sound lane and every settings row put their names in it, and their
 	 * lanes and controls all start on the same line after it. Nothing sits in the column that isn't a row's name.
 	 */
-	.docked.mixd { --head: 148px; --pic-h: 44px; --lane-h: 46px; }
+	/* The picture is the tallest lane (operator, #134); audio lanes grow to fill but stop below it. */
+	.docked.mixd { --head: 148px; --pic-h: 80px; --lane-h: 46px; }
 	.docked.mixd .transport { padding: 6px 14px 2px; }
 	.docked.mixd .deck { flex: 1; min-height: 0; }
 	.docked.mixd .mix { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
