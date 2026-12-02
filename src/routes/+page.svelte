@@ -1412,6 +1412,8 @@
 	}
 
 	function scheduleLayoutSave() {
+		// A pulled copy (#123) is read-only: panning and moving cards there is kept for this visit only.
+		if (pulledCopy) return;
 		if (layoutSaveTimer) clearTimeout(layoutSaveTimer);
 		layoutSaveTimer = setTimeout(() => void persistLayout(), 600);
 	}
