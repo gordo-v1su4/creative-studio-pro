@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getGateway, getProjectRoot } from '$lib/server/config';
+import { getGateway, getProjectMedia, getProjectStore } from '$lib/server/config';
 import { syncBriefToRules } from '$lib/server/brief';
 import { commandStatus } from '$lib/server/http';
 import { authenticateOperator } from '$lib/server/operator-auth';
@@ -17,8 +17,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	if (!outcome.ok) return json(outcome, { status: commandStatus(outcome.error) });
 	// The rules file is the source the Agent and the linter read: tone and must-nots go there too.
 	const saved = outcome.data.brief_state.versions.at(-1);
-	const rulesFile = saved ? await syncBriefToRules(getProjectRoot(), params.projectId, saved).catch(() => null) : null;
-	return json({ ...outcome, rules_file: rulesFile });
+	const rulesFile = saved ? await syncBriefToRules(getProjectMedia(), params.projectId, saved).catch(() => null) : null;
+	// Writing the rules file into the studio store moved the project on (#124): answer with where it is now.
+	const current = rulesFile ? await getProjectStore().readProject(params.projectId) : null;
+	return json({ ...outcome, data: current ?? outcome.data, rules_file: rulesFile });
 };
 
 export const POST: RequestHandler = async ({ params, request }) => {

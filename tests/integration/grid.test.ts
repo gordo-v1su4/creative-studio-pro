@@ -10,6 +10,7 @@ import { gridChunks, gridPrompt } from '../../src/lib/domain/grid';
 import { quoteGrids, sendGrid, settleGrid, type GridDeps } from '../../src/lib/server/grid';
 import type { StoryCard } from '../../src/lib/domain/schemas';
 import type { GenerationStatus } from '../../src/lib/server/higgsfield';
+import { testStudio } from '../helpers/media-copy';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -47,7 +48,7 @@ async function setup(prompts: string[]) {
 	const calls: string[] = [];
 	let status: GenerationStatus = 'queued';
 	const deps: GridDeps = {
-		store, gateway, projectRoot: root,
+		store, gateway, projectRoot: root, ...testStudio(root),
 		images: { estimate: async () => ({ credits: 4 }), submit: async () => { calls.push('submit'); return { job_id: 'job-grid-1' }; }, status: async () => ({ status, url: status === 'completed' ? 'https://files.test/grid.png' : undefined }) },
 		splitter: { split: async () => { throw new Error('unused'); }, splitGrid: async (_file, rows, cols) => ({ panels: Array.from({ length: rows * cols }, (_, i) => ({ index: i + 1, label: `${i + 1}` })), download: async () => new Uint8Array([255, 216, 255]) }) },
 		download: async () => new Uint8Array([137, 80, 78, 71]), probe: async () => ({ width: 1280, height: 720 }),

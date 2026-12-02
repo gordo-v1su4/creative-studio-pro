@@ -1,9 +1,8 @@
 import { json } from '@sveltejs/kit';
-import { join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
-import { getCaptionGateway, getGateway, getProjectRoot, getProjectStore, getReferenceCacheDir, getReferenceFileDeps, getSeriesStore, resolveProjectModel } from '$lib/server/config';
+import { getCaptionGateway, getGateway, getProjectMedia, getProjectStore, getReferenceCacheDir, getReferenceFileDeps, getSeriesStore, resolveProjectModel } from '$lib/server/config';
 import { castSeries, headshotOf, projectRegulars, sheetFiles } from '$lib/server/caption-cast';
 import { reviewRoomReferenceFiles } from '$lib/server/reference-files';
 import { commandStatus } from '$lib/server/http';
@@ -23,10 +22,9 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (!project) return fail(404, 'Project not found');
 	const take = project.production.assets.find((asset) => asset.asset_id === body.data.take_id);
 	if (!take || take.kind === 'audio') return fail(404, 'That take is not a picture or video of this project');
-	const files = resolve(join(getProjectRoot(), projectId.data, 'files'));
-	const prefix = `/api/projects/${projectId.data}/files/`;
-	const file = take.url.startsWith(prefix) ? resolve(join(files, decodeURIComponent(take.url.slice(prefix.length)))) : null;
-	if (!file || !file.startsWith(files + sep)) return fail(400, `${take.name} is not stored in the project folder`);
+	// Wherever its bytes are (#124): a working copy of the take.
+	const file = await getProjectMedia().local(projectId.data, take.url, project);
+	if (!file) return fail(400, `${take.name} is not stored with the project`);
 
 	let tags;
 	try {

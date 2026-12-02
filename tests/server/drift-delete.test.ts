@@ -7,6 +7,7 @@ import { ReviewRoomError, type ChangeFeed, type ReviewRoomClient } from '../../s
 import type { Project } from '../../src/lib/domain/schemas';
 import { deleteSheet } from '../../src/lib/server/drift';
 import { sheetFiles } from '../../src/lib/server/caption-cast';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * #120 (ADR 0012 as amended 2026-12-01): "Delete" on a Review Room sheet no Notion reference uses. What is not in
@@ -56,7 +57,7 @@ async function setup(client: ReviewRoomClient | null, files: SeriesRecord['refer
 	};
 	await series.write(record);
 	const project = { project_id: 'p-tr110', title: 'TR110', series: { series_id: 'ser1' }, production: {} } as unknown as Project;
-	return { deps: { projectRoot: join(root, 'projects'), series, client }, project, series };
+	return { deps: { projectRoot: join(root, 'projects'), media: testMedia(join(root, 'projects')), series, client }, project, series };
 }
 
 const lucianFile = { asset_id: 'a-vale', version_id: 'v-a-vale', version: 1, code: 'BLR_REF_CHR_LUCIAN_VALE', file_name: 'Lucian Vale.png', mime_type: 'image/png', width: 2048, height: 1152, uploaded_at: '2026-11-01T00:00:00.000Z' };

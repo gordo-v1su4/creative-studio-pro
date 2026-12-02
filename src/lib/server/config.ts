@@ -41,6 +41,7 @@ import { createStudioStore, type StudioStore } from '$lib/server/studio-store';
 import { createDerivedMaker, derivedFolderOf, isVideoKey, type DerivedMaker } from '$lib/server/studio-derived';
 import { workingCopy } from '$lib/server/take-intake';
 import { createFileLocator, createVersionMediaCache, type ProjectFileDeps } from '$lib/server/project-files';
+import { createProjectMedia, type ProjectMedia } from '$lib/server/project-media';
 import { normalizeReferenceSheet } from '$lib/server/reference-sheet';
 
 /**
@@ -234,6 +235,7 @@ export function getEditorDeps(): EditorDeps {
 		readProject: (id) => getProjectStore().readProject(id),
 		gateway: getGateway(),
 		projectRoot: root,
+		media: getProjectMedia(),
 		burn: burnCounterCut,
 		clip: clipTake,
 		readPrompt: () => readFile(joinPath(process.cwd(), 'prompts', 'editor.md'), 'utf8'),
@@ -274,7 +276,7 @@ export async function getPrepDeps(): Promise<PrepDeps> {
 		images: bin ? createHiggsfieldImages(cliRunner(bin)) : null, download: animate.download,
 		agent: async (project) => { const resolved = await resolveProjectModel(project); return resolved.ok ? createOpenAICompatibleClient(resolved.connection) : null; },
 		references: getReferenceFileDeps(), notion: token ? createNotionApi(token) : null, stamp: uvStamper(process.cwd()), scaleCheck: uvScaleCheck(process.cwd()),
-		studio: getStudioStore(), testCopy: isTestCopy(),
+		studio: getStudioStore(), testCopy: isTestCopy(), media: getProjectMedia(),
 		prepareReference: prepareReferenceVariants, normalizeSheet: normalizeReferenceSheet
 	};
 }
@@ -288,7 +290,7 @@ export async function getGridDeps(): Promise<GridDeps> {
 		images: bin ? createHiggsfieldImages(cliRunner(bin)) : null,
 		splitter: env.CSP_SPLITTER_URL ? createSplitter({ url: env.CSP_SPLITTER_URL, pin: env.SPLITTER_APP_ACCESS_PIN || null }) : null,
 		studio: getStudioStore(), testCopy: isTestCopy(), derive: makeDerived,
-		download: animate.download, probe: probeMedia, referenceFiles: animate.referenceFiles
+		download: animate.download, probe: probeMedia, referenceFiles: animate.referenceFiles, media: getProjectMedia()
 	};
 }
 
@@ -321,7 +323,7 @@ export async function getPushDeps(): Promise<PushDeps | null> {
 	return {
 		store: getProjectStore(), gateway: getGateway(), series: getSeriesStore(), projectRoot: getProjectRoot(),
 		client: createReviewRoomClient(config), probe: probeMedia,
-		studio: getStudioStore(),
+		studio: getStudioStore(), media: getProjectMedia(),
 		poster: (input, output) => runFfmpeg(['-y', '-i', input, '-frames:v', '1', '-vf', 'scale=min(1280\\,iw):-2', '-q:v', '3', output])
 	};
 }
@@ -347,6 +349,7 @@ export async function getAnimateDeps(): Promise<AnimateDeps> {
 		gateway: getGateway(),
 		store: getProjectStore(),
 		projectRoot: getProjectRoot(),
+		media: getProjectMedia(),
 		generator: getVideoGenerator(),
 		probe: probeMedia,
 		referenceFiles: (() => { const refs = getReferenceFileDeps(); return refs ? reviewRoomReferenceFiles(refs) : undefined; })(),
@@ -373,6 +376,18 @@ export function getStudioStore(): StudioStore | null {
 /** A copy that is not Hosted Studio (no sign-in gateway in front) is a test copy: it writes under the store's `tests/`. */
 export function isTestCopy(): boolean {
 	return env.CSP_REQUIRE_GATEWAY !== '1';
+}
+
+let projectMedia: ProjectMedia | null = null;
+/** Every server tool's project files (#124): read wherever their bytes are, written to the studio store, never files/. */
+export function getProjectMedia(): ProjectMedia {
+	if (projectMedia) return projectMedia;
+	const reviewRoom = getReviewRoomConfig();
+	const client = reviewRoom && createReviewRoomClient(reviewRoom);
+	return (projectMedia = createProjectMedia({
+		projectRoot: getProjectRoot(), studio: getStudioStore(), test: isTestCopy(), projects: getProjectStore(),
+		versionMedia: client ? (id) => client.versionMedia(id) : null, derive: makeDerived
+	}));
 }
 
 let projectFileDeps: ProjectFileDeps | null = null;

@@ -1,3 +1,5 @@
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { ProjectStore } from '$lib/adapters/project-store';
@@ -8,6 +10,7 @@ import { isSlateId } from '$lib/domain/slate';
 import { programElapsed } from '$lib/media/speed-curve';
 import { prepareMix } from '$lib/server/sound';
 import { runQc, type QcInput } from '$lib/server/qc';
+import type { ProjectMedia } from './project-media';
 
 type Failure = { ok: false; status: number; message: string };
 
@@ -38,15 +41,15 @@ export function qcEntries(project: Project, locked: Pick<CutVersion, 'entries'>,
 
 /** Everything a QC run of this version needs except the file and where its output goes. */
 export async function qcInputFor(
-	deps: { store: ProjectStore; projectRoot: string }, projectId: string, cutId: string, version: number
-): Promise<({ ok: true; project: Project; plan: SoundPlan; files: string; prefix: string; local: (url: string) => string | null; base: Omit<QcInput, 'file' | 'outDir'> }) | Failure> {
+	deps: { store: ProjectStore; projectRoot: string; media: ProjectMedia }, projectId: string, cutId: string, version: number
+): Promise<({ ok: true; project: Project; plan: SoundPlan; prefix: string; local: (url: string) => string | null; base: Omit<QcInput, 'file' | 'outDir'> }) | Failure> {
 	const prepared = await prepareMix(deps, projectId, cutId, version);
 	if (!prepared.ok) return prepared;
-	const { project, cut, locked, plan, files, prefix, local, mix } = prepared;
+	const { project, cut, locked, plan, prefix, local, mix } = prepared;
 	const { entries, planned_s } = qcEntries(project, locked, local);
 	const musicFile = cut.music && !plan.layers.music.mute ? local(cut.music.url) : null;
 	return {
-		ok: true, project, plan, files, prefix, local,
+		ok: true, project, plan, prefix, local,
 		base: { fps: EXPORT_FPS, entries, planned_s, crossfade_s: plan.crossfade_s, take_muted: plan.layers.take.mute, music: musicFile ? { file: musicFile, sections: cut.music!.sections, pieces: mix.music?.pieces } : null }
 	};
 }
@@ -54,23 +57,33 @@ export async function qcInputFor(
 /**
  * Run the QC report on a version's render and save it on the version's sound plan:
  * the export's MP4 by default, or any rendered cut that is a project file (an exact-mix
- * playback cut made outside Export). Output lands beside the export, or in files/qc/.
+ * playback cut made outside Export). Output lands beside the export, or in qc/, in the studio store (#124).
  */
 export async function qcCut(
-	deps: { gateway: ProjectCommandGateway; store: ProjectStore; projectRoot: string },
+	deps: { gateway: ProjectCommandGateway; store: ProjectStore; projectRoot: string; media: ProjectMedia },
 	projectId: string, cutId: string, version: number, options: { url?: string; asr?: boolean } = {}
 ): Promise<{ ok: true; project: Project; report: QcReport } | Failure> {
 	const input = await qcInputFor(deps, projectId, cutId, version);
 	if (!input.ok) return input;
-	const { project, plan, files, prefix, local } = input;
+	const { project, plan, prefix, local } = input;
 	const url = options.url ?? plan.export?.mp4;
 	if (!url) return { ok: false, status: 400, message: 'Export the cut first, or name a rendered cut to check' };
-	const file = local(url);
+	const file = local(url) ?? await deps.media.local(projectId, url, project);
 	if (!file) return { ok: false, status: 400, message: 'The render is not a file in the project' };
 	const fromExport = !options.url || options.url === plan.export?.mp4;
 	const sub = fromExport && plan.export ? decodeURIComponent(plan.export.mp4.slice(prefix.length)).split('/').slice(0, -1).join('/') : `qc/${cutId.slice(-8)}-v${version}`;
-	const report = await runQc({ ...input.base, file, label: url, outDir: join(files, sub), sheetUrl: `${prefix}${sub.split('/').map(encodeURIComponent).join('/')}/qc-sheet.jpg`, asr: options.asr });
-	const saved = await deps.gateway.setSoundPlan({ command: 'set_sound_plan', project_id: projectId, expected_version: project.version, cut_id: cutId, version, plan: { ...plan, qc: report } });
+	const outDir = await mkdtemp(join(tmpdir(), 'csp-qc-'));
+	let report: QcReport;
+	try {
+		report = await runQc({ ...input.base, file, label: url, outDir, sheetUrl: `${prefix}${sub.split('/').map(encodeURIComponent).join('/')}/qc-sheet.jpg`, asr: options.asr });
+		const written = await readdir(outDir);
+		await deps.media.putAll(projectId, await Promise.all(written.map(async (name) => ({ path: `${sub}/${name}`, bytes: new Uint8Array(await readFile(join(outDir, name))) }))));
+	} finally {
+		await rm(outDir, { recursive: true, force: true });
+	}
+	// Putting the report moved the project on; save against where it is now.
+	const current = (await deps.store.readProject(projectId)) ?? project;
+	const saved = await deps.gateway.setSoundPlan({ command: 'set_sound_plan', project_id: projectId, expected_version: current.version, cut_id: cutId, version, plan: { ...plan, qc: report } });
 	if (!saved.ok) return { ok: false, status: 409, message: saved.error.message };
 	return { ok: true, project: saved.data, report };
 }

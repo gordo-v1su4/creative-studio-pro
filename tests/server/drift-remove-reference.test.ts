@@ -8,6 +8,7 @@ import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
 import type { NotionApi } from '../../src/lib/server/notion';
 import { readPrep, prepView } from '../../src/lib/server/prep';
 import { removeReference } from '../../src/lib/server/drift';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Prep look 4 (GitHub #59 / V1S-537): "Remove reference…" moves its Notion References page to Notion's Trash first,
@@ -57,7 +58,7 @@ async function setup(notion: NotionApi | null) {
 	await series.write(record);
 	const project = (await store.readProject(created.data.project_id))!;
 	await writeFile(join(projectRoot, project.project_id, 'prep.json'), JSON.stringify({ schema_version: 1, props: ['Red vial'], custom_entries: [{ kind: 'location', name: 'Campus gym', reference_page_id: 'r-gym' }], entries: { 'r-gym': { prompt: 'gym prompt' }, 'r-mara': { prompt: 'mara prompt' } } }));
-	return { deps: { store, projectRoot, series, notion }, project, series };
+	return { deps: { store, projectRoot, media: testMedia(projectRoot), series, notion }, project, series };
 }
 
 const keys = async (deps: Awaited<ReturnType<typeof setup>>['deps'], project: Awaited<ReturnType<typeof setup>>['project']) => {

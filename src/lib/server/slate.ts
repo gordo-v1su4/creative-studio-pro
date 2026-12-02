@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Project } from '$lib/domain/schemas';
 import { slateFor } from '$lib/domain/slate';
 import { runFfmpeg } from './ffmpeg';
+import type { ProjectMedia } from './project-media';
 
 /** Fonts tried in order: the hosted container's DejaVu, then common desktop fonts. */
 const FONTS = [
@@ -47,9 +49,10 @@ export function wrap(text: string, width: number, maxLines: number): string[] {
 
 /**
  * The slate video for a missing shot: 1920×1080, 24 fps, silent stereo track (so it joins any cut), the planned length,
- * and the shot's code, order, title and story beat as plain text. Cached under the project's files by its content.
+ * and the shot's code, order, title and story beat as plain text. Kept once per content as the project file
+ * `slates/<shot>-<hash>.mp4` in the studio store (#124); `file` is a working copy to read.
  */
-export async function ensureSlate(projectRoot: string, project: Project, cardId: string): Promise<{ file: string; name: string; url: string }> {
+export async function ensureSlate(media: ProjectMedia, project: Project, cardId: string): Promise<{ file: string; name: string; url: string }> {
 	const card = project.production.cards.find((entry) => entry.card_id === cardId);
 	if (!card) throw new Error(`Shot ${cardId} is not in this project`);
 	const slate = slateFor(project, card);
@@ -62,13 +65,13 @@ export async function ensureSlate(projectRoot: string, project: Project, cardId:
 	};
 	const hash = createHash('sha256').update(JSON.stringify([lines, slate.duration_s, 1])).digest('hex').slice(0, 16);
 	const name = `${cardId}-${hash}.mp4`;
-	const folder = join(projectRoot, project.project_id, 'files', 'slates');
-	const file = join(folder, name);
-	const url = `/api/projects/${project.project_id}/files/slates/${encodeURIComponent(name)}`;
-	if (await exists(file)) return { file, name, url };
-	await mkdir(folder, { recursive: true });
+	const url = media.urlOf(project.project_id, `slates/${name}`);
+	const kept = await media.local(project.project_id, `slates/${name}`, project);
+	if (kept) return { file: kept, name, url };
 	const fontPath = await font();
 	if (!fontPath) throw new Error('No font found for the missing-shot card (looked for DejaVu Sans, Segoe UI and Arial)');
+	const folder = await mkdtemp(join(tmpdir(), 'csp-slate-'));
+	const file = join(folder, name);
 	const texts = Object.fromEntries(await Promise.all(Object.entries(lines).map(async ([key, text]) => {
 		const path = join(folder, `${hash}-${key}.txt`);
 		await writeFile(path, text, 'utf8');
@@ -91,8 +94,9 @@ export async function ensureSlate(projectRoot: string, project: Project, cardId:
 			'-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo`,
 			'-vf', filter, '-t', String(slate.duration_s), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
 			'-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', file]);
+		const put = await media.put(project.project_id, `slates/${name}`, new Uint8Array(await readFile(file)), 'video/mp4');
+		return { file: put.file, name, url: put.url };
 	} finally {
-		await Promise.all(Object.values(texts).map((path) => rm(path, { force: true })));
+		await rm(folder, { recursive: true, force: true });
 	}
-	return { file, name, url };
 }

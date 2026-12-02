@@ -7,8 +7,10 @@ import { cutFrameTimes, cutPointOf, cutSpoken, isCutAsk, isCutCard, isLookAsk, l
 import { applySetTakeTrim } from '../../src/lib/domain/takes';
 import { ConversationStore } from '../../src/lib/server/conversation-store';
 import { handleCut, handleLook, type LookDeps } from '../../src/lib/server/live-look';
-import { projectFile } from '../../src/lib/server/live-watch';
 import type { AgentModelClient, ModelImage } from '../../src/lib/server/model-provider';
+import { testMedia } from '../helpers/media-copy';
+/** A take's address as a path under the old files/ folder (the grab is faked, so the file need not exist). */
+const projectFile = (root: string, id: string, url: string) => { const path = testMedia(root).pathOf(id, url); return path ? join(root, id, 'files', path) : null; };
 
 /**
  * Live chat 13 (#101 / V1S-578): the Agent looks at the screen. "What's in this shot?" sends the frame on screen,

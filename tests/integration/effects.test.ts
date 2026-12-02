@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import { generateEffect, indexSfx, proposeEffects } from '../../src/lib/server/e
 import type { AgentModelClient } from '../../src/lib/server/model-provider';
 import type { SoundEffectGenerator } from '../../src/lib/server/higgsfield';
 import type { ProductionAsset, StoryCard } from '../../src/lib/domain/schemas';
+import { testMedia } from '../helpers/media-copy';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -38,7 +40,7 @@ async function setup() {
 	const cutId = cutsOf(p.data.production)[0].cut_id;
 	const locked = await gateway.handle({ command: 'lock_cut', project_id: id, expected_version: p.data.version, cut_id: cutId });
 	if (!locked.ok) throw new Error('lock failed');
-	return { root, projectRoot, sfx, store, gateway, id, cutId };
+	return { root, projectRoot, sfx, store, gateway, id, cutId, media: testMedia(projectRoot) };
 }
 
 const fakeAgent = (answer: unknown): AgentModelClient & { prompts: string[] } => {
@@ -53,20 +55,22 @@ describe('Agent effects pass (fake provider)', () => {
 	});
 
 	test('proposals land as suggestions on the version, copied into the project; generate picks come back as offers', async () => {
-		const { projectRoot, sfx, store, gateway, id, cutId } = await setup();
+		const { projectRoot, sfx, store, gateway, id, cutId, media } = await setup();
 		const agent = fakeAgent({ effects: [
 			{ moment_s: 2, sfx_id: 'FX/Whooshes/whoosh_fast.wav', reason: 'carry the cut' },
 			{ moment_s: 2, sfx_id: 'Loops/drum_loop_120.wav', reason: 'not an effect' },
 			{ moment_s: 2, generate: 'a deep sub drop', duration_s: 2, reason: 'nothing fits' }
 		] });
-		const result = await proposeEffects({ gateway, store, projectRoot }, agent, { projectId: id, cutId, version: 1, folder: sfx, rules: null });
+		const result = await proposeEffects({ gateway, store, projectRoot, media }, agent, { projectId: id, cutId, version: 1, folder: sfx, rules: null });
 		if (!result.ok) throw new Error(result.message);
 		expect(agent.prompts[0]).toContain('"moment_s": 2');
 		expect(agent.prompts[0]).not.toContain('drum_loop');
 		const effects = cutsOf(result.project.production)[0].versions![0].sound!.effects;
 		expect(effects).toHaveLength(1);
 		expect(effects[0]).toMatchObject({ name: 'whoosh_fast.wav', suggested: true, note: 'carry the cut' });
-		expect(await readdir(join(projectRoot, id, 'files', 'sound', 'sfx'))).toEqual(['FX__Whooshes__whoosh_fast.wav']);
+		// #124: the pick is a project file in the studio store, nothing under files/.
+		expect((await media.list(id, 'sound/sfx')).map((file) => file.name)).toEqual(['FX__Whooshes__whoosh_fast.wav']);
+		expect(existsSync(join(projectRoot, id, 'files'))).toBeFalse();
 		expect(result.offers).toEqual([{ moment_s: 2, prompt: 'a deep sub drop', duration_s: 2, at_s: 2, reason: 'nothing fits' }]);
 		expect(result.dropped).toEqual(['not in the effects folder: Loops/drum_loop_120.wav']);
 
@@ -75,20 +79,20 @@ describe('Agent effects pass (fake provider)', () => {
 		const v = cutsOf(result.project.production)[0].versions![0].sound!;
 		const keptSaved = await gateway.setSoundPlan({ command: 'set_sound_plan', project_id: id, expected_version: result.project.version, cut_id: cutId, version: 1, plan: { ...v, effects: [kept] } });
 		if (!keptSaved.ok) throw new Error(keptSaved.error.message);
-		const again = await proposeEffects({ gateway, store, projectRoot }, fakeAgent({ effects: [{ moment_s: 2, sfx_id: 'FX/Impacts/impact_heavy.wav', reason: 'hard cut' }] }), { projectId: id, cutId, version: 1, folder: sfx, rules: null });
+		const again = await proposeEffects({ gateway, store, projectRoot, media }, fakeAgent({ effects: [{ moment_s: 2, sfx_id: 'FX/Impacts/impact_heavy.wav', reason: 'hard cut' }] }), { projectId: id, cutId, version: 1, folder: sfx, rules: null });
 		if (!again.ok) throw new Error(again.message);
 		expect(cutsOf(again.project.production)[0].versions![0].sound!.effects.map((e) => [e.name, Boolean(e.suggested)])).toEqual([['whoosh_fast.wav', false], ['impact_heavy.wav', true]]);
 	});
 
 	test('generating an effect re-quotes, refuses a higher price before submitting, and adds the result kept', async () => {
-		const { projectRoot, store, gateway, id, cutId } = await setup();
+		const { projectRoot, store, gateway, id, cutId, media } = await setup();
 		const calls: string[] = [];
 		const generator = (credits: number): SoundEffectGenerator => ({
 			async estimate(r) { calls.push(`estimate ${r.duration_s}`); return { credits }; },
 			async submit() { calls.push('submit'); return { job_id: 'job12345' }; },
 			async status() { return { status: 'completed', url: 'https://cdn.example/fx/sub.mp3' }; }
 		});
-		const deps = { gateway, store, projectRoot, download: async () => new Uint8Array([1, 2, 3]), wait: async () => {} };
+		const deps = { gateway, store, projectRoot, media, download: async () => new Uint8Array([1, 2, 3]), wait: async () => {} };
 		const pricier = await generateEffect({ ...deps, generator: generator(1) }, { projectId: id, cutId, version: 1, prompt: 'a deep sub drop', duration_s: 2, at_s: 2, confirmed_credits: 0.5 });
 		expect(pricier.ok).toBeFalse();
 		expect(calls).toEqual(['estimate 2']);
@@ -98,6 +102,7 @@ describe('Agent effects pass (fake provider)', () => {
 		const effect = cutsOf(made.project.production)[0].versions![0].sound!.effects[0];
 		expect(effect).toMatchObject({ at_s: 2, note: 'generated: a deep sub drop' });
 		expect(effect.suggested).toBeUndefined();
-		expect(await readdir(join(projectRoot, id, 'files', 'sound', 'generated'))).toEqual(['job12345-a-deep-sub-drop.mp3']);
+		expect((await media.list(id, 'sound/generated')).map((file) => file.name)).toEqual(['job12345-a-deep-sub-drop.mp3']);
+		expect(await media.bytes(id, 'sound/generated/job12345-a-deep-sub-drop.mp3')).toEqual(new Uint8Array([1, 2, 3]));
 	});
 });

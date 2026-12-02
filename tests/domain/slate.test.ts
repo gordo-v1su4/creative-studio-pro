@@ -7,6 +7,8 @@ import { applyPushCut } from '../../src/lib/domain/cuts';
 import { playItemFor, slateAssetId, slateFor } from '../../src/lib/domain/slate';
 import { projectSchema, productionStateSchema, type Project } from '../../src/lib/domain/schemas';
 import { ensureSlate, wrap } from '../../src/lib/server/slate';
+import { memoryMedia } from '../helpers/media-copy';
+import { existsSync } from 'node:fs';
 
 const NOW = '2026-11-22T08:00:00.000Z';
 const card = (id: string, order: number, extra: object = {}) => ({ card_id: id, group_id: 'g', order, title: `Shot ${id}`, beat: `Kai ${id}`, purpose: 'Story', duration_ms: 2500, image_prompt: 'x', video_prompt: 'x', status: 'draft' as const, ...extra });
@@ -55,11 +57,15 @@ test('long text wraps on spaces into a fixed number of lines', () => {
 test('the text card is a 1080p video of the planned length with a silent track, made once per content', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'csp-slate-')); roots.push(root);
 	const p = project();
-	const first = await ensureSlate(root, p, 'b');
+	const { media, objects } = memoryMedia(root);
+	const first = await ensureSlate(media, p, 'b');
 	const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', first.file]).toString());
 	expect(Math.abs(Number(probe.format.duration) - 2.5)).toBeLessThan(0.1);
 	expect(probe.streams.map((s: { codec_type: string }) => s.codec_type).sort()).toEqual(['audio', 'video']);
 	expect(probe.streams.find((s: { codec_type: string }) => s.codec_type === 'video')).toMatchObject({ width: 1920, height: 1080 });
 	expect(first.url).toBe(`/api/projects/p1/files/slates/${first.name}`);
-	expect((await ensureSlate(root, p, 'b')).file).toBe(first.file);
+	expect((await ensureSlate(media, p, 'b')).file).toBe(first.file);
+	// #124: kept once, in the studio store; nothing under the project folder.
+	expect(objects.size).toBe(1);
+	expect(existsSync(join(root, 'p1'))).toBeFalse();
 }, 60_000);

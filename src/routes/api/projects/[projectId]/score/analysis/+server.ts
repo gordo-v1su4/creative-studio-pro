@@ -1,9 +1,8 @@
 import { json } from '@sveltejs/kit';
-import { join, resolve, sep } from 'node:path';
 import type { RequestHandler } from './$types';
 import type { CutMusic, Project } from '$lib/domain/schemas';
 import { idSchema } from '$lib/domain/schemas';
-import { getEssentia, getGateway, getProjectRoot, getProjectStore } from '$lib/server/config';
+import { getEssentia, getGateway, getProjectMedia, getProjectStore } from '$lib/server/config';
 import { commandStatus } from '$lib/server/http';
 import { getSongJob, needsGpu, submitSong, type StudioJob } from '$lib/server/essentia';
 
@@ -20,11 +19,9 @@ function scoreWith(score: CutMusic, job: StudioJob): CutMusic {
 	return { ...score, analysis: { source: 'essentia', status: 'running', job_id: job.id, at: score.analysis?.status === 'running' ? score.analysis.at : at } };
 }
 
-function scoreFile(project: Project, score: CutMusic): string | null {
-	const files = resolve(join(getProjectRoot(), project.project_id, 'files'));
-	const prefix = `/api/projects/${project.project_id}/files/`;
-	const file = score.url.startsWith(prefix) ? resolve(join(files, decodeURIComponent(score.url.slice(prefix.length)))) : null;
-	return file && file.startsWith(files + sep) ? file : null;
+/** The score's file wherever its bytes are (#124), as a working copy. */
+function scoreFile(project: Project, score: CutMusic): Promise<string | null> {
+	return getProjectMedia().local(project.project_id, score.url, project).catch(() => null);
 }
 
 async function save(project: Project, score: CutMusic) {
@@ -48,7 +45,7 @@ export const POST: RequestHandler = async ({ params }) => {
 	const loaded = await load(params.projectId);
 	if (!loaded.ok) return loaded.error;
 	const { project, score, essentia } = loaded;
-	const file = scoreFile(project, score);
+	const file = await scoreFile(project, score);
 	if (!file) return fail(400, 'The score is not stored in the project folder');
 	let job: StudioJob;
 	try { job = await submitSong(essentia, file); } catch (cause) { return fail(502, cause instanceof Error ? cause.message : 'Essentia refused the song'); }

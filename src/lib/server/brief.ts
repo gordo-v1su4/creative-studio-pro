@@ -1,25 +1,25 @@
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import type { Project } from '$lib/domain/schemas';
+import type { ProjectMedia } from '$lib/server/project-media';
+import { RULES_FILES } from '$lib/server/animate';
 import { writeBriefSection } from '$lib/domain/brief-rules';
 import { generateStructured, type AgentModelClient } from '$lib/server/model-provider';
 
-/** The project's rules file: an existing PROMPT-RULES.md (top level or trailer/), else a new one at the top of files/. */
-export async function rulesFilePath(projectRoot: string, projectId: string): Promise<string> {
-	for (const candidate of ['PROMPT-RULES.md', join('trailer', 'PROMPT-RULES.md')]) {
-		const path = join(projectRoot, projectId, 'files', candidate);
-		try { if ((await stat(path)).isFile()) return path; } catch { /* next */ }
+/**
+ * The project's rules file, as a project file path: an existing PROMPT-RULES.md (top level or trailer/), wherever
+ * its bytes are, else a new one at the top. Its text comes with it ('' for a new one).
+ */
+export async function rulesFile(media: Pick<ProjectMedia, 'bytes'>, projectId: string): Promise<{ path: string; text: string }> {
+	for (const path of RULES_FILES) {
+		const bytes = await media.bytes(projectId, path).catch(() => null);
+		if (bytes) return { path, text: new TextDecoder().decode(bytes) };
 	}
-	return join(projectRoot, projectId, 'files', 'PROMPT-RULES.md');
+	return { path: RULES_FILES[0], text: '' };
 }
 
-/** Write the brief's tone and must-nots into the rules file's managed section (V1S-132). */
-export async function syncBriefToRules(projectRoot: string, projectId: string, brief: { tone_visual_rules: string; must_nots: string[] }): Promise<string> {
-	const path = await rulesFilePath(projectRoot, projectId);
-	let text = '';
-	try { text = await readFile(path, 'utf8'); } catch { /* new file */ }
-	await mkdir(dirname(path), { recursive: true });
-	await writeFile(path, writeBriefSection(text, { tone: brief.tone_visual_rules, mustNots: brief.must_nots }), 'utf8');
+/** Write the brief's tone and must-nots into the rules file's managed section (V1S-132); in the studio store (#124). */
+export async function syncBriefToRules(media: Pick<ProjectMedia, 'bytes' | 'put'>, projectId: string, brief: { tone_visual_rules: string; must_nots: string[] }): Promise<string> {
+	const { path, text } = await rulesFile(media, projectId);
+	await media.put(projectId, path, new TextEncoder().encode(writeBriefSection(text, { tone: brief.tone_visual_rules, mustNots: brief.must_nots })), 'text/markdown');
 	return path;
 }
 

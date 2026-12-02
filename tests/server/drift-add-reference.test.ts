@@ -9,6 +9,7 @@ import type { NotionApi } from '../../src/lib/server/notion';
 import type { NotionPage } from '../../src/lib/domain/notion-series';
 import { readPrep, prepView } from '../../src/lib/server/prep';
 import { addReference } from '../../src/lib/server/drift';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Drift 02 (GitHub #30, V1S-508; ADR 0012): adding a reference in Prep writes its Notion References page first,
@@ -82,7 +83,7 @@ async function setup(notion: NotionApi | null) {
 	};
 	await series.write(record);
 	const project = (await store.readProject(created.data.project_id))!;
-	return { deps: { store, projectRoot, series, notion }, project, series };
+	return { deps: { store, projectRoot, media: testMedia(projectRoot), series, notion }, project, series };
 }
 
 describe('adding a reference writes Notion first (Drift 02)', () => {

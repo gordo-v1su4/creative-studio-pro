@@ -124,20 +124,22 @@ export interface WorkingCopyDeps {
 /**
  * A take's bytes as a file a tool can read (ffmpeg, the Higgsfield CLI): an unstored take from the studio store, a
  * stored one from Review Room. Copies are named by content key or version, so one never goes stale; null when the
- * take is in neither (an old local file is read where it is).
+ * take is in neither (an old local file is read where it is). Any project file goes through `ProjectMedia.local`.
  */
-export async function workingCopy(deps: WorkingCopyDeps, take: { store_key?: string; review_room?: { version_id: string }; name: string }): Promise<string | null> {
+export async function workingCopy(deps: WorkingCopyDeps, take: { store_key?: string; review_room?: { version_id: string }; name: string }, as?: string): Promise<string | null> {
 	const dir = deps.dir ?? join(tmpdir(), 'csp-working-copies');
 	const ext = extname(take.store_key ?? take.name).toLowerCase();
+	// `as` keeps the file's own name (a tool that reads a name off the file): `<dir>/<content key>/<as>`.
+	const named = as ? safeFileName(as) : null;
 	if (take.store_key && deps.studio) {
-		const file = join(dir, `${take.store_key.split('/').at(-2)}${ext}`);
+		const file = named ? join(dir, take.store_key.split('/').at(-2)!, named) : join(dir, `${take.store_key.split('/').at(-2)}${ext}`);
 		if (await exists(file)) return file;
 		const object = await deps.studio.read(take.store_key);
 		if (!object) return null;
 		return save(file, new Uint8Array(await object.arrayBuffer()));
 	}
 	if (take.review_room && deps.versionMedia) {
-		const file = join(dir, `rr-${safeFileName(take.review_room.version_id)}${ext}`);
+		const file = named ? join(dir, `rr-${safeFileName(take.review_room.version_id)}`, named) : join(dir, `rr-${safeFileName(take.review_room.version_id)}${ext}`);
 		if (await exists(file)) return file;
 		const media = await deps.versionMedia(take.review_room.version_id);
 		const response = await (deps.fetch ?? fetch)(media.original.url);

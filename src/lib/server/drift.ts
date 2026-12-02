@@ -21,7 +21,7 @@ import type { MediaProbe } from './media-probe';
 type Failure = { ok: false; status: number; message: string };
 const fail = (status: number, message: string): Failure => ({ ok: false, status, message });
 
-export type AddReferenceDeps = Pick<PrepDeps, 'projectRoot' | 'series' | 'notion'> & Partial<Pick<PrepDeps, 'store'>>;
+export type AddReferenceDeps = Pick<PrepDeps, 'projectRoot' | 'series' | 'notion' | 'media'> & Partial<Pick<PrepDeps, 'store'>>;
 export interface AddReferenceInput {
 	kind: PrepKind;
 	/** The exact name, as the operator typed it. */
@@ -128,6 +128,7 @@ export async function removeReference(deps: AddReferenceDeps, project: Project, 
 
 export interface CheckDriftDeps {
 	projectRoot: string;
+	media: PrepDeps['media'];
 	series: PrepDeps['series'];
 	store: PrepDeps['store'];
 	notion: NotionApi | null;
@@ -227,6 +228,7 @@ export async function referenceSheets(client: Pick<ReviewRoomClient, 'changes'>,
 
 export interface DeleteSheetDeps {
 	projectRoot: string;
+	media: PrepDeps['media'];
 	series: PrepDeps['series'];
 	store?: PrepDeps['store'];
 	/** Review Room; null when it is not configured here. */

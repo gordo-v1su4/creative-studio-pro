@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, readFile, readdir, stat, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, stat, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import type { Project } from '$lib/domain/schemas';
 import {
@@ -15,7 +16,8 @@ import { cachedReference, mirrorReferenceVersions, uploadReference, type Referen
 import type { NotionApi } from './notion';
 import type { SeriesRecord, SeriesStore } from './series';
 import type { StudioStore } from './studio-store';
-import { storeArrival, workingCopy } from './take-intake';
+import { NoStudioStoreError, storeArrival, workingCopy } from './take-intake';
+import { projectPathOfFile, type ProjectMedia } from './project-media';
 import { joeyPrerequisites, joeyPromptIssues } from '$lib/domain/joey-prep';
 import { characterSheetInputsSchema, fillCharacterSheet, type CharacterSheetInputs } from '$lib/domain/character-sheet';
 
@@ -24,7 +26,8 @@ import { characterSheetInputsSchema, fillCharacterSheet, type CharacterSheetInpu
  * the app's ONE SHOT skill, write the prompt from the approved spec, make the sheet through the approval card
  * (ChatGPT Image 2.6 Sunburst, 2K), stamp the exact name on it and land it in the series' `_References` (the References
  * drawer). A sheet made outside the app with the skill can be attached instead. State lives in
- * `<project>/prep.json`; source images and sheets under `<project>/files/prep/`.
+ * `<project>/prep.json`. Source images and sheets are project files under `prep/` (#124): prep.json names each by its
+ * old place under `<project>/files/`, and its bytes are in the studio store (or still on disk on an old copy).
  */
 
 export interface PrepDeps extends StillDeps {
@@ -98,7 +101,17 @@ export async function update(root: string, projectId: string, key: string, chang
 export interface PrepVersion { id: string; name?: string; url: string; made_at: string; outside: boolean; current: boolean; removed?: boolean }
 export interface PrepView { entry: PrepEntry; state: PrepState; template: string; current: { url: string } | null; versions: PrepVersion[] }
 
-type PrepContextDeps = Pick<PrepDeps, 'projectRoot' | 'series'> & Partial<Pick<PrepDeps, 'store' | 'studio'>>;
+type PrepContextDeps = Pick<PrepDeps, 'projectRoot' | 'series' | 'media'> & Partial<Pick<PrepDeps, 'store' | 'studio'>>;
+
+/** The name prep.json keeps for a project file: its old place under `files/` (`prep/made/x.png` → `<root>/<id>/files/prep/made/x.png`). */
+const projectFile = (root: string, projectId: string, path: string) => join(root, projectId, 'files', ...path.split('/'));
+
+/** A file prep.json names, as one a tool can read: a project file wherever its bytes are (#124); anything else where it is. */
+async function readable(deps: Pick<PrepDeps, 'projectRoot' | 'media'>, projectId: string, file: string, project?: Project | null): Promise<string | null> {
+	const path = projectPathOfFile(deps.projectRoot, projectId, file);
+	if (path) return deps.media.local(projectId, path, project);
+	return stat(file).then((info) => (info.isFile() ? file : null), () => null);
+}
 export async function prepContext(deps: PrepContextDeps, project: Project) {
 	const sourceId = project.production.story_plan?.prep_source_project_id;
 	const source = sourceId && sourceId !== project.project_id ? await deps.store?.readProject(sourceId) : null;
@@ -141,11 +154,9 @@ function mergeEntries(entries: PrepEntry[], more: PrepEntry[]): PrepEntry[] {
 
 export async function prepView(deps: PrepContextDeps, project: Project): Promise<{ ok: true; items: PrepView[]; props: string[]; scenes: PrepScene[]; prep: PrepFile; reference_project: { project_id: string; title: string } | null } | Failure> {
 	const { source, record, inherited, scenes } = await prepContext(deps, project);
-	const prep = await withSourceCopies(deps, await readPrep(deps.projectRoot, project.project_id));
+	const prep = await withSourceCopies(deps, project, await readPrep(deps.projectRoot, project.project_id));
 	const entries = source ? mergeEntries(ownEntries(scenes, record, prep), await referenceProjectEntries(deps, source, inherited)) : ownEntries(scenes, record, prep);
-	const folder = join(deps.projectRoot, project.project_id, 'files', 'prep', 'made');
-	const names = await readdir(folder).catch((cause: NodeJS.ErrnoException) => { if (cause.code === 'ENOENT') return []; throw cause; });
-	const saved = await Promise.all(names.filter((name) => IMAGE_EXT.has(extname(name).toLowerCase())).map(async (id) => ({ id, made_at: (await stat(join(folder, id))).mtime.toISOString() })));
+	const saved = (await deps.media.list(project.project_id, 'prep/made')).filter((file) => IMAGE_EXT.has(extname(file.name).toLowerCase())).map((file) => ({ id: file.name, made_at: file.at }));
 	const items = entries.map((entry) => {
 		const local = prep.entries[entry.key] ?? emptyState();
 		// Reusing a show's reference includes its reviewed facts, not just its image.
@@ -156,7 +167,7 @@ export async function prepView(deps: PrepContextDeps, project: Project): Promise
 		const file = entry.reference_page_id ? record?.reference_files?.[entry.reference_page_id] : undefined;
 		// A reference renamed in Notion keeps the versions saved under its earlier names.
 		const sheetNames = new Set([sheetFileName(entry.name), ...state.sheet_names, ...(state.result?.source_file ? [sheetNameOf(state.result.source_file)] : [])]);
-		const versions = saved.filter(({ id }) => sheetNames.has(sheetNameOf(id))).sort((a, b) => b.made_at.localeCompare(a.made_at)).map((version) => ({ ...version, name: state.output_names?.[version.id], removed: state.removed_versions?.includes(version.id) ?? false, url: `/api/projects/${project.project_id}/files/prep/made/${encodeURIComponent(version.id)}`, outside: version.id.includes('-outside-'), current: state.result?.source_file ? basename(state.result.source_file) === version.id : false }));
+		const versions = saved.filter(({ id }) => sheetNames.has(sheetNameOf(id))).map((version) => ({ ...version, made_at: state.made_times?.[version.id] ?? version.made_at })).sort((a, b) => b.made_at.localeCompare(a.made_at)).map((version) => ({ ...version, name: state.output_names?.[version.id], removed: state.removed_versions?.includes(version.id) ?? false, url: `/api/projects/${project.project_id}/files/prep/made/${encodeURIComponent(version.id)}`, outside: version.id.includes('-outside-'), current: state.result?.source_file ? basename(state.result.source_file) === version.id : false }));
 		// Before version selection existed, landing always used the newest output.
 		// Identify those legacy current files only when their save time is close
 		// to (and before) the recorded landing time; otherwise leave it unknown.
@@ -249,11 +260,14 @@ export async function setBodySource(deps: Pick<PrepDeps, 'projectRoot'>, project
  * A source's `file` is a working copy of its studio-store object (#117): kept in the system temp folder, so it is
  * re-made from the store whenever this computer has none (another machine, a reboot).
  */
-async function withSourceCopies(deps: Partial<Pick<PrepDeps, 'studio'>>, prep: PrepFile): Promise<PrepFile> {
-	if (!deps.studio) return prep;
-	const entries = Object.fromEntries(await Promise.all(Object.entries(prep.entries).map(async ([key, state]) => [key, state.sources.some((source) => source.store_key)
-		? { ...state, sources: await Promise.all(state.sources.map(async (source) => source.store_key ? { ...source, file: (await workingCopy({ studio: deps.studio ?? null }, { store_key: source.store_key, name: source.name }).catch(() => null)) ?? source.file } : source)) }
-		: state] as const)));
+async function withSourceCopies(deps: Pick<PrepDeps, 'projectRoot' | 'media'> & Partial<Pick<PrepDeps, 'studio'>>, project: Project, prep: PrepFile): Promise<PrepFile> {
+	// A source in the studio store (#117) or moved off this computer (#119) is read through a working copy.
+	const copy = async (source: PrepState['sources'][number]) => {
+		if (source.store_key) return { ...source, file: (await workingCopy({ studio: deps.studio ?? null }, { store_key: source.store_key, name: source.name }).catch(() => null)) ?? source.file };
+		if (await stat(source.file).then((info) => info.isFile(), () => false)) return source;
+		return { ...source, file: (await readable(deps, project.project_id, source.file, project).catch(() => null)) ?? source.file };
+	};
+	const entries = Object.fromEntries(await Promise.all(Object.entries(prep.entries).map(async ([key, state]) => [key, state.sources.length ? { ...state, sources: await Promise.all(state.sources.map(copy)) } : state] as const)));
 	return { ...prep, entries };
 }
 
@@ -263,20 +277,12 @@ const SOURCE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'ima
 export async function addSource(deps: Pick<PrepDeps, 'projectRoot'> & Partial<Pick<PrepDeps, 'prepareReference' | 'studio' | 'testCopy'>>, projectId: string, key: string, input: { file_name: string; bytes: Uint8Array }): Promise<{ ok: true; prep: PrepFile } | Failure> {
 	const ext = extname(input.file_name).toLowerCase();
 	if (!IMAGE_EXT.has(ext)) return fail(400, 'A source image is a PNG, JPEG or WebP');
-	if (deps.studio) {
-		const arrived = await storeArrival({ studio: deps.studio, test: deps.testCopy ?? true, probe: async () => ({}) }, { projectId, fileName: input.file_name, bytes: input.bytes, type: SOURCE_TYPES[ext] ?? 'image/png' });
-		const file = (await workingCopy({ studio: deps.studio }, { store_key: arrived.store_key, name: input.file_name })) ?? '';
-		if (file) await deps.prepareReference?.(file);
-		return { ok: true, prep: await update(deps.projectRoot, projectId, key, (state) => withSource(state, { name: input.file_name.slice(0, 300), file: file || arrived.url, url: arrived.url, store_key: arrived.store_key, added_at: new Date().toISOString() })) };
-	}
-	const folder = join(deps.projectRoot, projectId, 'files', 'prep', 'sources', safe(key));
-	await mkdir(folder, { recursive: true });
-	const name = `${Date.now().toString(36)}-${safe(input.file_name.replace(/\.[^.]+$/, ''))}${ext}`;
-	await writeFile(join(folder, name), input.bytes);
-	await deps.prepareReference?.(join(folder, name));
-	const url = `/api/projects/${projectId}/files/prep/sources/${safe(key)}/${name}`;
-	const prep = await update(deps.projectRoot, projectId, key, (state) => withSource(state, { name: input.file_name.slice(0, 300), file: join(folder, name), url, added_at: new Date().toISOString() }));
-	return { ok: true, prep };
+	// Into the studio store, never `files/` (ADR 0016, #124).
+	if (!deps.studio) return fail(503, new NoStudioStoreError().message);
+	const arrived = await storeArrival({ studio: deps.studio, test: deps.testCopy ?? true, probe: async () => ({}) }, { projectId, fileName: input.file_name, bytes: input.bytes, type: SOURCE_TYPES[ext] ?? 'image/png' });
+	const file = (await workingCopy({ studio: deps.studio }, { store_key: arrived.store_key, name: input.file_name })) ?? '';
+	if (file) await deps.prepareReference?.(file);
+	return { ok: true, prep: await update(deps.projectRoot, projectId, key, (state) => withSource(state, { name: input.file_name.slice(0, 300), file: file || arrived.url, url: arrived.url, store_key: arrived.store_key, added_at: new Date().toISOString() })) };
 }
 
 const withSource = (state: PrepState, source: PrepState['sources'][number]): PrepState => ({
@@ -286,12 +292,15 @@ const withSource = (state: PrepState, source: PrepState['sources'][number]): Pre
 	prompt: null, prompt_edited: false, ...(state.workflow ? { workflow: { ...state.workflow, confirmed: false } } : {})
 });
 
-/** Take one source image off an entry (its copy under files/prep/sources goes too); the spec stays, the prompt is rewritten. */
-export async function removeSource(deps: Pick<PrepDeps, 'projectRoot'>, projectId: string, key: string, url: string): Promise<{ ok: true; prep: PrepFile } | Failure> {
+/** Take one source image off an entry (an old copy under files/prep/sources is forgotten too); the spec stays, the prompt is rewritten. */
+export async function removeSource(deps: Pick<PrepDeps, 'projectRoot' | 'media'>, projectId: string, key: string, url: string): Promise<{ ok: true; prep: PrepFile } | Failure> {
 	const prep = await readPrep(deps.projectRoot, projectId);
 	const source = prep.entries[key]?.sources.find((entry) => entry.url === url);
 	if (!source) return fail(404, 'That source image is not on this entry');
-	await rm(source.file, { force: true });
+	// A studio-store source's bytes stay (keys are content-addressed): its working copy goes, an old project file is forgotten.
+	const path = source.store_key ? null : projectPathOfFile(deps.projectRoot, projectId, source.file);
+	if (path) await deps.media.remove(projectId, path);
+	else await rm(source.file, { force: true });
 	return { ok: true, prep: await update(deps.projectRoot, projectId, key, (state) => ({ ...state, sources: state.sources.filter((entry) => entry.url !== url), body_source_url: state.body_source_url === url ? null : state.body_source_url, prompt: null, prompt_edited: false })) };
 }
 
@@ -299,8 +308,13 @@ export async function removeSource(deps: Pick<PrepDeps, 'projectRoot'>, projectI
 export async function useCurrentAsSource(deps: PrepContextDeps & Pick<PrepDeps, 'references'>, project: Project, key: string): Promise<{ ok: true; prep: PrepFile } | Failure> {
 	const found = await findEntry(deps, project, key);
 	if (!found.ok) return found;
-	const inherited = (await prepContext(deps, project)).inherited?.entries[key]?.result;
-	if (inherited) return addSource(deps, project.project_id, key, { file_name: basename(inherited.file), bytes: new Uint8Array(await readFile(inherited.file)) });
+	const context = await prepContext(deps, project);
+	const inherited = context.inherited?.entries[key]?.result;
+	if (inherited) {
+		const file = await readable(deps, context.source?.project_id ?? project.project_id, inherited.file);
+		if (!file) return fail(404, `${basename(inherited.file)} is not in the studio store or Review Room`);
+		return addSource(deps, project.project_id, key, { file_name: basename(inherited.file), bytes: new Uint8Array(await readFile(file)) });
+	}
 	const pageId = found.view.entry.reference_page_id;
 	const file = pageId ? found.record?.reference_files?.[pageId] : undefined;
 	if (!file || !deps.references) return fail(404, 'There is no current reference image to use');
@@ -403,7 +417,7 @@ export async function fillIdentity(deps: PrepDeps, project: Project, key: string
 }
 
 /** The operator's edits to the spec, and their approval (approving clears an old prompt). */
-export async function saveSpec(deps: Pick<PrepDeps, 'projectRoot' | 'series'>, project: Project, key: string, input: { spec: ReferenceSpec; approve: boolean }): Promise<{ ok: true; prep: PrepFile } | Failure> {
+export async function saveSpec(deps: Pick<PrepDeps, 'projectRoot' | 'series' | 'media'>, project: Project, key: string, input: { spec: ReferenceSpec; approve: boolean }): Promise<{ ok: true; prep: PrepFile } | Failure> {
 	const found = await findEntry(deps, project, key);
 	if (!found.ok) return found;
 	const spec = referenceSpecSchema.parse({ ...input.spec, name: found.view.entry.name, kind: found.view.entry.kind, template: found.view.template });
@@ -599,23 +613,36 @@ export async function sendPrep(deps: PrepDeps, project: Project, key: string, ap
 	return { ok: true, job_id: sent.job_id, prep };
 }
 
-/** Land a finished sheet: stamp its exact name, upload it to `_References`, tick Name on sheet in Notion. */
+/**
+ * Land a finished sheet: stamp its exact name, upload it to `_References`, tick Name on sheet in Notion. `file` is the
+ * saved version as prep.json names it (`<project>/files/prep/made/…`); the stamped sheet becomes the project file
+ * `prep/references/<name>.png` in the studio store (#124), made in a temporary folder that is removed after.
+ */
 async function land(deps: PrepDeps, project: Project, view: PrepView, file: string, outside: boolean): Promise<PrepFile> {
+	const local = await readable(deps, project.project_id, file);
+	if (!local) throw new Error(`${basename(file)} is not in the studio store or Review Room`);
+	const work = await mkdtemp(join(tmpdir(), 'csp-prep-land-'));
+	try { return await landFrom(deps, project, view, file, local, work, outside); }
+	finally { await rm(work, { recursive: true, force: true }); }
+}
+
+async function landFrom(deps: PrepDeps, project: Project, view: PrepView, file: string, local: string, work: string, outside: boolean): Promise<PrepFile> {
 	const name = sheetFileName(view.entry.name);
 	// #120: the series this project reaches, found the way Prep lists it (an episode's own, or a trailer's story
 	// source or reference project), so a trailer's sheet takes the same path as an episode's.
 	const { record } = await prepContext(deps, project);
 	const seriesId = record?.series_id ?? null;
 	const normalize = view.entry.kind !== 'prop' ? deps.normalizeSheet : undefined;
-	const output = join(deps.projectRoot, project.project_id, 'files', 'prep', 'references', `${name}${seriesId || normalize ? '.png' : extname(file)}`);
+	const output = join(work, `${name}${seriesId || normalize ? '.png' : extname(file)}`);
 	let stamped: string;
-	if (seriesId) stamped = await deps.stamp(file, view.entry.name, output);
-	else if (normalize) stamped = await normalize(file, output);
-	else { await mkdir(dirname(output), { recursive: true }); await copyFile(file, output); stamped = output; }
+	if (seriesId) stamped = await deps.stamp(local, view.entry.name, output);
+	else if (normalize) stamped = await normalize(local, output);
+	else { await copyFile(local, output); stamped = output; }
 	if (seriesId && normalize) stamped = await normalize(stamped, stamped);
-	await deps.prepareReference?.(stamped);
-	if (file !== stamped) await deps.prepareReference?.(file);
-	const url = `/api/projects/${project.project_id}/files/prep/references/${basename(stamped)}`;
+	const put = await deps.media.put(project.project_id, `prep/references/${basename(stamped)}`, new Uint8Array(await readFile(stamped)));
+	await deps.prepareReference?.(put.file);
+	await deps.prepareReference?.(local);
+	const url = put.url;
 	let uploaded = false;
 	let note = '';
 	const pageId = view.entry.reference_page_id;
@@ -623,7 +650,7 @@ async function land(deps: PrepDeps, project: Project, view: PrepView, file: stri
 	else if (!pageId) note = `Add a "${view.entry.name}" row to the series' References in Notion (Kind ${view.entry.kind}) and re-sync; then attach this sheet to put it in the drawer.`;
 	else if (!deps.references) note = 'Review Room is not configured, so the sheet stays here.';
 	else {
-		const result = await uploadReference(deps.references, seriesId, { page_id: pageId, file_name: `${name}.png`, bytes: new Uint8Array(await readFile(stamped)), full_size: file });
+		const result = await uploadReference(deps.references, seriesId, { page_id: pageId, file_name: `${name}.png`, bytes: new Uint8Array(await readFile(stamped)), full_size: local });
 		if (!result.ok) note = result.message;
 		else {
 			uploaded = true;
@@ -638,7 +665,7 @@ async function land(deps: PrepDeps, project: Project, view: PrepView, file: stri
 	}
 	const bodySource = view.state.sources.find((source) => source.url === view.state.body_source_url);
 	const scale = view.entry.kind === 'character' && bodySource && !view.state.workflow ? await checkScale(deps, project, view, stamped, bodySource.file) : undefined;
-	const landed = await update(deps.projectRoot, project.project_id, view.entry.key, (state) => ({ ...state, job: null, sheet_names: [...new Set([...state.sheet_names, sheetNameOf(file)])].slice(-20), result: { file: stamped, source_file: file, url, made_at: new Date().toISOString(), outside, uploaded, note, ...(scale ? { scale } : {}), ...(!outside && state.job ? { job_id: state.job.job_id } : {}) } }));
+	const landed = await update(deps.projectRoot, project.project_id, view.entry.key, (state) => ({ ...state, job: null, sheet_names: [...new Set([...state.sheet_names, sheetNameOf(file)])].slice(-20), result: { file: projectFile(deps.projectRoot, project.project_id, `prep/references/${basename(stamped)}`), source_file: file, url, made_at: new Date().toISOString(), outside, uploaded, note, ...(scale ? { scale } : {}), ...(!outside && state.job ? { job_id: state.job.job_id } : {}) } }));
 	// #120: the entry's other kept sheets follow as versions; a failure here never undoes the landing.
 	if (uploaded) await mirrorPrepEntry(deps, project, view.entry.key).then((done) => { if (!done.ok || done.failed.length) console.warn(`[prep] ${view.entry.name}: ${done.ok ? done.failed.map((f) => `${f.name}: ${f.message}`).join('; ') : done.message}`); }, (cause) => console.warn(`[prep] ${view.entry.name}: ${cause instanceof Error ? cause.message : cause}`));
 	return landed;
@@ -655,8 +682,7 @@ export async function mirrorPrepEntry(deps: PrepDeps, project: Project, key: str
 	const { record } = await prepContext(deps, project);
 	const pageId = found.view.entry.reference_page_id;
 	if (!record || !pageId) return fail(409, `${found.view.entry.name} has no Notion reference in a series`);
-	const folder = join(deps.projectRoot, project.project_id, 'files', 'prep', 'made');
-	const kept = found.view.versions.filter((version) => !version.removed && !version.current).map((version) => ({ id: version.id, file: join(folder, version.id), name: version.name ?? version.id }));
+	const kept = await Promise.all(found.view.versions.filter((version) => !version.removed && !version.current).map(async (version) => ({ id: version.id, file: (await deps.media.local(project.project_id, `prep/made/${version.id}`)) ?? projectFile(deps.projectRoot, project.project_id, `prep/made/${version.id}`), name: version.name ?? version.id })));
 	return mirrorReferenceVersions(deps.references, record.series_id, pageId, kept);
 }
 
@@ -683,8 +709,7 @@ export async function usePrepVersion(deps: PrepDeps, project: Project, key: stri
 	const version = found.view.versions.find((entry) => entry.id === versionId);
 	if (!version) return fail(404, 'That saved version does not belong to this Prep entry');
 	if (version.removed) return fail(400, 'Restore this version before using it');
-	const file = join(deps.projectRoot, project.project_id, 'files', 'prep', 'made', version.id);
-	return { ok: true, prep: await land(deps, project, found.view, file, version.outside) };
+	return { ok: true, prep: await land(deps, project, found.view, projectFile(deps.projectRoot, project.project_id, `prep/made/${version.id}`), version.outside) };
 }
 
 /** Remove only this entry's association; files used by existing shots stay intact. */
@@ -709,12 +734,15 @@ export async function setPrepVersionRemoved(deps: PrepContextDeps, project: Proj
 async function checkScale(deps: PrepDeps, project: Project, view: PrepView, sheet: string, reference?: string): Promise<ScaleCheck | undefined> {
 	if (!deps.scaleCheck || !reference) return undefined;
 	const name = `${sheetFileName(view.entry.name)}-scale${reference ? '-source' : ''}.png`;
-	const out = join(deps.projectRoot, project.project_id, 'files', 'prep', 'checks', name);
-	await mkdir(dirname(out), { recursive: true });
+	// The overlay is made in a temporary folder, then kept as the project file `prep/checks/<name>` (#124).
+	const work = await mkdtemp(join(tmpdir(), 'csp-prep-check-'));
 	try {
+		const out = join(work, name);
 		const result = await deps.scaleCheck(sheet, out, reference);
-		return { ...result, method: 'original-front-v1', overlay_url: `/api/projects/${project.project_id}/files/prep/checks/${name}?t=${Date.now().toString(36)}`, against: 'source', checked_at: new Date().toISOString() };
+		const put = await deps.media.put(project.project_id, `prep/checks/${name}`, new Uint8Array(await readFile(out)), 'image/png');
+		return { ...result, method: 'original-front-v1', overlay_url: `${put.url}?t=${Date.now().toString(36)}`, against: 'source', checked_at: new Date().toISOString() };
 	} catch { return undefined; }
+	finally { await rm(work, { recursive: true, force: true }); }
 }
 
 /** Compare the landed front with an explicitly selected original source; never a generated rear panel. */
@@ -727,7 +755,9 @@ export async function rerunScaleCheck(deps: PrepDeps, project: Project, key: str
 	if (!sourceUrl) return fail(400, 'Choose the original full-body source image to compare');
 	const source = found.view.state.sources.find((s) => s.url === sourceUrl);
 	if (sourceUrl && !source) return fail(404, 'That source image is not on this entry');
-	const scale = await checkScale(deps, project, found.view, result.file, source?.file);
+	const sheet = await readable(deps, project.project_id, result.file);
+	if (!sheet) return fail(404, 'The landed sheet is not in the studio store or Review Room');
+	const scale = await checkScale(deps, project, found.view, sheet, source?.file);
 	if (!scale) return fail(422, 'Could not isolate a full body from this source. Choose a front full-body reference on a plain background, or upload a crop of that panel.');
 	return { ok: true, prep: await update(deps.projectRoot, project.project_id, key, (state) => ({ ...state, result: state.result ? { ...state.result, scale } : null })) };
 }
@@ -740,7 +770,9 @@ export async function settlePrep(deps: PrepDeps, project: Project, key: string):
 	const settled = await settleStill(deps, { project_id: project.project_id, job_id: job.job_id, folder: 'prep/made', name: `${sheetFileName(found.view.entry.name)}-${job.job_id.slice(0, 8)}` });
 	if (!settled.ok) { await update(deps.projectRoot, project.project_id, key, (state) => ({ ...state, job: null })); return settled; }
 	if (settled.pending) return settled;
-	return { ok: true, pending: false, prep: await land(deps, project, found.view, settled.file, false) };
+	const id = basename(settled.path);
+	await update(deps.projectRoot, project.project_id, key, (state) => ({ ...state, made_times: { ...state.made_times, [id]: new Date().toISOString() } }));
+	return { ok: true, pending: false, prep: await land(deps, project, found.view, projectFile(deps.projectRoot, project.project_id, settled.path), false) };
 }
 
 /** A sheet made outside the app with the ONE SHOT skill, attached instead of run. */
@@ -750,11 +782,10 @@ export async function attachOutside(deps: PrepDeps, project: Project, key: strin
 	if (!found.ok) return found;
 	const ext = extname(input.file_name).toLowerCase();
 	if (!IMAGE_EXT.has(ext)) return fail(400, 'A sheet is a PNG, JPEG or WebP');
-	const folder = join(deps.projectRoot, project.project_id, 'files', 'prep', 'made');
-	await mkdir(folder, { recursive: true });
-	const file = join(folder, `${sheetFileName(found.view.entry.name)}-outside-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}${ext}`);
-	await writeFile(file, input.bytes);
-	const named = await update(deps.projectRoot, project.project_id, key, state => ({ ...state, output_names: { ...state.output_names, [basename(file)]: input.file_name.slice(0, 300) } }));
+	const path = `prep/made/${sheetFileName(found.view.entry.name)}-outside-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}${ext}`;
+	await deps.media.put(project.project_id, path, input.bytes);
+	const file = projectFile(deps.projectRoot, project.project_id, path);
+	const named = await update(deps.projectRoot, project.project_id, key, state => ({ ...state, output_names: { ...state.output_names, [basename(file)]: input.file_name.slice(0, 300) }, made_times: { ...state.made_times, [basename(file)]: new Date().toISOString() } }));
 	if (input.use === false) return { ok: true, prep: named };
 	try { return { ok: true, prep: await land(deps, project, found.view, file, true) }; }
 	catch (cause) { return fail(400, cause instanceof Error ? cause.message : 'Could not use that sheet'); }

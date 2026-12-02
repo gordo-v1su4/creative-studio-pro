@@ -7,6 +7,7 @@ import deleteReply from '../fixtures/studio-store/gateway-delete.json';
 import { ProjectStore } from '../../src/lib/adapters/project-store';
 import { ProjectCommandGateway } from '../../src/lib/application/gateway';
 import { createStudioStore } from '../../src/lib/server/studio-store';
+import { createProjectMedia } from '../../src/lib/server/project-media';
 import { receiveDrop, storeArrival, workingCopy } from '../../src/lib/server/take-intake';
 import { pullTakes, pushCodedUnstored, type PushDeps } from '../../src/lib/server/review-room-takes';
 import { pollGenerations, type AnimateDeps } from '../../src/lib/server/animate';
@@ -90,6 +91,7 @@ async function setup() {
 	const probe = async () => ({ width: 1920, height: 1080, duration_s: 5 });
 	const push: PushDeps = {
 		store, gateway, projectRoot: root, client: room.client, probe, studio: gatewayFake.studio,
+		media: createProjectMedia({ projectRoot: root, studio: gatewayFake.studio, test: true, projects: store }),
 		series: { read: async () => null, update: async () => null } as unknown as PushDeps['series'],
 		poster: async (_input, output) => { await writeFile(output, new Uint8Array([0xff, 0xd8])); }
 	};
@@ -248,7 +250,7 @@ describe('a finished render', () => {
 		const withGeneration = await t.store.updateProject(current.project_id, current.version, (p) => ({ ...p, production: { ...p.production,
 			generations: [{ request_id: 'hf_job_1234', card_id: 'uncoded', provider: 'higgsfield', model: 'seedance', resolution: '480p', duration_s: 5, prompt: 'clip', status: 'queued', estimate_credits: 15, draft: false, submitted_at: '2026-12-01T05:00:00.000Z' }] } }));
 		const generator = { status: async () => ({ status: 'completed', video_url: 'https://cdn.test/hf_20261201_050000_job1234.mp4' }) } as unknown as VideoGenerator;
-		const deps: AnimateDeps = { gateway: t.gateway, store: t.store, projectRoot: t.root, generator, probe: t.push.probe, download: async () => BYTES, studio: t.push.studio, testCopy: true };
+		const deps: AnimateDeps = { gateway: t.gateway, store: t.store, projectRoot: t.root, media: t.push.media, generator, probe: t.push.probe, download: async () => BYTES, studio: t.push.studio, testCopy: true };
 		const polled = await pollGenerations(deps, withGeneration.project_id);
 		if (!polled.ok) throw new Error(polled.message);
 		const take = polled.project.production.assets[0];
@@ -285,7 +287,7 @@ describe('a finished render', () => {
 		await t.store.updateProject(current.project_id, current.version, (p) => ({ ...p, production: { ...p.production,
 			generations: [{ request_id: 'hf_job_1234', card_id: 'uncoded', provider: 'higgsfield', model: 'seedance', resolution: '480p', duration_s: 5, prompt: 'clip', status: 'queued', estimate_credits: 15, draft: false, submitted_at: '2026-12-01T05:00:00.000Z' }] } }));
 		const generator = { status: async () => ({ status: 'completed', video_url: 'https://cdn.test/hf_20261201_050000_job1234.mp4' }) } as unknown as VideoGenerator;
-		const polled = await pollGenerations({ gateway: t.gateway, store: t.store, projectRoot: t.root, generator, probe: t.push.probe, download: async () => BYTES, studio: null }, t.project.project_id);
+		const polled = await pollGenerations({ gateway: t.gateway, store: t.store, projectRoot: t.root, media: t.push.media, generator, probe: t.push.probe, download: async () => BYTES, studio: null }, t.project.project_id);
 		if (!polled.ok) throw new Error(polled.message);
 		expect(polled.project.production.assets).toHaveLength(0);
 		expect(polled.project.production.generations?.[0].status).toBe('queued');

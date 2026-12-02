@@ -9,6 +9,7 @@ import { pickFor, takesFor } from '../../src/lib/domain/takes';
 import { draftAnimatePrompt, pollGenerations, quoteSceneBatch, resetSessionSpend, sendAnimate, sendSceneBatch, type AnimateDeps } from '../../src/lib/server/animate';
 import { createHiggsfieldCli, SEEDANCE_JOB_TYPE, seedanceArgs, type GenerationStatus, type VideoGenerator } from '../../src/lib/server/higgsfield';
 import type { StoryCard } from '../../src/lib/domain/schemas';
+import { testMedia } from '../helpers/media-copy';
 
 const roots: string[] = [];
 beforeEach(() => resetSessionSpend());
@@ -49,7 +50,7 @@ async function setup(still: { width: number; height: number }, credits = 15) {
 	if (!saved.ok) throw new Error(saved.error.message);
 	const fake = fakeGenerator(credits);
 	const deps: AnimateDeps = {
-		gateway, store, projectRoot: root, generator: fake.generator,
+		gateway, store, projectRoot: root, media: testMedia(root), generator: fake.generator,
 		probe: async () => ({ width: 854, height: 480, duration_s: 5 }),
 		download: async () => new Uint8Array([0, 0, 0, 24]),
 		// A finished render lands in the studio store (ADR 0016); here, a map.

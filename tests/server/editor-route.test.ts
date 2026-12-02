@@ -12,6 +12,7 @@ import type { CounterEntry } from '../../src/lib/domain/frame-counter';
 import type { Cut, CutEntry, Project } from '../../src/lib/domain/schemas';
 import { geminiUsage, type GeminiClient, type GeminiReply } from '../../src/lib/server/gemini';
 import { EditorRunLog, handleEditorPass, handleEditorQuote, type EditorDeps } from '../../src/lib/server/editor';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Editor 5 (#108) through its route, with a fake Gemini built from the one real pass recorded in Editor 1
@@ -41,8 +42,8 @@ const fakeGemini = (reply: Partial<GeminiReply> = {}): GeminiClient => ({
 	async generate() { asked += 1; return { text: replyText, usage: geminiUsage(replyBody as never), finish: replyBody.candidates[0].finishReason, body: replyBody, ...reply }; }
 });
 const deps = (extra: Partial<EditorDeps> = {}): EditorDeps => ({
-	gemini: fakeGemini(), readProject: (id) => store.readProject(id), gateway, projectRoot: root,
-	burn: async (_root, _project, input) => ({ ok: true, file: input.output, entries: recorded.counter, fps: recorded.fps, frames: recorded.frames }),
+	gemini: fakeGemini(), readProject: (id) => store.readProject(id), gateway, projectRoot: root, media: testMedia(root),
+	burn: async (_media, _project, input) => ({ ok: true, file: input.output, entries: recorded.counter, fps: recorded.fps, frames: recorded.frames }),
 	readPrompt: () => readFile('prompts/editor.md', 'utf8'), readStoryCraft: () => readFile('prompts/story-craft.md', 'utf8'),
 	log, ...extra
 });

@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { ProjectStore } from '$lib/adapters/project-store';
@@ -12,6 +12,7 @@ import { generateStructured, type AgentModelClient } from '$lib/server/model-pro
 import { PCM_RATE, readPcm } from '$lib/server/audio-envelope';
 import { probeMedia } from '$lib/server/media-probe';
 import type { SoundEffectGenerator } from '$lib/server/higgsfield';
+import type { ProjectMedia } from '$lib/server/project-media';
 
 type Failure = { ok: false; status: number; message: string };
 const failure = (status: number, message: string): Failure => ({ ok: false, status, message });
@@ -54,15 +55,8 @@ function shortlist(index: SfxFile[]): SfxFile[] {
 	});
 }
 
-interface Deps { gateway: ProjectCommandGateway; store: ProjectStore; projectRoot: string }
-
-function localFile(projectRoot: string, projectId: string, url: string): string | null {
-	const files = resolve(join(projectRoot, projectId, 'files'));
-	const prefix = `/api/projects/${projectId}/files/`;
-	if (!url.startsWith(prefix)) return null;
-	const file = resolve(join(files, decodeURIComponent(url.slice(prefix.length))));
-	return file.startsWith(files + sep) ? file : null;
-}
+/** `media`: the project's files (#124); takes are read wherever their bytes are, effects are kept in the studio store. */
+interface Deps { gateway: ProjectCommandGateway; store: ProjectStore; projectRoot: string; media: ProjectMedia }
 
 /** The moments of a locked version: every cut, and impacts in its take audio. */
 async function momentsOf(deps: Deps, project: Project, entries: NonNullable<ReturnType<typeof cutsOf>[number]['versions']>[number]['entries']): Promise<Moment[]> {
@@ -73,7 +67,7 @@ async function momentsOf(deps: Deps, project: Project, entries: NonNullable<Retu
 	let at = 0;
 	for (const [i, entry] of entries.entries()) {
 		const take = project.production.assets.find((asset) => asset.asset_id === entry.asset_id);
-		const file = take ? localFile(deps.projectRoot, project.project_id, take.url) : null;
+		const file = take ? await deps.media.local(project.project_id, take.url, project).catch(() => null) : null;
 		const pcm = file ? await readPcm(file).catch(() => null) : null;
 		if (pcm) layLevels(activity, HZ, pcm, PCM_RATE, { in_s: entry.in_s, out_s: entry.out_s, speed: entry.speed, at_s: at });
 		at += lengths[i];
@@ -133,18 +127,20 @@ export async function proposeEffects(deps: Deps, client: AgentModelClient, input
 	}
 	const { placed, offers, dropped } = checkProposals(answer, moments, index, durations);
 
-	// Copy picks into the project (the mix only reads project files) and save them as suggestions.
-	const folder = join(resolve(deps.projectRoot), input.projectId, 'files', 'sound', 'sfx');
-	await mkdir(folder, { recursive: true });
+	// Copy picks into the project as `sound/sfx/<name>` in the studio store (the mix reads project files) and save them as suggestions.
 	const suggestions: PlacedEffect[] = [];
 	for (const pick of placed) {
 		const name = `${safeFileName(pick.sfx_id.replace(/\//g, '__'))}`;
-		await copyFile(join(resolve(input.folder!), ...pick.sfx_id.split('/')), join(folder, name)).catch(() => undefined);
-		suggestions.push({ effect_id: crypto.randomUUID(), url: `/api/projects/${input.projectId}/files/sound/sfx/${encodeURIComponent(name)}`, name: basename(pick.sfx_id), at_s: pick.at_s, ...(pick.from_s ? { from_s: pick.from_s } : {}), gain_db: 0, suggested: true, note: pick.reason || `at ${pick.moment_s}s` });
+		const bytes = await readFile(join(resolve(input.folder!), ...pick.sfx_id.split('/'))).catch(() => null);
+		if (!bytes) continue;
+		const put = await deps.media.put(input.projectId, `sound/sfx/${name}`, new Uint8Array(bytes));
+		suggestions.push({ effect_id: crypto.randomUUID(), url: put.url, name: basename(pick.sfx_id), at_s: pick.at_s, ...(pick.from_s ? { from_s: pick.from_s } : {}), gain_db: 0, suggested: true, note: pick.reason || `at ${pick.moment_s}s` });
 	}
 	const plan = locked.sound ?? defaultSoundPlan();
+	// Read again: keeping each pick noted it on the project (stored_files).
+	const current = (await deps.store.readProject(input.projectId)) ?? project;
 	const saved = await deps.gateway.setSoundPlan({
-		command: 'set_sound_plan', project_id: input.projectId, expected_version: project.version, cut_id: input.cutId, version: input.version,
+		command: 'set_sound_plan', project_id: input.projectId, expected_version: current.version, cut_id: input.cutId, version: input.version,
 		plan: { ...plan, effects: [...plan.effects.filter((e) => !e.suggested), ...suggestions].sort((a, b) => a.at_s - b.at_s) }
 	});
 	if (!saved.ok) return failure(409, saved.error.message);
@@ -178,15 +174,13 @@ export async function generateEffect(
 		result = await deps.generator!.status(job_id);
 	}
 	if (result.status !== 'completed' || !result.url) return failure(502, `The effect didn't generate (${result.status}${result.error ? `: ${result.error}` : ''})`);
-	const folder = join(resolve(deps.projectRoot), input.projectId, 'files', 'sound', 'generated');
-	await mkdir(folder, { recursive: true });
 	const name = `${job_id.slice(0, 8)}-${safeFileName(input.prompt.slice(0, 40))}${extname(new URL(result.url).pathname) || '.mp3'}`;
-	await writeFile(join(folder, name), await deps.download(result.url));
+	const put = await deps.media.put(input.projectId, `sound/generated/${name}`, await deps.download(result.url));
 	const project = await deps.store.readProject(input.projectId);
 	const locked = project ? cutsOf(project.production).find((c) => c.cut_id === input.cutId)?.versions?.find((v) => v.version === input.version) : null;
 	if (!project || !locked) return failure(404, 'That cut version is gone');
 	const plan = locked.sound ?? defaultSoundPlan();
-	const effect: PlacedEffect = { effect_id: crypto.randomUUID(), url: `/api/projects/${input.projectId}/files/sound/generated/${encodeURIComponent(name)}`, name: `${input.prompt.slice(0, 60)}`, at_s: input.at_s, gain_db: 0, note: `generated: ${input.prompt}` };
+	const effect: PlacedEffect = { effect_id: crypto.randomUUID(), url: put.url, name: `${input.prompt.slice(0, 60)}`, at_s: input.at_s, gain_db: 0, note: `generated: ${input.prompt}` };
 	const saved = await deps.gateway.setSoundPlan({ command: 'set_sound_plan', project_id: input.projectId, expected_version: project.version, cut_id: input.cutId, version: input.version, plan: { ...plan, effects: [...plan.effects, effect].sort((a, b) => a.at_s - b.at_s) } });
 	return saved.ok ? { ok: true, project: saved.data } : failure(409, saved.error.message);
 }

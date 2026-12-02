@@ -228,6 +228,8 @@ export const prepStateSchema = z.object({
 	/** Every sheet file name this entry's saved versions were made under, so a renamed reference keeps them. */
 	sheet_names: z.array(z.string().max(300)).max(20).default([]),
 	output_names: z.record(z.string(), z.string().max(300)).optional(),
+	/** #124: when each saved version (file name) was made; a version kept in the studio store has no file time. */
+	made_times: z.record(z.string(), z.string().max(40)).optional(),
 	removed_versions: z.array(z.string().max(300)).optional(),
 	/** The sheet; `job_id` is the Higgsfield job that made it (ADR 0013: filed in the episode's References), absent on sheets made outside. */
 	result: z.object({ file: z.string(), source_file: z.string().optional(), url: z.string(), made_at: z.string(), outside: z.boolean().default(false), uploaded: z.boolean().default(false), note: z.string().max(500).default(''), scale: scaleCheckSchema.optional(), job_id: z.string().min(1).max(200).optional() }).nullable().default(null)

@@ -1,22 +1,23 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { ProjectStore } from '$lib/adapters/project-store';
 import type { Project, StillSend } from '$lib/domain/schemas';
 import { approvalProblems, episodeSpend, stillApproval, type StillApproval } from '$lib/domain/stills';
 import { type ImageGenerator } from './higgsfield';
+import type { ProjectMedia } from './project-media';
 import { DEFAULT_IMAGE_MODEL, IMAGE_MODELS, type ImageModelId } from '$lib/domain/image-models';
 
 /**
  * One still through the approval step (V1S-373): quote shows the operator the prompt, the references in attach
  * order with their exact names, the model, the predicted credits and the episode's running total; send re-quotes
- * and refuses before any spend if anything changed since the approval; settle saves the finished image under the
- * project's files. Grids, references (Prep) and keyframes all go through here.
+ * and refuses before any spend if anything changed since the approval; settle saves the finished image in the studio
+ * store as one of the project's files (#124). Grids, references (Prep) and keyframes all go through here.
  */
 export interface StillDeps {
 	store: ProjectStore; gateway: ProjectCommandGateway; projectRoot: string;
 	images: ImageGenerator | null;
 	download: (url: string) => Promise<Uint8Array>;
+	/** The project's files (#124): a settled still goes to the studio store, never `files/`. */
+	media: ProjectMedia;
 }
 export interface StillInput {
 	model?: ImageModelId;
@@ -69,16 +70,13 @@ export async function sendStill(deps: StillDeps, input: StillInput & { project_i
 	return { ok: true, job_id: jobId, credits: now.credits ?? 0, project: recorded.data };
 }
 
-/** A sent still: pending, or saved to `files/<folder>/<name>.png` and returned with its project URL. */
-export async function settleStill(deps: Pick<StillDeps, 'images' | 'download' | 'projectRoot'>, input: { project_id: string; job_id: string; folder: string; name: string }): Promise<{ ok: true; pending: true } | { ok: true; pending: false; file: string; url: string } | Failure> {
+/** A sent still: pending, or saved as the project file `<folder>/<name>.png` (in the studio store) with its URL and a working copy. */
+export async function settleStill(deps: Pick<StillDeps, 'images' | 'download' | 'media'>, input: { project_id: string; job_id: string; folder: string; name: string }): Promise<{ ok: true; pending: true } | { ok: true; pending: false; file: string; path: string; url: string } | Failure> {
 	if (!deps.images) return fail(503, NO_CLI);
 	const job = await deps.images.status(input.job_id);
 	if (job.status === 'queued' || job.status === 'in_progress') return { ok: true, pending: true };
 	if (job.status !== 'completed' || !job.url) return fail(502, `The still failed: ${job.error ?? job.status}`);
-	const dir = join(deps.projectRoot, input.project_id, 'files', input.folder);
-	await mkdir(dir, { recursive: true });
-	const name = `${input.name.replace(/[^\w.-]+/g, '_')}.png`;
-	const file = join(dir, name);
-	await writeFile(file, await deps.download(job.url));
-	return { ok: true, pending: false, file, url: `/api/projects/${input.project_id}/files/${input.folder}/${name}` };
+	const path = `${input.folder}/${input.name.replace(/[^\w.-]+/g, '_')}.png`;
+	const put = await deps.media.put(input.project_id, path, await deps.download(job.url), 'image/png');
+	return { ok: true, pending: false, file: put.file, path, url: put.url };
 }

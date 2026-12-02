@@ -113,7 +113,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (!project) return fail(404, 'NOT_FOUND', 'Project not found');
 	const still = await readStill(deps, project, body.card_id);
 	if (!still.ok) return fail(still.status, still.code, still.message);
-	const rules = await projectRules(deps.projectRoot, projectId.data);
+	const rules = await projectRules(deps.media, projectId.data);
 	const banned = bannedTerms(rules);
 	const settings = { prompt: still.card.video_prompt, duration_s: Math.min(ANIMATE_MAX_S, Math.max(ANIMATE_MIN_S, Math.round(still.card.duration_ms / 1000))), resolution: '480p' as const, generate_audio: true };
 	let draftNote: string | null = null;
@@ -133,7 +133,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const priced = await estimateAnimate(deps, settings);
 	// The gate preview checks the prompt as it will be sent: handles compiled against the series' references.
 	const references = await seriesReferences(deps.projectRoot, project);
-	const compiled = await compileForSend(settings.prompt, references, 'seedance', deps.referenceFiles, shotAttachments(deps.projectRoot, project, still.card));
+	const compiled = await compileForSend(settings.prompt, references, 'seedance', deps.referenceFiles, await shotAttachments(deps.media, project, still.card));
 	return json({
 		ok: true,
 		data: {

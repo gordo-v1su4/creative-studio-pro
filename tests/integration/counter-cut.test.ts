@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { ProjectStore } from '../../src/lib/adapters/project-store';
 import { ProjectCommandGateway } from '../../src/lib/application/gateway';
 import { burnCounterCut, probeVideo } from '../../src/lib/server/counter-cut';
+import { testMedia } from '../helpers/media-copy';
 
 const hasFfmpeg = Bun.spawnSync(['ffmpeg', '-version']).exitCode === 0;
 
@@ -44,7 +45,7 @@ test.skipIf(!hasFfmpeg)('a short cut burns to a low-res mp4 with the frame count
 		project = must(await gateway.lockCut({ command: 'lock_cut', project_id: project.project_id, expected_version: project.version, cut_id: cut.cut_id }));
 
 		const output = join(root, 'editor', 'short-v1-counter.mp4');
-		const burnt = await burnCounterCut(root, project, { cut_id: cut.cut_id, version: 1, output });
+		const burnt = await burnCounterCut(testMedia(root), project, { cut_id: cut.cut_id, version: 1, output });
 		if (!burnt.ok) throw new Error(burnt.message);
 		// 1.5 s at 1×, then 2 s of take at 2× (1 s): 2.5 s of program, 60 frames at 24 fps.
 		expect(burnt.fps).toBe(24);

@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
-import { getProjectRoot, getProjectStore, resolveProjectModel } from '$lib/server/config';
+import { getProjectMedia, getProjectStore, resolveProjectModel } from '$lib/server/config';
 import { createOpenAICompatibleClient } from '$lib/server/model-provider';
 import { projectRules } from '$lib/server/animate';
 import { draftBrief } from '$lib/server/brief';
@@ -17,7 +17,7 @@ export const POST: RequestHandler = async ({ params }) => {
 	const resolved = await resolveProjectModel(project);
 	if (!resolved.ok) return fail(503, `No Agent model: ${resolved.message}`);
 	try {
-		const draft = await draftBrief(createOpenAICompatibleClient(resolved.connection), project, await projectRules(getProjectRoot(), projectId.data));
+		const draft = await draftBrief(createOpenAICompatibleClient(resolved.connection), project, await projectRules(getProjectMedia(), projectId.data));
 		return json({ ok: true, data: draft });
 	} catch (cause) {
 		return fail(502, `The Agent couldn't draft the brief: ${cause instanceof Error ? cause.message : 'model error'}`);

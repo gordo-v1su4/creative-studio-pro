@@ -1,13 +1,13 @@
-import { getProjectRoot, getProjectStore, resolveProjectModel } from './config';
+import { getProjectMedia, getProjectRoot, getProjectStore, resolveProjectModel } from './config';
 import { ConversationStore } from './conversation-store';
 import { createOpenAICompatibleClient, fetchProviderModels } from './model-provider';
 import { grabFrame } from './cut-frames';
-import { projectFile, type WatchDeps } from './live-watch';
+import type { WatchDeps } from './live-watch';
 
 /**
  * What the Live chat routes that send pictures to the Agent share (watch, look, cut): the project's Agent model,
  * whether it takes images (from the provider's own listing; unknown when it can't be read), and frames from the
- * project's own files at `width` px.
+ * project's own files (wherever their bytes are) at `width` px.
  */
 export function visionDeps(projectId: string, width: number): WatchDeps {
 	const root = getProjectRoot();
@@ -23,7 +23,8 @@ export function visionDeps(projectId: string, width: number): WatchDeps {
 			return { ok: true, client: createOpenAICompatibleClient(connection), vision: entry ? entry.vision : null };
 		},
 		frames: {
-			sourceFor: (asset) => projectFile(root, projectId, asset.url),
+			// The take wherever its bytes are (#124): a working copy from the studio store or Review Room.
+			sourceFor: (asset) => getProjectMedia().local(projectId, asset.url).catch(() => null),
 			grab: (source, seconds) => grabFrame(source, seconds, width)
 		}
 	};

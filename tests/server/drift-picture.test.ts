@@ -8,6 +8,7 @@ import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
 import { checkDrift } from '../../src/lib/server/drift';
 import type { NotionApi } from '../../src/lib/server/notion';
 import type { NotionPage } from '../../src/lib/domain/notion-series';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Drift 08 (GitHub #36 / V1S-512, ADR 0012): the drift check reads each Prep sheet's size, and one under 2048 px is
@@ -54,7 +55,7 @@ async function setup() {
 	await series.write(record);
 	const sizes: Record<string, { width: number; height: number }> = { 'Campus_gym_sheet.png': { width: 1678, height: 937 }, 'Portland_rooftops_sheet.png': { width: 1344, height: 752 } };
 	const probe = async (file: string) => sizes[file.split('/').at(-1)!] ?? { width: 2048, height: 1144 };
-	const deps = { store, gateway, projectRoot, series, probe };
+	const deps = { store, gateway, projectRoot, media: testMedia(projectRoot), series, probe };
 	const project = async () => (await store.readProject(id))!;
 	return { deps, project, id, projectRoot };
 }

@@ -1,13 +1,11 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { RequestHandler } from './$types';
 import { idSchema, type TrailerHouse } from '$lib/domain/schemas';
 import { checkTarget, SEEDANCE_TARGET_IDS, type SeedanceTarget, type TeaserTarget } from '$lib/domain/trailer-house';
 import { describeModelChoice } from '$lib/domain/model-provider';
 import { bannedTerms } from '$lib/domain/brief-rules';
-import { getGateway, getProjectRoot, getProjectStore, resolveProjectModel } from '$lib/server/config';
+import { getGateway, getProjectMedia, getProjectStore, resolveProjectModel } from '$lib/server/config';
 import { commandStatus } from '$lib/server/http';
 import { createOpenAICompatibleClient, type AgentModelClient } from '$lib/server/model-provider';
 import { projectRules } from '$lib/server/animate';
@@ -96,10 +94,11 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const ref = house?.character_image;
 	let image: CharacterImage | null = null;
 	if (ref) {
-		try { image = { data: new Uint8Array(await readFile(join(getProjectRoot(), projectId.data, 'files', 'trailer-house', ref.file))), mediaType: ref.mime_type, name: ref.name }; }
-		catch { return fail(400, `The character image ${ref.name} is missing from the project files; attach it again`); }
+		const data = await getProjectMedia().bytes(projectId.data, `trailer-house/${ref.file}`).catch(() => null);
+		if (data) image = { data, mediaType: ref.mime_type, name: ref.name };
+		else return fail(400, `The character image ${ref.name} is missing from the project files; attach it again`);
 	}
-	const banned = async () => bannedTerms((await projectRules(getProjectRoot(), projectId.data)) ?? '');
+	const banned = async () => bannedTerms((await projectRules(getProjectMedia(), projectId.data)) ?? '');
 
 	if (action.action === 'pitch') {
 		try {

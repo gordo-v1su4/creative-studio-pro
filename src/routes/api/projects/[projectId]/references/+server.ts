@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
-import { getGateway, getProjectRoot, getProjectStore, getReviewRoomConfig } from '$lib/server/config';
+import { getGateway, getProjectMedia, getProjectStore, getReviewRoomConfig } from '$lib/server/config';
 import { runFfmpeg } from '$lib/server/ffmpeg';
 import { probeMedia } from '$lib/server/media-probe';
 import { attachPreviousFrame, lastFrameArgs, upscaleArgs } from '$lib/server/previous-frame';
@@ -19,7 +19,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (!parsed.success) return fail(400, parsed.error.issues[0]?.message ?? 'Invalid request');
 	const config = getReviewRoomConfig();
 	const result = await attachPreviousFrame({
-		store: getProjectStore(), gateway: getGateway(), projectRoot: getProjectRoot(),
+		store: getProjectStore(), gateway: getGateway(), media: getProjectMedia(),
 		client: config ? createReviewRoomClient(config) : null, probe: probeMedia,
 		lastFrame: (source, output) => runFfmpeg(lastFrameArgs(source, output)),
 		upscale: (input, output, longEdge) => runFfmpeg(upscaleArgs(input, output, longEdge))

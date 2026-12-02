@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ProjectStore } from '../../src/lib/adapters/project-store';
@@ -9,6 +9,7 @@ import type { Project, ProductionAsset, StoryCard } from '../../src/lib/domain/s
 import { attachPreviousFrame, lastFrameArgs, upscaleArgs, type PreviousFrameDeps } from '../../src/lib/server/previous-frame';
 import { shotAttachments } from '../../src/lib/server/references';
 import type { ReviewRoomClient } from '../../src/lib/server/review-room';
+import { testStudio } from '../helpers/media-copy';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -36,27 +37,31 @@ async function setup(assets: ProductionAsset[] = [take('t1', 'a')]) {
 		download: async () => new Uint8Array([1])
 	} as unknown as ReviewRoomClient;
 	const frames: string[] = [];
+	const { media } = testStudio(root);
 	const deps: PreviousFrameDeps = {
-		store, gateway, projectRoot: root, client,
+		store, gateway, media, client,
 		probe: async () => ({ width: 2560, height: 1440 }),
 		lastFrame: async (source, output) => { frames.push(source); await writeFile(output, 'jpg'); },
 		upscale: async (_input, output) => { await writeFile(output, 'jpg-2k'); }
 	};
-	return { root, store, gateway, deps, project: saved.data, asked, frames };
+	return { root, store, gateway, media, deps, project: saved.data, asked, frames };
 }
 
 const ok = <T>(outcome: { ok: true; project: T } | { ok: false; message: string }): T => { if (!outcome.ok) throw new Error(outcome.message); return outcome.project; };
 
 describe('previous shot as a reference', () => {
 	test('takes the last frame of the previous pick from Review Room and stores it as a reference chip', async () => {
-		const { root, deps, project, asked, frames } = await setup();
+		const { root, media, deps, project, asked, frames } = await setup();
 		const after = ok(await attachPreviousFrame(deps, { project_id: project.project_id, card_id: 'b', expected_version: project.version })) as Project;
 		expect(asked).toEqual(['rv-t1']);
 		expect(frames).toEqual(['https://storage.test/rv-t1.mp4']);
 		const card = after.production.cards.find((entry) => entry.card_id === 'b')!;
 		expect(card.references).toEqual([expect.objectContaining({ kind: 'previous_frame', from_card_id: 'a', take_id: 't1', width: 2560, height: 1440 })]);
-		const attached = shotAttachments(root, after, card);
+		const attached = await shotAttachments(media, after, card);
 		expect(await readFile(attached.previousFrame!.file, 'utf8')).toBe('jpg');
+		// #124: the frame is in the studio store as references/<name>; nothing under files/.
+		expect(Object.keys(after.stored_files ?? {})).toEqual([expect.stringMatching(/^references\/prev-/)]);
+		expect(await stat(join(root, project.project_id, 'files')).then(() => true, () => false)).toBeFalse();
 		const lines = (await readFile(join(root, project.project_id, 'ledger.jsonl'), 'utf8')).trim().split('\n');
 		expect(JSON.parse(lines.at(-1)!).type).toBe('project.shot_references_set.v1');
 	});
@@ -91,12 +96,12 @@ describe('previous shot as a reference', () => {
 	});
 
 	test('a frame under 2K is scaled up to 2048 px and remembers its size before', async () => {
-		const { root, deps, project } = await setup();
+		const { media, deps, project } = await setup();
 		const sizes = [{ width: 1920, height: 1080 }, { width: 2048, height: 1152 }];
 		const after = ok(await attachPreviousFrame({ ...deps, probe: async () => sizes.shift()! }, { project_id: project.project_id, card_id: 'b', expected_version: project.version })) as Project;
 		const card = after.production.cards.find((entry) => entry.card_id === 'b')!;
 		expect(card.references).toEqual([expect.objectContaining({ kind: 'previous_frame', width: 2048, height: 1152, upscaled_from: { width: 1920, height: 1080 } })]);
-		expect(await readFile(shotAttachments(root, after, card).previousFrame!.file, 'utf8')).toBe('jpg-2k');
+		expect(await readFile((await shotAttachments(media, after, card)).previousFrame!.file, 'utf8')).toBe('jpg-2k');
 	});
 
 	test('ffmpeg scales the long edge to 2048 with lanczos', () => {

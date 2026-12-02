@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { testStudio } from '../helpers/media-copy';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ProjectStore } from '../../src/lib/adapters/project-store';
@@ -133,7 +134,8 @@ describe('Trailer House: seeds → loglines → three more → develop', () => {
 			async status() { return status === 'completed' ? { status, video_url: 'https://x/v.mp4' } : { status }; },
 			async balance() { return { credits: 100, plan: null }; }
 		};
-		const deps: AnimateDeps = { gateway, store, projectRoot: root, generator, probe: async () => ({ width: 854, height: 480, duration_s: 12 }), download: async () => new Uint8Array([1, 2, 3]) };
+		const stored = testStudio(root);
+		const deps: AnimateDeps = { gateway, store, projectRoot: root, media: stored.media, generator, probe: async () => ({ width: 854, height: 480, duration_s: 12 }), download: async () => new Uint8Array([1, 2, 3]) };
 		const settings = { resolution: '480p' as const, generate_audio: true };
 
 		expect(teaserRequest(saved.data.trailer_house!, settings, '/k.png')).toMatchObject({ job_type: 'seedance_2_5', aspect_ratio: '16:9', image_references: ['/k.png'], duration: 12 });
@@ -153,6 +155,10 @@ describe('Trailer House: seeds → loglines → three more → develop', () => {
 		const render = polled.project.trailer_house!.renders[0];
 		expect(render.status).toBe('completed');
 		expect(render.video?.url).toContain('/files/trailer-house/teaser-job-1');
+		// #124: the clip is in the studio store, recorded as the project file; nothing under files/.
+		expect(polled.project.stored_files?.['trailer-house/teaser-job-1.mp4']).toMatch(/^tests\/media-uploads\//);
+		expect(await stored.media.bytes(saved.data.project_id, render.video!.url)).toEqual(new Uint8Array([1, 2, 3]));
+		expect(await stat(join(root, saved.data.project_id, 'files')).then(() => true, () => false)).toBeFalse();
 
 		const boarded = await addTeaserToBoard(deps, { project_id: saved.data.project_id, expected_version: polled.project.version, request_id: 'job-1' });
 		if (!boarded.ok) throw new Error(boarded.message);

@@ -9,6 +9,7 @@ import { connectSeries, importEpisode, SeriesStore } from '../../src/lib/server/
 import type { NotionPage } from '../../src/lib/domain/notion-series';
 import { pullTakes, pushTake } from '../../src/lib/server/review-room-takes';
 import type { ReviewRoomClient } from '../../src/lib/server/review-room';
+import { testMedia } from '../helpers/media-copy';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -225,7 +226,7 @@ describe('Notion series: connect, check, import an episode', () => {
 			beginUpload: async (input: Record<string, unknown>) => { uploads.push(input); return { sessionId: 's', url: 'u', posterUrl: 'p' }; },
 			putSigned: async () => {}, completeUpload: async () => ({ assetId: 'a1' }), setVersionOriginalFilename: async () => ({}), putMetadata: async () => {}, setCurrentVersion: async () => {}
 		} as unknown as ReviewRoomClient;
-		const pushed = await pushTake({ store, gateway, series, projectRoot: join(root, 'projects'), client, probe: async () => ({ width: 2048, height: 1152 }), poster: async (_input, output) => { await writeFile(output, new Uint8Array([9])); } }, project.project_id, 'still');
+		const pushed = await pushTake({ store, gateway, series, projectRoot: join(root, 'projects'), media: testMedia(join(root, 'projects')), client, probe: async () => ({ width: 2048, height: 1152 }), poster: async (_input, output) => { await writeFile(output, new Uint8Array([9])); } }, project.project_id, 'still');
 		if (!pushed.ok) throw new Error(pushed.message);
 		expect(pushed.code).toBe(`BLR_EP101_${scene.code}_0010`);
 		expect(uploads[0]).toMatchObject({ projectId: 'rr-p1', folderId: 'f-scene', assetCode: pushed.code, keepCurrentVersion: false });
@@ -259,7 +260,7 @@ describe('Notion series: connect, check, import an episode', () => {
 			versionMedia: async () => ({ original: { url: 'https://storage.test/v2.mp4', mimeType: 'video/mp4', sizeBytes: 3, expiresAt: 0 }, poster: null }),
 			download: async () => new Uint8Array([0, 0, 0, 24])
 		} as unknown as ReviewRoomClient;
-		const deps = { store, gateway, series, projectRoot: join(root, 'projects'), client, probe: async () => ({}), poster: async () => {} };
+		const deps = { store, gateway, series, projectRoot: join(root, 'projects'), media: testMedia(join(root, 'projects')), client, probe: async () => ({}), poster: async () => {} };
 		const pulled = await pullTakes(deps, project.project_id);
 		if (!pulled.ok) throw new Error(pulled.message);
 		expect(pulled.added).toBe(1);

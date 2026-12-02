@@ -7,7 +7,7 @@ import { bannedTerms } from '$lib/domain/brief-rules';
 import { episodeOutline } from '$lib/domain/episode-outline';
 import { awaitingApproval, fitPlan, proposedCards, removeShots } from '$lib/domain/episode-fit';
 import { keyframeOf, PROMPT_PENDING, shotSpecSchema, specLine } from '$lib/domain/shot-spec';
-import { getGateway, getNotionToken, getProjectRoot, getProjectStore, getSeriesStore, resolveProjectModel } from '$lib/server/config';
+import { getGateway, getNotionToken, getProjectMedia, getProjectRoot, getProjectStore, getSeriesStore, resolveProjectModel } from '$lib/server/config';
 import { createNotionApi } from '$lib/server/notion';
 import { removedShotPages, trashQueuedPages } from '$lib/server/notion-sync';
 import { commandStatus } from '$lib/server/http';
@@ -135,7 +135,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const story = record?.story?.text ?? '';
 	const allReferences = record?.references?.items ?? [];
 	const beats = record?.story_beats?.beats ?? [];
-	const banned = bannedTerms((await projectRules(getProjectRoot(), projectId.data)) ?? '');
+	const banned = bannedTerms((await projectRules(getProjectMedia(), projectId.data)) ?? '');
 	const system = await ghostSystem();
 	// The ONE SHOT hand-off lines made in Prep (CHARACTER … / LOCATION …): Ghost uses them instead of re-describing anyone.
 	const prep = await readPrep(getProjectRoot(), projectId.data);
