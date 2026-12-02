@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import tools from '../fixtures/suno/tools.json';
@@ -12,6 +12,7 @@ import { ProjectStore } from '../../src/lib/adapters/project-store';
 import { ProjectCommandGateway } from '../../src/lib/application/gateway';
 import type { Project, ProductionAsset, StoryCard } from '../../src/lib/domain/schemas';
 import { advanceRoute, quoteRoute, sendRoute, type ScoreRouteDeps } from '../../src/lib/server/score-routes';
+import { testStudio } from '../helpers/media-copy';
 import { SUNO_SCOPE, type SunoSession, type SunoToolInfo } from '../../src/lib/server/suno';
 
 const roots: string[] = [];
@@ -92,5 +93,21 @@ describe('score routes (#131)', () => {
 		expect((await sendRoute(deps, project.project_id, post({ cut_id: cutId, request_id: REQUEST, fields }))).status).toBe(400);
 		expect((await sendRoute(deps, project.project_id, post({ cut_id: REQUEST, request_id: REQUEST, fields, price_credits: 10 }))).status).toBe(404);
 		expect(spends).toEqual([]);
+	});
+
+	test('score takes land in the studio store under the project, never in its local files/ folder', async () => {
+		const { root, project, cutId, deps, post, finish } = await setup();
+		const { media, objects } = testStudio(root);
+		const real: ScoreRouteDeps = { ...deps, score: (id) => ({ ...deps.score(id), keep: (name, bytes) => media.keep(id, name, bytes, 'audio/mpeg'), fetch: (async () => new Response(new Uint8Array([7, 7, 7]))) as unknown as typeof fetch }) };
+		await sendRoute(real, project.project_id, post({ cut_id: cutId, request_id: REQUEST, fields, price_credits: 10 }));
+		finish();
+		const done = await (await advanceRoute(real, project.project_id)).json();
+		const takes = done.request.takes as Array<{ music: { url: string } }>;
+		for (const take of takes) expect(take.music.url).toMatch(new RegExp(`^/api/projects/${project.project_id}/files/stored/tests/\\d{4}/\\d{2}_\\d{2}/[0-9a-f]{64}/`));
+		expect([...objects.keys()].some((key) => /media-uploads\/\d{4}\/\d{2}_\d{2}\/[0-9a-f]{64}\/original\.mp3$/.test(key))).toBe(true);
+		expect(await readdir(join(root, project.project_id))).not.toContain('files');
+		const reloaded = await new ProjectStore({ root }).readProject(project.project_id);
+		expect(reloaded?.production.score_request?.takes.map((take) => take.status)).toEqual(['ready', 'ready']);
+		expect(reloaded?.stored_files).toBeUndefined();
 	});
 });
