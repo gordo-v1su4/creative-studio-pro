@@ -195,7 +195,7 @@ ssh gordo@app-vm 'chmod 600 /opt/creative-studio-pro/higgsfield/*.json'
 rm -rf "$d"
 ```
 
-`account status` must show robert.spaniolo's account (the API names its plan `secret`); if it shows any other
+`account status` must show the operator's own Ultra account (the API names its plan `secret`); if it shows any other
 account, sign in again. Check from the VM: `sudo docker exec creative-studio-pro higgsfield account status`. Only
 `account`, `generate cost`, `model` and `get` are ever run by hand; never `generate create`.
 
