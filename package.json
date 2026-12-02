@@ -17,6 +17,7 @@
 		"check:env": "bun scripts/check-env.ts",
 		"peek": "bun scripts/peek-project.ts",
 		"pull-project": "bun scripts/pull-project.ts",
+		"seed:sound": "bun scripts/seed-sound.ts",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
