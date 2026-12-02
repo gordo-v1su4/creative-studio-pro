@@ -16,7 +16,9 @@ test('selecting a shot changes only how the card is drawn, never what it contain
 });
 
 test('the takes band has one fixed height whatever is selected', () => {
-	expect(band).toMatch(/\.band \{[^}]*height: 56px;[^}]*flex: none;/);
+	expect(band).toMatch(/\.row \{[^}]*height: var\(--take-h, 92px\);/);
+	expect(band).toMatch(/\.frame \{[^}]*aspect-ratio: 16 \/ 9;/);
+	expect(band).toMatch(/\.frame img \{[^}]*object-fit: cover;/);
 });
 
 test("the shot's takes and editing live in the band and the dock, not inside the card", () => {
@@ -30,27 +32,38 @@ test('shot cards and the band draw no borders', () => {
 	for (const source of [card, band]) expect(source.slice(source.indexOf('<style>'))).not.toMatch(/border(-(top|bottom|left|right))?: [^0;]/);
 });
 
-const strip = readFileSync('src/lib/ui/shots/SelectionStrip.svelte', 'utf8');
+const strip = readFileSync('src/lib/ui/shots/SceneStrip.svelte', 'utf8');
 
-test('the selection strip has the same fixed height as the takes band, and its buttons never come and go', () => {
-	expect(strip).toMatch(/\.strip \{[^}]*height: 56px;/);
-	// Every button is always drawn; what is selected only enables or disables it.
-	const buttons = markup(strip).slice(markup(strip).indexOf('class="key add"'));
-	expect(buttons).not.toContain('{#if');
+test('Shots look 8 (#54): takes lead with two thirds, the scene a third; narrow, they stack with the scene on top', () => {
+	expect(workspace).toContain('grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)');
+	expect(workspace).toMatch(/@container \(max-width: 720px\) \{ \.bands \{ grid-template-columns: minmax\(0, 1fr\);/);
+	expect(workspace).toContain('<SceneStrip project={live}');
+	expect(workspace).not.toContain('SelectionStrip');
+});
+
+test('clicking a take only watches it; the pick changes on the take itself (Make pick) or with P', () => {
+	expect(markup(band)).toContain('onclick={() => onwatch(mark.id)}');
+	expect(markup(band)).toContain('onclick={() => onpick(mark.id)}');
+	expect(markup(band)).toContain('>Make pick</button>');
+	// Make pick is drawn on every take that is not the pick, shown on hover; never added by watching.
+	expect(markup(band)).not.toMatch(/\{#if [^}]*watched/);
+	expect(workspace).toContain("onwatch={(takeId) => (watching = { shot: selectedShotId, take: takeId })}");
+	expect(workspace).toMatch(/key === 'p' && selectedShot && watchedTake/);
+});
+
+test('the scene strip shows the open scene in order, each shot as wide as it is long, with Play scene as its one go button', () => {
+	expect(markup(strip)).toContain('style:flex-grow={shot.seconds}');
+	expect(markup(strip).match(/class="key go"/g)).toHaveLength(1);
+	expect(markup(strip)).not.toContain('set_pick');
 	expect(strip.slice(strip.indexOf('<style>'))).not.toMatch(/border(-(top|bottom|left|right))?: [^0;]/);
+	// Its buttons are always drawn; what is gathered only changes their words.
+	expect(markup(strip).slice(markup(strip).indexOf('class="tg"'))).not.toMatch(/\{#if [^}]*gathered/);
 });
 
-test('the bands sit side by side or stacked by the width of the work area, never by what is selected', () => {
-	expect(workspace).toContain('@container (max-width: 720px) { .bands { grid-template-columns: minmax(0, 1fr); } }');
-	expect(workspace).toContain('<SelectionStrip project={live}');
-});
-
-test('a shot joins the selection by shift-click or by being dragged, and auditioning goes through the selection, not the pick', () => {
+test('a shot is gathered by shift-click, on its card or in the scene strip', () => {
 	expect(card).toContain('onclick={(event) => onselect(event.shiftKey)}');
 	expect(card).toContain('setData(SHOT_DRAG, card.card_id)');
-	expect(strip).toContain('reviewSequence.audition(');
-	expect(strip).not.toContain('set_pick');
-	expect(strip).not.toContain('onpick');
+	expect(markup(strip)).toContain("event.shiftKey ? `+${shot.card.card_id}`");
 });
 
 const sections = readFileSync('src/lib/ui/shots/PromptSections.svelte', 'utf8');
@@ -95,11 +108,10 @@ test('asking for a price always shows an outcome, even when the answer is not th
 const outline = readFileSync('src/lib/ui/shell/Outline.svelte', 'utf8');
 const page = readFileSync('src/routes/+page.svelte', 'utf8');
 
-test('the grid, the outline and the selection strip all ask the one resolver what a drop means', () => {
-	for (const source of [workspace, outline, strip]) expect(source).toContain("from '$lib/domain/drops'");
+test('the grid and the outline ask the one resolver what a drop means', () => {
+	for (const source of [workspace, outline]) expect(source).toContain("from '$lib/domain/drops'");
 	expect(workspace).toContain("dropMeaning({ kind: 'files', media: files.map((file) => mediaKind(file.name) ?? 'other') }, target, dropContext)");
 	expect(outline).toContain("dropMeaning(dragged, { kind: 'group', groupId }");
-	expect(strip).toContain("dropMeaning({ kind: 'shots', cardIds: [id] }, { kind: 'selection', at }");
 	// The same drag type is used wherever a shot is picked up.
 	expect(card).toContain('setData(SHOT_DRAG, card.card_id)');
 	expect(outline).toContain('setData(SHOT_DRAG, shot.id)');

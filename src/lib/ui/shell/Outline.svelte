@@ -22,7 +22,7 @@
 	import { mediaKind } from '$lib/domain/media';
 	import { playItemFor } from '$lib/domain/slate';
 	import { droppedFiles } from '$lib/ui/dropped-files';
-	import { SHOT_DRAG } from '$lib/ui/shots/SelectionStrip.svelte';
+	import { SHOT_DRAG } from '$lib/ui/shots/shot-drag';
 	import { page } from '$app/state';
 	import { sceneRoomLink } from '$lib/domain/review-room-links';
 	import { shortName, shotCode } from '$lib/domain/shot-card';
