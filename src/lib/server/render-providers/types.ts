@@ -23,7 +23,8 @@ export interface RenderRequest {
 	references?: RenderMedia[];
 }
 
-export type RenderSetup = { ready: true } | { ready: false; reason: string };
+/** Ready: signed in. `account` names who it renders as; `note` says what it still won't do (Higgsfield: no renders without Unlimited). */
+export type RenderSetup = { ready: true; account?: string; note?: string } | { ready: false; reason: string };
 
 export interface RenderModel { id: string; label: string; kind: 'video' | 'still'; /** False: listed, not connected to anything yet. */ wired: boolean }
 

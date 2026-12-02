@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRenderProviders, describeProviders, RenderProviderError, type RenderRequest } from '../../src/lib/server/render-providers';
 import { createHiggsfieldProvider, readBackOf } from '../../src/lib/server/render-providers/higgsfield';
+import { RENDERS_OFF } from '../../src/lib/server/higgsfield';
 import { createFalProvider, falApp, FAL_IMAGE_TO_VIDEO, FAL_REFERENCE_TO_VIDEO } from '../../src/lib/server/render-providers/fal';
 
 const STILL = '11111111-1111-4111-8111-111111111111';
@@ -72,7 +73,14 @@ test('Higgsfield without its CLI is listed as not set up, with the reason', asyn
 	expect(await none.setup()).toEqual({ ready: false, reason: 'The Higgsfield CLI is not installed here' });
 	expect(none.price(request)).rejects.toThrow('The Higgsfield CLI is not installed here');
 	const signedOut = await createHiggsfieldProvider(fakeCli({ 'account status': new Error('not logged in') }).run).setup();
-	expect(signedOut).toEqual({ ready: false, reason: 'The Higgsfield CLI is not signed in (not logged in)' });
+	expect(signedOut).toEqual({ ready: false, reason: 'The Higgsfield CLI needs signing in again (not logged in); see docs/operations/hosted-studio.md, "Higgsfield"' });
+});
+
+test('Higgsfield signed in is ready and names the account and plan, with renders off for want of Unlimited (#127)', async () => {
+	const signedIn = await createHiggsfieldProvider(fakeCli({ 'account status': { credits: 12, email: 'operator@example.invalid', subscription_plan_type: 'secret' } }).run).setup();
+	expect(signedIn).toEqual({ ready: true, account: 'operator@example.invalid · secret plan', note: RENDERS_OFF });
+	const bare = await createHiggsfieldProvider(fakeCli({ 'account status': { credits: 12 } }).run).setup();
+	expect(bare).toEqual({ ready: true, note: RENDERS_OFF });
 });
 
 // ── fal.ai ───────────────────────────────────────────────────────────────

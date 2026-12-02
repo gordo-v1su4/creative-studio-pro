@@ -1,11 +1,12 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GeneratorError, jobIdOf, uploadReferences, type CliRunner } from '../higgsfield';
+import { GeneratorError, jobIdOf, RENDERS_OFF, uploadReferences, type CliRunner } from '../higgsfield';
 import { RenderProviderError, type RenderCheck, type RenderMedia, type RenderProvider, type RenderReadBack, type RenderRequest } from './types';
 
 /**
- * Higgsfield through its CLI, on the operator's plan credits. No `draft`:
+ * Higgsfield through its CLI. It quotes and reads; it renders nothing, because the
+ * real CLI runner refuses every job for want of Unlimited (RENDERS_OFF, #127). No `draft`:
  * a 480p take can no longer be finished at 1080p from the same render, so
  * resolution is a plain choice (decision 33). Reuse reads an earlier job
  * back with `generate get` and sends its media again by id.
@@ -86,10 +87,12 @@ export function createHiggsfieldProvider(run: CliRunner | null): RenderProvider 
 		async setup() {
 			if (!run) return { ready: false, reason: 'The Higgsfield CLI is not installed here' };
 			try {
-				await run(['account', 'status']);
-				return { ready: true };
+				const account = (await run(['account', 'status'])) as { email?: unknown; subscription_plan_type?: unknown } | null;
+				const who = [account?.email, typeof account?.subscription_plan_type === 'string' ? `${account.subscription_plan_type} plan` : null].filter((part): part is string => typeof part === 'string' && part !== '').join(' · ');
+				// Signed in, but it renders nothing: the runner refuses every job for want of Unlimited (#127).
+				return { ready: true, ...(who ? { account: who } : {}), note: RENDERS_OFF };
 			} catch (cause) {
-				return { ready: false, reason: `The Higgsfield CLI is not signed in (${(cause instanceof Error ? cause.message : String(cause)).slice(0, 160)})` };
+				return { ready: false, reason: `The Higgsfield CLI needs signing in again (${(cause instanceof Error ? cause.message : String(cause)).slice(0, 160)}); see docs/operations/hosted-studio.md, "Higgsfield"` };
 			}
 		},
 		async price(request) {
