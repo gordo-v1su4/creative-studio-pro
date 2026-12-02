@@ -505,6 +505,40 @@ export const cutMusicSchema = z.object({
 });
 export type CutMusic = z.infer<typeof cutMusicSchema>;
 
+/**
+ * One song Suno returned for a score request (a **score take**, ADR 0018). `making` until Suno finishes it and the app
+ * has stored it; `ready` with the song stored and its beat grid; `failed` with why; `needs_download_credit` when Suno
+ * asks a download credit for the file, which the operator approves on its own.
+ */
+export const scoreTakeSchema = z.object({
+	clip_id: z.string().min(1).max(200),
+	title: z.string().max(300).default(''),
+	status: z.enum(['making', 'ready', 'failed', 'needs_download_credit']),
+	music: cutMusicSchema.optional(),
+	error: z.string().max(500).optional()
+});
+export type ScoreTake = z.infer<typeof scoreTakeSchema>;
+
+/** The latest score request to Suno (#131): what was asked, what the live schema could not take, and its two takes. */
+export const scoreRequestSchema = z.object({
+	request_id: idSchema,
+	cut_id: idSchema,
+	sent_at: rfc3339Schema,
+	/** GHOSTSUNO's fields as the operator sent them. */
+	fields: z.object({ title: z.string().max(300), styles: z.string().max(5000), lyrics: z.string().max(5000), exclude: z.string().max(5000) }),
+	/** What went to `audio-create`, and what the live schema (or the plan) could not take, said plainly. */
+	sent: z.array(z.string().max(200)).max(20),
+	not_sent: z.array(z.string().max(300)).max(20),
+	/** The price shown on the button the operator pressed, and the account's credits before and after. */
+	price_credits: z.number().nonnegative(),
+	credits_before: z.number().nullable(),
+	credits_after: z.number().nullable().optional(),
+	status: z.enum(['making', 'done', 'failed']),
+	error: z.string().max(500).optional(),
+	takes: z.array(scoreTakeSchema).max(12)
+});
+export type ScoreRequest = z.infer<typeof scoreRequestSchema>;
+
 /** The edit pass that made an Editor's copy (ADR 0015): the model, its cost and tokens, and what it did. */
 export const editPassSchema = z.object({
 	model: z.string().min(1).max(100),
@@ -655,6 +689,8 @@ export const productionStateSchema = z.object({
 	cuts: z.array(cutSchema).max(100).optional(),
 	/** The project's score: the song the Agent cuts a first cut to (set and cleared only by set_score). */
 	score: cutMusicSchema.optional(),
+	/** The latest score request to Suno and its score takes (#131); set only by set_score_request. */
+	score_request: scoreRequestSchema.optional(),
 	/** Generations sent from beats; a completed one points at the take it became. */
 	generations: z.array(generationSchema).max(1000).optional(),
 	/** Stills sent after approval (V1S-373), newest last. */
@@ -980,6 +1016,7 @@ export const ledgerEventSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('project.cut_editor_note_answered.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_music_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_score_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
+	z.object({ type: z.literal('project.cut_score_request_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.cut_sound_set.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.group_changed.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
 	z.object({ type: z.literal('project.take_split.v1'), event_id: idSchema, project_id: idSchema, timestamp: rfc3339Schema, payload: projectSchema }),
@@ -1361,6 +1398,14 @@ export const setScoreCommandSchema = z.object({
 	project_id: idSchema,
 	expected_version: z.number().int().nonnegative(),
 	music: cutMusicSchema.nullable()
+});
+
+/** Record the latest score request to Suno and its takes (or clear it with null). */
+export const setScoreRequestCommandSchema = z.object({
+	command: z.literal('set_score_request'),
+	project_id: idSchema,
+	expected_version: z.number().int().nonnegative(),
+	request: scoreRequestSchema.nullable()
 });
 
 /** Markers on a cut version (Editor 2): add one at a frame, change it (kind, note, state, frame), or remove it. */

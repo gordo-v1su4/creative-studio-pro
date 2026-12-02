@@ -222,9 +222,27 @@ no generation plan on the account yet, so there is no API key and no env variabl
 app with Suno (dynamic client registration, a public client with PKCE S256), opens Suno's sign-in in a new tab, and
 Suno sends the browser back to `/api/suno/callback` on the same origin, which finishes it. The callback sits behind
 the studio sign-in like every route. The line then shows the account, plan and credits (`account-me` and
-`account-usage`, both read only), and **Refresh** reads them again. The sign-in asks only for `api:v0 profile:read library:read offline_access`
-(`create:read` is not a Suno scope); `credits:spend` and `download` come with the score request in Score 2. The only
-tools the app may call are `account-me` and `account-usage`; anything else is refused before it is sent.
+`account-usage`, both read only), and **Refresh** reads them again. The sign-in asks for
+`api:v0 profile:read library:read offline_access credits:spend download` (`create:read` is not a Suno scope). A
+sign-in made before Score 2 (#131) has no spending scopes: the line says "connect again to allow score requests" and
+offers **Connect again**, which the operator does once. The app reads with `account-me`, `account-usage`,
+`audio-retrieve` and `library-list` only; its two spends each have their own method (below), and every other tool
+is refused before it is sent.
+
+**Score takes (#131).** Cut → Sound → **Score takes** opens the Score panel for the cut on screen (it need not be
+locked). **Write with GHOSTSUNO** fills Title, Styles, Lyrics (instrumental section tags) and Exclude from the cut
+(`score-prompt.ts`, the Agent model, no Suno credits); the operator edits them. The panel reads the live `audio-create`
+schema and the account (spending nothing) and shows what will be sent and what cannot be, in plain words: Exclude
+needs the plan's advanced controls, the length is the cut's (Suno takes 15–360 s; a soft target, so the song ends on
+an outro), the model is the plan's default. The button shows the price, **Ask Suno · 2 takes · 10 credits**:
+suno.com's standard price for one request, since Suno's tools give no quote and no dry run for songs. Only a click
+sends it (`audio-create`, one request, two songs, its idempotency key kept for a retry); the request records the
+credits before and after, so the real charge shows on it. The page then asks after both songs every 5 s
+(`audio-retrieve`), downloads each finished one (`audio-download` without `confirm`, which spends nothing), keeps it
+in the studio store under a `stored/` key and gives it the beat grid every attached song gets. If Suno answers that a
+file needs a download credit, that take waits with its own priced button (**Download · 1 download credit**,
+`confirm: true`). The latest request and its takes are kept on the project (`production.score_request`,
+`set_score_request`); picking one is Score 3 (#132).
 
 **Where the sign-in lives.** One file, `suno.json` (the registered client, the tokens, a sign-in in progress), in
 `~/.config/suno` (mode 700, file 600). On the App VM `compose.yaml` mounts `/opt/creative-studio-pro/suno/` (owner
@@ -247,7 +265,10 @@ minutes is dropped; a new Connect keeps the working sign-in until the new one la
 
 **Tool schemas.** `bun scripts/suno-capture-tools.ts` (after Connect on a workstation) saves the live tool list into
 `tests/fixtures/suno/tools.json`, the handle from `account-me` into `account-me.json` and the `account-usage`
-answer into `account-usage.json`; it calls only `initialize`, `tools/list`, `account-me` and `account-usage`. Check them for personal details before committing.
+answer into `account-usage.json`, and the newest library song as `audio-retrieve` answers it into
+`score/audio-retrieve-complete.json`, all with placeholders; it calls only `initialize`, `tools/list`, `account-me`,
+`account-usage`, `library-list` (one song) and `audio-retrieve`. Check them for personal details before committing.
+`tests/fixtures/suno/score/README.md` says which score replies are still to be captured from the first live request.
 
 ## Project data is separate from a code release
 
