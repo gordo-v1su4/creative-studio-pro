@@ -246,8 +246,8 @@
 				"handles": [
 					"@Bryson"
 				],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Bryson_Vane_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -280,13 +280,13 @@
 			},
 			{
 				"page_id": "3ff8a006765081d4bb2ceb0e65cf2226",
-				"name": "Kai \"Hoodie\" Santana",
+				"name": "Kai Santana",
 				"kind": "Character",
 				"role": "the crew's charming leader",
 				"handles": [
 					"@Kai"
 				],
-				"file_name": "Kai_Hoodie_Santana_sheet.png",
+				"file_name": "Kai_Santana_sheet.png",
 				"name_on_sheet": true,
 				"scene_ids": [
 					"3fc8a0067650817ebba3ce828f8ed6e7",
@@ -416,8 +416,8 @@
 				"kind": "Character",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "The_Pledge_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -466,8 +466,8 @@
 				"kind": "Location",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Campus_walkway_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -476,8 +476,8 @@
 				"kind": "Location",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Chapel_arcade_at_night_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -486,8 +486,8 @@
 				"kind": "Location",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Chapel_basement_stairwell_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -496,8 +496,8 @@
 				"kind": "Location",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Chapel_undercroft_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -630,8 +630,8 @@
 				"kind": "Location",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Pool_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -650,8 +650,8 @@
 				"kind": "Location",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Portland_woods_and_campus_boundary_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -660,8 +660,8 @@
 				"kind": "Location",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Rooftop_chase_blue_storm_night_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -680,8 +680,8 @@
 				"kind": "Location",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Video_Haven_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -690,8 +690,8 @@
 				"kind": "Prop",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Amber_vials_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -700,8 +700,8 @@
 				"kind": "Prop",
 				"role": "",
 				"handles": [],
-				"file_name": "",
-				"name_on_sheet": false,
+				"file_name": "Kai_s_Sunglasses_sheet.png",
+				"name_on_sheet": true,
 				"scene_ids": []
 			},
 			{
@@ -728,17 +728,6 @@
 			"height": 1227,
 			"uploaded_at": "2026-11-18T22:24:20.690Z"
 		},
-		"3ff8a006765081d4bb2ceb0e65cf2226": {
-			"asset_id": "m97bmqj8hs7kbhdf3b42kzphyd8gnznb",
-			"version_id": "mh71xb5h5j7p8kf6xk5bq8ygc98jezaj",
-			"version": 4,
-			"code": "BLR_REF_CHR_KAI_HOODIE_SANTANA",
-			"file_name": "Kai Hoodie Santana.png",
-			"mime_type": "image/png",
-			"width": 2048,
-			"height": 1143,
-			"uploaded_at": "2026-11-18T22:23:48.172Z"
-		},
 		"3ff8a006765081638f03ca98cb7bce6c": {
 			"asset_id": "m97a7fxcxt5c11008sekf8mv0d8haenc",
 			"version_id": "mh77vtsc2hqas0xtf9r34xbe7s8jf9kv",
@@ -752,36 +741,72 @@
 		},
 		"3ff8a0067650817ca7f6e20545ed392e": {
 			"asset_id": "m97b8031q50z2zcnv3x874z7zd8gm9yb",
-			"version_id": "mh7frh6st7z81z2ndv4c7xaac58gz939",
-			"version": 3,
+			"version_id": "mh78zb7aanx10mdhsaz8qdgfjn8k9tp5",
+			"version": 4,
 			"code": "BLR_REF_CHR_MALACHI_JACKSON",
 			"file_name": "Malachi_Jackson_sheet.png",
 			"mime_type": "image/png",
-			"width": 2688,
-			"height": 1611,
-			"uploaded_at": "2026-10-25T23:56:06.303Z"
+			"width": 2048,
+			"height": 1227,
+			"uploaded_at": "2026-12-01T06:32:33.198Z",
+			"source_image": {
+				"folder": "3ff8a0067650817ca7f6e20545ed392e/mx4bl31k-d3d86116",
+				"file_name": "Malachi_Jackson_sheet-outside-mwqwf5ck-519bf42c.png",
+				"mime_type": "image/png",
+				"width": 2688,
+				"height": 1520,
+				"store_key": "media-uploads/2026/12_01/78955f4bcf01274e38cc631c93db574d1f31772e483f2ea951e9fefe957512c2/original.png"
+			}
 		},
 		"3ff8a006765081ed9dc3e997bd8f6dc4": {
 			"asset_id": "m9770bmxcj1k4qzj4jmq36s1qd8gn99x",
-			"version_id": "mh7dq5008yhnwps9vhz09r98k98jf9k0",
-			"version": 5,
+			"version_id": "mh7f3zm4rem6h4a78rpnfy3bg98k8h4x",
+			"version": 6,
 			"code": "BLR_REF_CHR_MALIK_VALE",
-			"file_name": "Malik Vale.png",
+			"file_name": "Malik_Vale_sheet.png",
 			"mime_type": "image/png",
 			"width": 2048,
 			"height": 1227,
-			"uploaded_at": "2026-11-18T22:24:03.480Z"
+			"uploaded_at": "2026-12-01T06:32:26.502Z",
+			"source_image": {
+				"folder": "3ff8a006765081ed9dc3e997bd8f6dc4/mx4bkxth-e19a5f70",
+				"file_name": "Malik_Vale_sheet-outside-mwjkfcto.png",
+				"mime_type": "image/png",
+				"width": 2688,
+				"height": 1520,
+				"store_key": "media-uploads/2026/12_01/236c5e4d234d2869dbdc0327ded7a5d77fbc21a158ac3586a17e63aa398a6c98/original.png"
+			},
+			"others": {
+				"Malik_Vale_sheet-outside-mwo5q6mp-a772d100.png": {
+					"version_id": "mh7390yt8r4m9k67hc6yhq9nbs8k87n4",
+					"version": 7
+				}
+			}
 		},
 		"3ff8a006765081f3ab9dc5930dd57c7c": {
 			"asset_id": "m97bapqpacty2yv1k8nmaa2ve98gn502",
-			"version_id": "mh7cvqwd38vqcrbhda5mj4cyvd8je102",
-			"version": 9,
+			"version_id": "mh7c0er2f6a4nctekey1gye6898k9f73",
+			"version": 10,
 			"code": "BLR_REF_CHR_MARA_VOSS",
-			"file_name": "Mara Voss.png",
+			"file_name": "Mara_Voss_sheet.png",
 			"mime_type": "image/png",
 			"width": 2048,
-			"height": 1227,
-			"uploaded_at": "2026-11-18T22:23:54.617Z"
+			"height": 1212,
+			"uploaded_at": "2026-12-01T06:29:12.831Z",
+			"source_image": {
+				"folder": "3ff8a006765081f3ab9dc5930dd57c7c/mx4bgrz7-3d4be291",
+				"file_name": "Mara_Voss_sheet-outside-mwssc84j-64045426.png",
+				"mime_type": "image/png",
+				"width": 2752,
+				"height": 1536,
+				"store_key": "media-uploads/2026/12_01/810ff55d20daa9cb858e82d8d1f295e4306fa4f697c6ec93e8ad873327a7c15d/original.png"
+			},
+			"others": {
+				"Mara_Voss_sheet-outside-mwssawl7-ff2b1c04.png": {
+					"version_id": "mh76ccmn8axbft48r5jj8z3js98k9jfw",
+					"version": 11
+				}
+			}
 		},
 		"3ff8a0067650815e8a11fb72b430a89b": {
 			"asset_id": "m975rwnqzfpmksn5y033vyz2wh8gn058",
@@ -805,22 +830,287 @@
 			"height": 1628,
 			"uploaded_at": "2026-10-20T23:30:53.236Z"
 		},
+		"3ff8a006765081d4bb2ceb0e65cf2226": {
+			"asset_id": "m9777tqx4dm2yqpzrx1328skyd8k8jek",
+			"version_id": "mh7asyj4s6wrx2enfgh4cpd9jx8k8k0m",
+			"version": 6,
+			"code": "BLR_REF_CHR_KAI_SANTANA",
+			"file_name": "Kai_Santana_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1227,
+			"uploaded_at": "2026-12-01T07:19:33.272Z",
+			"source_image": {
+				"folder": "3ff8a006765081d4bb2ceb0e65cf2226/mx4d9i6f-0a556c8e",
+				"file_name": "Kai_Hoodie_Santana_sheet-outside-mwskojdj-82cccf4c.png",
+				"mime_type": "image/png",
+				"width": 2688,
+				"height": 1520,
+				"store_key": "media-uploads/2026/12_01/4c63e71521348e92fc172e1c8a5b5cc54f87678cdcd8722c266c92a74782164a/original.png"
+			},
+			"others": {
+				"Kai_Hoodie_Santana_sheet-outside-mwsjgym7-a2f2e8ae.png": {
+					"version_id": "mh79rxy9z0eyccq1j38kemmkzd8k9pae",
+					"version": 4
+				},
+				"Kai_Hoodie_Santana_sheet-outside-mwsio6en-fba458ef.png": {
+					"version_id": "mh73bbhwwxxeavgb6bvh48c9c18k96qn",
+					"version": 5
+				},
+				"Kai_Hoodie_Santana_sheet-outside-mwsjhngc-a1184efa.png": {
+					"version_id": "mh7dseey1vnm2a3yqw5arwpqnx8k8dxk",
+					"version": 7
+				}
+			}
+		},
 		"4198a006765081d5991ef5a697a9daf6": {
 			"asset_id": "m97aafg2fsn55kpz84n95t6p6h8jyate",
-			"version_id": "mh70jx6npz5cvt0y1j4m8bjc918jzcyy",
-			"version": 1,
+			"version_id": "mh70vrgnwe2s18npkvsbryk8xn8k9shc",
+			"version": 2,
 			"code": "BLR_REF_CHR_BRYSON_VANE",
 			"file_name": "Bryson_Vane_sheet.png",
 			"mime_type": "image/png",
 			"width": 2048,
-			"height": 1158,
-			"uploaded_at": "2026-11-26T03:51:49.320Z",
+			"height": 1227,
+			"uploaded_at": "2026-12-01T06:32:20.462Z",
 			"source_image": {
-				"folder": "4198a006765081d5991ef5a697a9daf6/mwx0n3zy-4f5310b5",
-				"file_name": "Bryson_Vane_sheet.png",
+				"folder": "4198a006765081d5991ef5a697a9daf6/mx4bkt67-4bfee32c",
+				"file_name": "Bryson_Vane_sheet-outside-mwqj282h-2dcdce67.png",
 				"mime_type": "image/png",
 				"width": 2688,
-				"height": 1520
+				"height": 1520,
+				"store_key": "media-uploads/2026/12_01/74f99f5f2dae15fd6ac412a16220b74ff6de2c806fbe15740baf299f57f2ca64/original.png"
+			}
+		},
+		"4248a0067650814cb860f1326f33f9b3": {
+			"asset_id": "m97fga06dve9nph0hd3qjdaz158k8rbv",
+			"version_id": "mh70m1fs552tyn2hs0g8150s198k8r4j",
+			"version": 1,
+			"code": "BLR_REF_CHR_THE_PLEDGE",
+			"file_name": "The_Pledge_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1227,
+			"uploaded_at": "2026-12-01T06:32:39.397Z",
+			"source_image": {
+				"folder": "4248a0067650814cb860f1326f33f9b3/mx4bl7xu-0b9c9a96",
+				"file_name": "The_Pledge_sheet-outside-mwqwfa05-7057e3bf.png",
+				"mime_type": "image/png",
+				"width": 2688,
+				"height": 1520,
+				"store_key": "media-uploads/2026/12_01/8540985c50f24a2ab3c2c373f4754ad8a8e23b18dc7d3f34675876674835e9f3/original.png"
+			},
+			"others": {
+				"The_Pledge_sheet-outside-mwqwf7xs-2371e7a3.png": {
+					"version_id": "mh75j9jx762ypk14gd6kwkh2p98k975d",
+					"version": 2
+				}
+			}
+		},
+		"4248a006765081cdbbbee36ab5d1cc55": {
+			"asset_id": "m973adkfhss3pmbkk5b8eg9q4h8k8r0s",
+			"version_id": "mh7c03qhaqeeh5sgj0madnsfpx8k8cab",
+			"version": 1,
+			"code": "BLR_REF_LOC_CHAPEL_UNDERCROFT",
+			"file_name": "Chapel_undercroft_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1212,
+			"uploaded_at": "2026-12-01T07:00:09.093Z",
+			"source_image": {
+				"folder": "4248a006765081cdbbbee36ab5d1cc55/mx4ckdb9-adac4f2e",
+				"file_name": "Chapel_undercroft_sheet-outside-mwo77x12-679936ba.png",
+				"mime_type": "image/png",
+				"width": 2752,
+				"height": 1536,
+				"store_key": "media-uploads/2026/12_01/a47bf5be1938ac43ddb629a3f3724a0091bf5341b8ddd613d5e2ef26ee85011a/original.png"
+			},
+			"others": {
+				"Chapel_undercroft_sheet-outside-mwo780pw-7bbdb125.png": {
+					"version_id": "mh7a5dy7d49ty1158rqdwmp2jh8k9sby",
+					"version": 2
+				}
+			}
+		},
+		"4248a006765081bb8085da9083e81cc5": {
+			"asset_id": "m978vfbrv1zw3gs3tdrps2e48h8k8xnb",
+			"version_id": "mh70hat0mzgdta6vznmxrwqpg18k9yyf",
+			"version": 1,
+			"code": "BLR_REF_LOC_VIDEO_HAVEN",
+			"file_name": "Video_Haven_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1212,
+			"uploaded_at": "2026-12-01T07:00:46.034Z",
+			"source_image": {
+				"folder": "4248a006765081bb8085da9083e81cc5/mx4cl42g-7ca22b1f",
+				"file_name": "Video_Haven_sheet-outside-mwjo0ruj-6a01fccc.png",
+				"mime_type": "image/png",
+				"width": 5504,
+				"height": 3072,
+				"store_key": "media-uploads/2026/12_01/8555442ca76b9d86c5b4d785fcc81e794fc489ea835b8d90f5e5ae423c90c9c5/original.png"
+			},
+			"others": {
+				"Video_Haven_sheet-outside-mwjo0s0b-778951ab.png": {
+					"version_id": "mh77rp0k49fzdqjvhwm17kycxd8k8qgv",
+					"version": 2
+				},
+				"Video_Haven_sheet-outside-mwjnyqc3-9441b63f.png": {
+					"version_id": "mh7aaxbpsq27hvz090n4nh3a0x8k9m6n",
+					"version": 3
+				}
+			}
+		},
+		"4248a006765081a28bffe93df7292283": {
+			"asset_id": "m978nzgcsqwvzvjv6h88pc42n18k8g2x",
+			"version_id": "mh730thzchtk49awp9p55s46y18k99k4",
+			"version": 1,
+			"code": "BLR_REF_LOC_POOL",
+			"file_name": "Pool_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1212,
+			"uploaded_at": "2026-12-01T07:01:09.569Z",
+			"source_image": {
+				"folder": "4248a006765081a28bffe93df7292283/mx4clp27-b16e3112",
+				"file_name": "Pool_sheet-outside-mwned71e-dd8fdf6a.png",
+				"mime_type": "image/png",
+				"width": 2752,
+				"height": 1536,
+				"store_key": "media-uploads/2026/12_01/a95ba42b8586c5d0f7256ed8b469494483448c9175d6edf461976bb4bcda9ce1/original.png"
+			}
+		},
+		"4248a006765081d5ab66e06728a6124e": {
+			"asset_id": "m974d3a1yf0qtrr3w6m8pbs6k98k88w7",
+			"version_id": "mh70b0q38ctq8jvy1ay6yv4djd8k8nsp",
+			"version": 1,
+			"code": "BLR_REF_LOC_CAMPUS_WALKWAY",
+			"file_name": "Campus_walkway_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1221,
+			"uploaded_at": "2026-12-01T07:01:33.561Z",
+			"source_image": {
+				"folder": "4248a006765081d5ab66e06728a6124e/mx4cm7of-3f42db08",
+				"file_name": "Campus_walkway_sheet-outside-mwqj2bxo-b04e9249.png",
+				"mime_type": "image/png",
+				"width": 2560,
+				"height": 1440,
+				"store_key": "media-uploads/2026/12_01/bc55b608bf3ef92eebf03d51b0715c8adb079cecac5bee9610b758dbe875e58c/original.png"
+			}
+		},
+		"4248a006765081d2a6f9eb3d49de4b27": {
+			"asset_id": "m970a2yj3k87tmzgz41k9pd6xs8k9866",
+			"version_id": "mh74h3sjp9vc427z9p0gdm14zd8k8d7w",
+			"version": 1,
+			"code": "BLR_REF_LOC_PORTLAND_WOODS_AND_CAMPUS_BOUNDARY",
+			"file_name": "Portland_woods_and_campus_boundary_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1212,
+			"uploaded_at": "2026-12-01T07:02:01.470Z",
+			"source_image": {
+				"folder": "4248a006765081d2a6f9eb3d49de4b27/mx4cmptf-90d8d32b",
+				"file_name": "Portland_woods_and_campus_boundary_sheet-outside-mwqj2a0p-5080b569.png",
+				"mime_type": "image/png",
+				"width": 2752,
+				"height": 1536,
+				"store_key": "media-uploads/2026/12_01/5b7e642f13f2973717e938f5018de204857aa4e0ff11cf4b2209c817495e3ea2/original.png"
+			}
+		},
+		"4248a0067650812a9a32de32e26176c7": {
+			"asset_id": "m97dxhnq62va8eah8w3xyzjyz18k9sbm",
+			"version_id": "mh7e8daf58b952f91qmepz7b0h8k8vmt",
+			"version": 1,
+			"code": "BLR_REF_LOC_ROOFTOP_CHASE_BLUE_STORM_NIGHT",
+			"file_name": "Rooftop_chase_blue_storm_night_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1212,
+			"uploaded_at": "2026-12-01T07:02:37.278Z",
+			"source_image": {
+				"folder": "4248a0067650812a9a32de32e26176c7/mx4cnb1d-1f6d284c",
+				"file_name": "Rooftop_chase_blue_storm_night_sheet-outside-mwqj2dyq-8f71e49a.png",
+				"mime_type": "image/png",
+				"width": 2752,
+				"height": 1536,
+				"store_key": "media-uploads/2026/12_01/d1c26bc7b90ceef12e8cbfda8fc1d9e42d919d350f38cef7d36f9cb9372a88b9/original.png"
+			}
+		},
+		"4248a00676508115914ec4380f6e5826": {
+			"asset_id": "m97cf26tf5rssd1165hdd12enx8k9rs5",
+			"version_id": "mh73wwhryfww4ew6pkpc7tfv9x8k8s4k",
+			"version": 1,
+			"code": "BLR_REF_LOC_CHAPEL_BASEMENT_STAIRWELL",
+			"file_name": "Chapel_basement_stairwell_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1212,
+			"uploaded_at": "2026-12-01T07:03:04.275Z",
+			"source_image": {
+				"folder": "4248a00676508115914ec4380f6e5826/mx4co1oo-0d029123",
+				"file_name": "Chapel_basement_stairwell_sheet-outside-mwqwf35l-0c1d5079.png",
+				"mime_type": "image/png",
+				"width": 2752,
+				"height": 1536,
+				"store_key": "media-uploads/2026/12_01/3d8ffd050602b856d942605218ec61902052a57cbc08e3d8c30634140b82f335/original.png"
+			},
+			"others": {
+				"Chapel_basement_stairwell_sheet-outside-mwo788j0-a4eaec1c.png": {
+					"version_id": "mh72p9h5zee0rypdtr3yq9t8ys8k915g",
+					"version": 2
+				}
+			}
+		},
+		"4248a006765081469920e29f64e819fc": {
+			"asset_id": "m977aa2t7s3d6aqajr4wxfhtq58k9xf5",
+			"version_id": "mh7b6fw69rp1g0mc8r3tnecfxs8k8f6f",
+			"version": 1,
+			"code": "BLR_REF_LOC_CHAPEL_ARCADE_AT_NIGHT",
+			"file_name": "Chapel_arcade_at_night_sheet.png",
+			"mime_type": "image/png",
+			"width": 2048,
+			"height": 1212,
+			"uploaded_at": "2026-12-01T07:03:25.599Z",
+			"source_image": {
+				"folder": "4248a006765081469920e29f64e819fc/mx4colx3-337f8f8c",
+				"file_name": "Chapel_arcade_at_night_sheet-outside-mwqj2gd5-e7ff9219.png",
+				"mime_type": "image/png",
+				"width": 2752,
+				"height": 1536,
+				"store_key": "media-uploads/2026/12_01/b3fe27155f2eced2c8c6700b6c55135a7f67cc4999a7561ca09476a6d8087b09/original.png"
+			}
+		},
+		"4248a00676508102bf37e79584dffefb": {
+			"asset_id": "m977zb19c1rsnnnxx5ebtd5t7h8hkp1m",
+			"version_id": "mh7dv3cb5y4nfqrpefp9s3nmpd8k8r54",
+			"version": 2,
+			"code": "BLR_REF_PRP_KAI_S_SUNGLASSES",
+			"file_name": "Kai_s_Sunglasses_sheet.png",
+			"mime_type": "image/png",
+			"width": 2752,
+			"height": 1628,
+			"uploaded_at": "2026-12-01T07:03:52.476Z"
+		},
+		"4248a006765081258b18cbf0aa23c852": {
+			"asset_id": "m9717db8ctgmeqzrhzjd35hykx8k80bn",
+			"version_id": "mh74wa24db8p1k0ny0eynycdys8k881s",
+			"version": 1,
+			"code": "BLR_REF_PRP_AMBER_VIALS",
+			"file_name": "Amber_vials_sheet.png",
+			"mime_type": "image/png",
+			"width": 2752,
+			"height": 1628,
+			"uploaded_at": "2026-12-01T07:04:34.842Z",
+			"others": {
+				"Amber_vials_sheet-outside-mwmubirp-9a4f0712.png": {
+					"version_id": "mh76e6s2f409ajq8779bzqsrgd8k9fy9",
+					"version": 2
+				},
+				"Amber_vials_sheet-outside-mwmubgkh-5c66d29c.png": {
+					"version_id": "mh77j8n3xt3spj21k5tcsse7398k9vef",
+					"version": 3
+				}
 			}
 		}
 	},
@@ -1028,19 +1318,10 @@
 			"scene:3fc8a00676508147a206e18566ea5df7": "kh7a96waawsx8xswq8vzs6wbb98gf2eq",
 			"scene:3fc8a0067650813a83ced0294c472e9b": "kh75smkq5a68g5nsan3mt4f05d8gfy83"
 		},
-		"synced_at": "2026-10-25T20:02:02.368Z",
-		"cursor": "1795665167784"
+		"synced_at": "2026-10-25T20:02:02.368Z"
 	},
-	"higgsfield": {
-		"project_id": "510d1a9c-455e-407d-a81d-a79517488edd",
-		"project_name": "Bloodrush",
-		"folders": {},
-		"filed": {},
-		"linked_at": "2026-11-29T21:11:04.619Z"
-	},
-	"clip_bank_project_id": "01a0f10b-cee6-7765-bdb9-d1de0d611a5d",
 	"show_code": "BLR",
 	"codes_locked_at": null,
-	"checked_at": "2026-11-25T18:59:07.440Z",
+	"checked_at": "2026-12-01T05:33:11.420Z",
 	"created_at": "2026-10-17T19:10:30.464Z"
 }
