@@ -19,7 +19,6 @@ const FILES = [
 	'src/lib/ui/HiggsfieldImport.svelte',
 	'src/lib/ui/ShotSpecReview.svelte',
 	'src/lib/ui/TakeReview.svelte',
-	'src/lib/ui/ScorePromptPanel.svelte',
 	'src/lib/ui/SeriesCodes.svelte',
 	'src/lib/ui/CommandPalette.svelte'
 ];
