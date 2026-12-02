@@ -25,6 +25,8 @@
 	// The fields start from the last request's (as sent), else empty until GHOSTSUNO writes them.
 	let fields = $state<Fields>(untrack(() => ({ title: '', styles: '', lyrics: '', exclude: '', ...project.production.score_request?.fields })));
 	let advice = $state('');
+	/** What the operator heard wrong; Write again sends it with the fields as they stand, so GHOSTSUNO fixes that. */
+	let note = $state('');
 	let writing = $state(false);
 	let quote = $state<Quote | null>(null);
 	let quoting = $state(false);
@@ -49,7 +51,8 @@
 	async function write() {
 		writing = true; error = null;
 		try {
-			const body = await answer(await post(`/api/projects/${project.project_id}/score`, { cut_id: cut.cut_id }), 'GHOSTSUNO could not write the prompt');
+			const revise = filled && note.trim() ? { note: note.trim(), previous: fields } : {};
+			const body = await answer(await post(`/api/projects/${project.project_id}/score`, { cut_id: cut.cut_id, ...revise }), 'GHOSTSUNO could not write the prompt');
 			const data = body.data as Fields & { cue: string; advice: string };
 			fields = { title: data.cue, styles: data.styles, lyrics: data.lyrics, exclude: data.exclude };
 			advice = data.advice;
@@ -129,8 +132,11 @@
 <div class="panel" role="dialog" aria-label={`Score for ${cut.name}`}>
 	<div class="head"><span class="cp">Score · {cut.name} · {length.toFixed(1)} s</span><span class="grow"></span><button type="button" class="key" onclick={onclose}>Close</button></div>
 
+	{#if filled}
+		<label class="field"><span class="cp">Your note · what to change</span><textarea rows="2" bind:value={note} maxlength="2000" placeholder="What you heard and what you want instead, e.g. doesn't feel like a trailer; needs a pulse from the start and fewer stops"></textarea></label>
+	{/if}
 	<div class="row">
-		<button type="button" class="key" disabled={writing} onclick={() => void write()} title="GHOSTSUNO writes Suno's fields from this cut's shots and timings (the Agent model; no Suno credits)">{writing ? 'Writing…' : filled ? 'Write again' : 'Write with GHOSTSUNO'}</button>
+		<button type="button" class="key" disabled={writing} onclick={() => void write()} title={filled && note.trim() ? 'GHOSTSUNO rewrites these fields to fix your note (the Agent model; no Suno credits)' : "GHOSTSUNO writes Suno's fields from this cut's shots and timings (the Agent model; no Suno credits)"}>{writing ? 'Writing…' : filled ? (note.trim() ? 'Write again with my note' : 'Write again') : 'Write with GHOSTSUNO'}</button>
 		{#if advice}<span class="hint" title={advice}>{advice}</span>{/if}
 	</div>
 
