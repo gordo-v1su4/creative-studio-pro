@@ -53,10 +53,10 @@ import { applyLevelApproval, keepFixedNames, LevelRefusal, lockViolations, planN
 import { z } from 'zod';
 import { applyPitchPick, applyTrailerHouse } from '$lib/domain/trailer-house';
 import type { Project, ProjectSummary, CanvasLayout, Voice, LedgerEvent } from '$lib/domain/schemas';
-import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, duplicateCutCommandSchema, editorPassCommandSchema, editorNoteCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setSoundPlanCommandSchema, groupCommandSchema, addMarkerCommandSchema, editMarkerCommandSchema, removeMarkerCommandSchema } from '$lib/domain/schemas';
+import { pushCutCommandSchema, editCutCommandSchema, renameCutCommandSchema, duplicateCutCommandSchema, editorPassCommandSchema, editorNoteCommandSchema, lockCutCommandSchema, setCutMusicCommandSchema, setScoreCommandSchema, setScoreRequestCommandSchema, setSoundPlanCommandSchema, groupCommandSchema, addMarkerCommandSchema, editMarkerCommandSchema, removeMarkerCommandSchema } from '$lib/domain/schemas';
 import { applyAddMarker, applyEditMarker, applyRemoveMarker } from '$lib/domain/markers';
 import { applyCreateAssembly, applyCreateGroup, applyMoveBeats, applyRemoveAssembly, applyRemoveGroup, applyRenameGroup, applySplitIntoShots, applyUpdateAssembly, MAIN_GROUP } from '$lib/domain/groups';
-import { applyPushCut, applyEditCut, applyRenameCut, applyDuplicateCut, applyLockCut, applyUnlockCut, applySetCutMusic, applySetScore, applySetSoundPlan, keepStoredCuts } from '$lib/domain/cuts';
+import { applyPushCut, applyEditCut, applyRenameCut, applyDuplicateCut, applyLockCut, applyUnlockCut, applySetCutMusic, applySetScore, applySetScoreRequest, applySetSoundPlan, keepStoredCuts } from '$lib/domain/cuts';
 
 type LedgerEventType = LedgerEvent['type'];
 
@@ -205,6 +205,8 @@ export class ProjectCommandGateway {
 				return this.pushCut(raw);
 			case 'set_score':
 				return this.setScore(raw);
+			case 'set_score_request':
+				return this.setScoreRequest(raw);
 			case 'edit_cut':
 				return this.editCut(raw);
 			case 'rename_cut':
@@ -1094,6 +1096,12 @@ export class ProjectCommandGateway {
 		const parsed = setScoreCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
 		return this.updateCuts(parsed.data, (production) => applySetScore(production, parsed.data.music), 'project.cut_score_set.v1');
+	}
+
+	async setScoreRequest(raw: unknown): Promise<CommandOutcome<Project>> {
+		const parsed = setScoreRequestCommandSchema.safeParse(raw);
+		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
+		return this.updateCuts(parsed.data, (production) => applySetScoreRequest(production, parsed.data.request), 'project.cut_score_request_set.v1');
 	}
 
 	async editCut(raw: unknown): Promise<CommandOutcome<Project>> {

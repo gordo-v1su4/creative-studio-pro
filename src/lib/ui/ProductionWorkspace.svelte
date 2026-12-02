@@ -273,7 +273,6 @@
 	}
 
 	let busy = $state(false);
-	/** V1S-378: the cut whose Score prompt panel is open. */
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 	let draft = $state<ProductionState>({ status: 'empty', title: '', logline: '', premise: '', theme: '', cards: [], assets: [], updated_at: null });

@@ -13,15 +13,19 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
  * file on the server, like the Higgsfield CLI sign-in (#127). On the App VM that file sits in a bind-mounted folder
  * (`/opt/creative-studio-pro/suno` → `/home/bun/.config/suno`, mode 700, file 600), never in git or the image.
  *
- * Score 1 spends nothing: the sign-in asks only for read scopes, and the only tool the app may call is
- * `account-me` and `account-usage` (both read only, no arguments). Spending tools come with their own scope and price check in Score 2.
+ * Score 1 read the account. Score 2 (#131) adds the spending scopes and exactly two spends, each behind its own method
+ * so nothing else can reach them: `audio-create` (a score request, two songs, on the operator's click at the price
+ * shown) and `audio-download` with `confirm: true` (a download credit, also on its own click). Reads are a short list.
  */
 
 export const SUNO_MCP_URL = 'https://api.suno.com/mcp';
-/** Read scopes only. `credits:spend` and `download` are Score 2's; `create:read` is not a Suno scope (2026-12-02). */
-export const SUNO_SCOPE = 'api:v0 profile:read library:read offline_access';
-/** Tools the app may call. Anything else (audio-create and the other spending tools) is refused before it is sent. */
-export const SUNO_READ_TOOLS = new Set(['account-me', 'account-usage']);
+/** The read scopes, and Score 2's `credits:spend` and `download` (#131). `create:read` is not a Suno scope (2026-12-02). */
+export const SUNO_SCOPE = 'api:v0 profile:read library:read offline_access credits:spend download';
+/** What a score request needs on top of the read sign-in; a sign-in made before Score 2 lacks them. */
+export const SUNO_SPEND_SCOPES = ['credits:spend', 'download'] as const;
+/** Tools the app may read with. Anything else is refused before it is sent; the two spends have their own methods. */
+export const SUNO_READ_TOOLS = new Set(['account-me', 'account-usage', 'audio-retrieve', 'library-list']);
+export const NEEDS_SPEND_SIGN_IN = 'Connect Suno again to allow score requests (the sign-in was made before they existed)';
 export const NEEDS_SIGN_IN = 'Suno needs signing in again';
 /** A sign-in not finished within this long is dropped; Connect starts a new one. */
 export const SIGN_IN_TTL_MS = 15 * 60 * 1000;
@@ -235,11 +239,23 @@ export interface SunoToolInfo {
 	inputSchema: unknown;
 }
 
-/** A connected session: read-only calls only. */
+/** A connected session. Reads go through `callReadTool`; the two spends each have their own method. */
 export interface SunoSession {
 	listTools(): Promise<SunoToolInfo[]>;
 	callReadTool(name: string, args?: Record<string, unknown>): Promise<unknown>;
+	/** `audio-create`: SPENDS credits (two songs). Call only from a click on the priced button. */
+	createAudio(args: Record<string, unknown>): Promise<unknown>;
+	/** `audio-download`. Without `confirm` it spends nothing and may answer `requires_credit`; with it, a download credit. */
+	downloadAudio(id: string, confirm: boolean): Promise<unknown>;
+	/** The scopes the stored sign-in was granted, when Suno said; null when it did not. */
+	readonly scopes: string[] | null;
 	close(): Promise<void>;
+}
+
+/** The spending scopes a sign-in lacks; none when Suno never said which scopes it granted (a request will say). */
+export function missingSpendScopes(scopes: string[] | null): string[] {
+	if (!scopes) return [];
+	return SUNO_SPEND_SCOPES.filter((scope) => !scopes.includes(scope));
 }
 
 /** Opens an MCP session with the stored sign-in, refreshing it when Suno says it has expired. */
@@ -256,6 +272,15 @@ export async function openSunoSession(store: SunoAuthStore, origin: string, fetc
 		await client.close().catch(() => {});
 		throw toSunoError(cause, provider, tokens);
 	}
+	async function call(name: string, args: Record<string, unknown>): Promise<unknown> {
+		try {
+			const result = (await client.callTool({ name, arguments: args })) as ToolResult & { isError?: boolean };
+			if (result.isError) throw new SunoError(`Suno ${name}: ${toolText(result) || 'failed'}`);
+			return toolPayload(result);
+		} catch (cause) {
+			throw toSunoError(cause, provider, tokens);
+		}
+	}
 	return {
 		async listTools() {
 			const tools: SunoToolInfo[] = [];
@@ -268,15 +293,12 @@ export async function openSunoSession(store: SunoAuthStore, origin: string, fetc
 			return tools;
 		},
 		async callReadTool(name, args = {}) {
-			if (!SUNO_READ_TOOLS.has(name)) throw new SunoError(`Suno: "${name}" is not a call the app may make (read only for now)`);
-			try {
-				const result = (await client.callTool({ name, arguments: args })) as ToolResult & { isError?: boolean };
-				if (result.isError) throw new SunoError(`Suno ${name}: ${toolText(result) || 'failed'}`);
-				return toolPayload(result);
-			} catch (cause) {
-				throw toSunoError(cause, provider, tokens);
-			}
+			if (!SUNO_READ_TOOLS.has(name)) throw new SunoError(`Suno: "${name}" is not a call the app may make`);
+			return call(name, args);
 		},
+		createAudio: (args) => call('audio-create', args),
+		downloadAudio: (id, confirm) => call('audio-download', confirm ? { id, format: 'mp3', confirm: true } : { id, format: 'mp3' }),
+		scopes: typeof tokens.scope === 'string' ? tokens.scope.split(/\s+/).filter(Boolean) : null,
 		close: () => client.close()
 	};
 }
@@ -311,6 +333,8 @@ export interface SunoAccount {
 	credits: number | null;
 	/** Credits a month on the plan, when Suno says. */
 	monthly_limit: number | null;
+	/** Whether the plan has advanced controls, which Exclude (`negative_style`) needs; null when Suno did not say. */
+	advanced_controls: boolean | null;
 }
 
 const asRecord = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' ? (value as Record<string, unknown>) : {});
@@ -331,14 +355,15 @@ export function readAccount(me: unknown, usage: unknown): SunoAccount {
 		account: handle ? `@${handle}` : null,
 		plan: typeof plan === 'string' ? plan : null,
 		credits: asNumber(account.credits_remaining),
-		monthly_limit: asNumber(account.monthly_limit)
+		monthly_limit: asNumber(account.monthly_limit),
+		advanced_controls: Array.isArray(asRecord(usage).features) ? (asRecord(usage).features as unknown[]).includes('controls.advanced') : null
 	};
 }
 
 export type SunoStatus =
 	| { state: 'disconnected' }
 	| { state: 'signed_out'; message: string }
-	| { state: 'connected'; account: SunoAccount }
+	| { state: 'connected'; account: SunoAccount; /** Score requests need the spending scopes: a pre-Score-2 sign-in asks for Connect again. */ can_score: boolean }
 	| { state: 'error'; message: string };
 
 /** What the Score step shows: not connected, needs signing in again, or the account and its credits. */
@@ -352,7 +377,7 @@ async function readStatus(store: SunoAuthStore, origin: string, fetchFn?: typeof
 	try {
 		session = await openSunoSession(store, origin, fetchFn);
 		const [me, usage] = await Promise.all([session.callReadTool('account-me'), session.callReadTool('account-usage')]);
-		return { state: 'connected', account: readAccount(me, usage) };
+		return { state: 'connected', account: readAccount(me, usage), can_score: missingSpendScopes(session.scopes).length === 0 };
 	} catch (cause) {
 		if (cause instanceof SunoError && cause.needsSignIn) {
 			// Keep the signed-out mark even when the SDK dropped the tokens without saying why.

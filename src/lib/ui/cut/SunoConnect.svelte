@@ -2,17 +2,19 @@
 	/**
 	 * The Score step's Suno line in Cut → Sound (#130, ADR 0018): Connect Suno signs in once (Suno's page opens in a
 	 * new tab, `/api/suno/callback` finishes it on the server), then the line shows the account and its credits, read
-	 * only. When Suno refuses the refresh it says so and offers Connect again. Nothing here spends credits.
+	 * only. When Suno refuses the refresh it says so and offers Connect again, and a sign-in made before score requests
+	 * (#131) is offered Connect again for their scopes. Nothing here spends credits.
 	 */
 	import { onMount } from 'svelte';
 
-	type Account = { account: string | null; plan: string | null; credits: number | null; monthly_limit: number | null };
+	type Account = { account: string | null; plan: string | null; credits: number | null; monthly_limit: number | null; advanced_controls?: boolean | null };
 	type Status =
 		| { state: 'disconnected' }
 		| { state: 'signed_out'; message: string }
-		| { state: 'connected'; account: Account }
+		| { state: 'connected'; account: Account; can_score?: boolean }
 		| { state: 'error'; message: string };
 
+	let { onstatus }: { /** Told each status read, so the score panel knows whether it may ask. */ onstatus?: (status: Status) => void } = $props();
 	let status = $state<Status | null>(null);
 	let busy = $state(false);
 	let waiting = $state(false);
@@ -54,6 +56,7 @@
 			if (!isStatus(data)) throw new Error('Could not read Suno: the app sent an answer this page does not know');
 			if (read !== reads) return;
 			status = data;
+			onstatus?.(data);
 			if (status.state === 'connected') { waiting = false; blocked = false; }
 		} catch (cause) {
 			if (read === reads) error = cause instanceof Error ? cause.message : String(cause);
@@ -116,7 +119,7 @@
 			case 'connected': {
 				const a = status.account;
 				const parts = [a.account ?? 'Suno', a.plan, a.credits !== null ? `${credits(a.credits)} credits left` : 'credits unknown'].filter(Boolean);
-				return parts.join(' · ');
+				return status.can_score === false ? `${parts.join(' · ')} · connect again to allow score requests` : parts.join(' · ');
 			}
 		}
 	});
@@ -126,7 +129,9 @@
 <div class="ln">
 	<span class="cp lab">Score</span>
 	<span class="t" class:dim={!connected} class:warn={status?.state === 'signed_out' || status?.state === 'error'} title={line}>{line}</span>
-	{#if connected}
+	{#if connected && status?.state === 'connected' && status.can_score === false}
+		<button type="button" class="key go" onclick={() => void connect()} disabled={busy} title="The sign-in was made before score requests: sign in once more to allow them (credits:spend, download)">Connect again</button>
+	{:else if connected}
 		<button type="button" class="key" onclick={() => void load()} disabled={busy} title="Read the account and credits again (read only)">{busy ? 'Reading…' : 'Refresh'}</button>
 	{:else if waiting || blocked}
 		{#if waiting}<button type="button" class="key" onclick={() => void load()} disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>{/if}

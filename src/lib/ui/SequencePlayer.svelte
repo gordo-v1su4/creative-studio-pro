@@ -58,7 +58,7 @@
 	 * Keys: space pause · ←/→ one frame (shift: 10) · ↑/↓ previous/next clip ·
 	 * I / O set in / out · Esc close.
 	 */
-	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, side, lead, detailsHost = null, entry = $bindable(0), time = $bindable(0), onscore, startAt = null, onstarted }: {
+	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, side, lead, detailsHost = null, entry = $bindable(0), time = $bindable(0), startAt = null, onstarted }: {
 		project: Project; onUpdated: (project: Project) => void; source?: PlayerSource; onclose?: () => void;
 		/**
 		 * Drawn in the work area as a step of the Cut stage rather than over the page (slice 7): it opens paused,
@@ -82,8 +82,6 @@
 		entry?: number;
 		/** Program seconds at the playhead, read-only for the caller (what's on screen for the Agent). */
 		time?: number;
-		/** Inline only: open the score prompt for this cut. */
-		onscore?: () => void;
 		/** Program seconds to open at, once the clips are laid out (the A/B flip, an Editor's note); then `onstarted`. */
 		startAt?: number | null;
 		onstarted?: () => void;
@@ -1465,13 +1463,11 @@
 					<div class="row">
 						{#if !frozen && !readOnly && !matchPreview}<button type="button" class="key" onclick={() => void matchMusic()} disabled={matching || !clips.length} title="Slide each entry within its own footage to where its sound matches the song, keeping your order; entries that can't match confidently snap their cut to the nearest beat. You preview it before anything is saved.">{matching ? 'Matching…' : 'Match to music'}</button>{/if}
 						<button type="button" class="key" onclick={() => void removeSong()} title="Detach the song from this cut (the file stays in the project)">Remove</button>
-						{#if onscore}<button type="button" class="key" onclick={onscore} title="GhostSuno: Suno's three fields for this cut (nothing is sent)">Score prompt</button>{/if}
 					</div>
 				{:else}
 					<p class="hint">No song on this cut.</p>
 					<div class="row">
 						<label class={['key', attaching && 'busy']} title="Attach a song: it plays from the cut's start, and its beat grid is worked out for Match to music">{attaching ? 'Attaching…' : 'Attach song'}<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" class="file" disabled={attaching} onchange={(event) => { void attachSong(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
-						{#if onscore}<button type="button" class="key" onclick={onscore} title="GhostSuno: Suno's three fields for this cut (nothing is sent)">Score prompt</button>{/if}
 					</div>
 				{/if}
 			</section>

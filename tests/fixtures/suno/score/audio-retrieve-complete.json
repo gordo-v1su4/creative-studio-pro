@@ -1,0 +1,7 @@
+{
+  "id": "example-clip-1",
+  "status": "complete",
+  "title": "Example title",
+  "audio_url": "https://cdn1.suno.ai/example-clip-1.mp3",
+  "metadata": { "duration": 120 }
+}

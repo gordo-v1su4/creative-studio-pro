@@ -30,8 +30,8 @@ function fakeSuno(options: { refresh?: 'ok' | 'invalid_grant' | 'network' | 'ser
 		calls.push({ url, body });
 		const ok = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
 		if (url.includes('oauth-protected-resource')) {
-			// Suno advertises spending scopes too; the app must not ask for them.
-			return ok({ resource: 'https://api.suno.com/mcp', authorization_servers: [AS], scopes_supported: ['api:v0', 'profile:read', 'offline_access', 'library:read', 'credits:spend', 'download'] });
+			// Suno advertises more scopes than the app asks for; it asks only for SUNO_SCOPE.
+			return ok({ resource: 'https://api.suno.com/mcp', authorization_servers: [AS], scopes_supported: ['api:v0', 'profile:read', 'offline_access', 'library:read', 'credits:spend', 'download', 'visuals'] });
 		}
 		if (url.includes('oauth-authorization-server') || url.includes('openid-configuration')) {
 			return ok({ issuer: AS, authorization_endpoint: `${AS}/authorize/`, token_endpoint: `${AS}/token/`, registration_endpoint: `${AS}/register/`, response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], grant_types_supported: ['authorization_code', 'refresh_token'], token_endpoint_auth_methods_supported: ['none'] });
@@ -55,7 +55,7 @@ function fakeSuno(options: { refresh?: 'ok' | 'invalid_grant' | 'network' | 'ser
 }
 
 describe('Suno sign-in', () => {
-	test('Connect registers a public client and asks only for the read scopes, with PKCE S256 and the MCP resource', async () => {
+	test('Connect registers a public client and asks for the read scopes and the two score scopes (no more), with PKCE S256 and the MCP resource', async () => {
 		const s = await store();
 		const { fetchFn, calls } = fakeSuno();
 		const started = await startSunoSignIn(s, ORIGIN, fetchFn);
@@ -221,20 +221,18 @@ describe('Suno tools, as captured live (tests/fixtures/suno)', () => {
 		}
 	});
 
-	test('the app may call only the two account reads, and both exist and take no arguments', () => {
-		expect([...SUNO_READ_TOOLS].sort()).toEqual(['account-me', 'account-usage']);
-		for (const name of SUNO_READ_TOOLS) {
-			const tool = byName.get(name);
-			expect(tool).toBeDefined();
-			expect(Object.keys((tool!.inputSchema as { properties?: object }).properties ?? {})).toEqual([]);
-		}
+	test('the app reads with the account reads, audio-retrieve and library-list only, and all of them exist', () => {
+		expect([...SUNO_READ_TOOLS].sort()).toEqual(['account-me', 'account-usage', 'audio-retrieve', 'library-list']);
+		for (const name of SUNO_READ_TOOLS) expect(byName.has(name)).toBe(true);
+		for (const name of ['account-me', 'account-usage']) expect(Object.keys((byName.get(name)!.inputSchema as { properties?: object }).properties ?? {})).toEqual([]);
 	});
 
-	test('the spending tools Score 2 needs are there, and none of them may be called yet', () => {
-		for (const name of ['audio-create', 'audio-extensions-create', 'audio-wait', 'audio-retrieve', 'audio-download', 'library-list']) {
+	test('no spending tool is a read: audio-create and audio-download have their own methods, the rest none', () => {
+		for (const name of ['audio-create', 'audio-extensions-create', 'audio-download', 'audio-covers-create', 'audio-stems-create', 'sounds-create']) {
 			expect(byName.has(name)).toBe(true);
 			expect(SUNO_READ_TOOLS.has(name)).toBe(false);
 		}
+		expect((byName.get('audio-download')!.inputSchema as { properties: Record<string, unknown> }).properties).toHaveProperty('confirm');
 		const create = byName.get('audio-create')!.inputSchema as { properties: Record<string, unknown> };
 		for (const field of ['style', 'lyrics', 'negative_style', 'instrumental', 'title', 'model']) expect(create.properties).toHaveProperty(field);
 	});
@@ -244,10 +242,10 @@ describe('Suno tools, as captured live (tests/fixtures/suno)', () => {
 	});
 
 	test('the account line reads handle, plan and credits from the captured answers', () => {
-		expect(readAccount(accountMe, accountUsage)).toEqual({ account: '@example-handle', plan: 'Example Plan', credits: 1000, monthly_limit: 2000 });
+		expect(readAccount(accountMe, accountUsage)).toEqual({ account: '@example-handle', plan: 'Example Plan', credits: 1000, monthly_limit: 2000, advanced_controls: true });
 	});
 
 	test('an answer without those fields gives an empty line, not a guess', () => {
-		expect(readAccount({}, 'text')).toEqual({ account: null, plan: null, credits: null, monthly_limit: null });
+		expect(readAccount({}, 'text')).toEqual({ account: null, plan: null, credits: null, monthly_limit: null, advanced_controls: null });
 	});
 });

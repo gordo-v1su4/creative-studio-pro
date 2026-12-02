@@ -15,6 +15,7 @@
 	import Waveform from '$lib/ui/timeline/Waveform.svelte';
 	import { soundDesk } from './sound-desk.svelte';
 	import SunoConnect from './SunoConnect.svelte';
+	import ScorePanel from './ScorePanel.svelte';
 	import { cutList, typing } from './cut-list.svelte';
 
 	let { project, cut, version, facts, detailsHost = null, onUpdated, onAgent }: {
@@ -25,6 +26,9 @@
 	} = $props();
 
 	onMount(() => { soundDesk.open = true; });
+	// The Score panel (#131): asks Suno for two score takes from this cut. Open while a request is being made.
+	let scoring = $state(false);
+	let canScore = $state(false);
 	onDestroy(() => { soundDesk.open = false; });
 	$effect(() => { const p = project, id = cut.cut_id, v = version; untrack(() => { soundDesk.sync(p, id, v); converge(); }); });
 
@@ -235,7 +239,11 @@
 <svelte:window onkeydown={listKey} />
 
 <!-- The score line sits where Picture's does, so the viewer under it never moves between the steps (#134). -->
-<div class="scorestrip"><SunoConnect /></div>
+<div class="scorestrip">
+	<SunoConnect onstatus={(status) => (canScore = status.state === 'connected' && status.can_score !== false)} />
+	<button type="button" class="key" aria-expanded={scoring} onclick={() => (scoring = !scoring)} title="GHOSTSUNO's prompt from this cut, then two score takes from Suno at the price shown">{project.production.score_request?.status === 'making' ? 'Score takes…' : 'Score takes'}</button>
+</div>
+{#if scoring}<div class="scorepanel"><ScorePanel {project} {cut} {canScore} {onUpdated} onclose={() => (scoring = false)} /></div>{/if}
 
 {#key `${cut.cut_id}:${version}:${mixUrl ?? ''}`}
 	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} side={settings} lead={listToggle} />
@@ -305,6 +313,9 @@
 	.ln .lab { width: var(--head, 78px); flex: none; color: var(--color-ink-3); }
 	.scorestrip { display: flex; min-height: 30px; flex: none; flex-wrap: wrap; box-sizing: border-box; align-items: center; padding: 8px 14px 2px; --head: auto; --ln-h: 20px; }
 	.scorestrip :global(.ln) { min-width: 0; flex-wrap: nowrap; }
+	.scorestrip { gap: 4px 10px; }
+	/* Over the step's top right, under the Score line, like a menu: the viewer under it never moves. */
+	.scorepanel { position: absolute; top: 40px; right: 12px; z-index: 30; width: min(560px, calc(100% - 24px)); max-height: calc(100% - 52px); overflow-y: auto; border-radius: 10px; background: var(--color-raised); box-shadow: 0 12px 32px rgb(0 0 0 / 0.6); }
 	.side-key { display: inline-flex; width: 24px; height: 20px; flex: none; align-items: center; justify-content: center; margin-right: 2px; border: 0; border-radius: 5px; background: var(--color-control); padding: 0; color: var(--color-ink-2); cursor: pointer; }
 	.side-key:hover { background: oklch(.26 .0039 70); color: var(--color-ink); }
 	.side-key[aria-pressed='false'] { background: color-mix(in oklch, var(--color-teal) 22%, var(--color-control)); color: var(--color-ink); }
@@ -332,4 +343,6 @@
 	@media (pointer: coarse) { .num { height: 36px; } }
 	/* A phone: the name and its fader on one line, the lane under it at its own height. */
 	@media (max-width: 767px) { .mrow { max-height: none; flex: none !important; } .lane { height: var(--lane-h, 22px); } }
+	/* A phone: the panel sits under the Score line in the page, so the line and its keys stay in view. */
+	@media (max-width: 767px) { .scorepanel { position: static; width: auto; max-height: none; flex: none; margin: 4px 12px 8px; overflow: visible; } }
 </style>

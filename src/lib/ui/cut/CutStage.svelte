@@ -11,7 +11,6 @@
 	import { cutsOf } from '$lib/domain/cuts';
 	import { cutBar, openCutOf, shownVersion, stepBlocked, stepOfTab, versionRows } from '$lib/domain/cut-stage';
 	import SequencePlayer from '$lib/ui/SequencePlayer.svelte';
-	import ScorePromptPanel from '$lib/ui/ScorePromptPanel.svelte';
 	import SoundStep from './SoundStep.svelte';
 	import ExportStep from './ExportStep.svelte';
 	import EditorStep from './EditorStep.svelte';
@@ -50,7 +49,6 @@
 	/** The cut player, so Lock can write its last edit first. */
 	let player = $state<ReturnType<typeof SequencePlayer>>();
 	let error = $state<string | null>(null);
-	let scoring = $state(false);
 	/** Below 768px the shell hides its outline: the Cuts key opens the same list over the work area. */
 	let phoneCuts = $state(false);
 	/** The playhead in program seconds, for what's on screen (Live chat 3). */
@@ -164,7 +162,7 @@
 		</div>
 	{:else if step === 'picture'}
 		{#key `${project.project_id}:${cut.cut_id}:${version}`}
-			<SequencePlayer bind:this={player} {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version: version === cut.version ? undefined : version }} inline lanes="edit" {facts} actions={lockKey} {detailsHost} bind:entry={cutView.entry} bind:time={playTime} startAt={cutView.startAt} onstarted={() => (cutView.startAt = null)} onscore={() => (scoring = true)} />
+			<SequencePlayer bind:this={player} {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version: version === cut.version ? undefined : version }} inline lanes="edit" {facts} actions={lockKey} {detailsHost} bind:entry={cutView.entry} bind:time={playTime} startAt={cutView.startAt} onstarted={() => (cutView.startAt = null)} />
 		{/key}
 	{:else if step === 'sound'}
 		<SoundStep {project} {cut} {version} {facts} {detailsHost} {onUpdated} {onAgent} />
@@ -173,7 +171,6 @@
 	{/if}
 	{#if notice && step === 'picture'}<p class="said note" role="status">{notice}</p>{/if}
 	{#if error}<p class="said" role="alert">{error}</p>{/if}
-	{#if scoring && cut}<div class="score"><ScorePromptPanel projectId={project.project_id} cutId={cut.cut_id} cutName={cut.name} onclose={() => (scoring = false)} /></div>{/if}
 </div>
 
 {#if detailsHost && (!cut || step === 'editor' || version === null || blocked)}
@@ -191,7 +188,6 @@
 	.row { display: flex; gap: 4px; padding-top: 4px; }
 	.said { margin: 0; flex: none; padding: 0 14px 8px; color: #ff7a6b; font: 10.5px var(--font-mono); }
 	.said.note { color: var(--color-teal-ink); }
-	.score { position: absolute; right: 12px; bottom: 12px; z-index: 30; width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; border-radius: 10px; background: var(--color-raised); box-shadow: 0 12px 32px rgb(0 0 0 / 0.6); }
 	.phone-bar { display: none; flex: none; padding: 8px 10px 0; }
 	/* A long cut name ends in an ellipsis; centred in the key, it would be cut off at both ends. */
 	.phone-bar .tg { max-width: 100%; min-width: 0; justify-content: flex-start; }
