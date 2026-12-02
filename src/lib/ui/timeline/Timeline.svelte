@@ -101,7 +101,7 @@
 		viewX?: number;
 		/** Draw the zoom keys above the lanes. */
 		showZoom?: boolean;
-		/** 'all': ruler, picture, take sound and song lanes. 'picture': ruler and picture only, always fitted. */
+		/** 'all': ruler, picture, take sound and song lanes. 'picture': ruler and picture only (Sound's row), zoomed by keys drawn elsewhere up to SOUND_MAX_ZOOM. */
 		rows?: 'all' | 'picture';
 		/** The cut's frame rate: the ruler counts these frames and trims land on them. */
 		fps?: number;

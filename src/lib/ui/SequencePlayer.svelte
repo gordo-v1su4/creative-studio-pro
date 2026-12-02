@@ -198,7 +198,9 @@
 	$effect(() => {
 		if (lanes !== 'mix') return;
 		const queue = [...new Set(clips.map((clip) => clip.src))].filter((src) => untrack(() => !(src in takePeaks)));
-		const next = (): void => { const src = queue.shift(); if (!src) return; takePeaks[src] = null; void loadPeaks(src).then((peaks) => { takePeaks[src] = peaks; next(); }); };
+		// Claimed up front, so a clips change mid-read never queues the same file twice.
+		for (const src of queue) takePeaks[src] = null;
+		const next = (): void => { const src = queue.shift(); if (!src) return; void loadPeaks(src).then((peaks) => { takePeaks[src] = peaks; }, () => {}).finally(next); };
 		for (let i = 0; i < 3; i++) next();
 	});
 	const timelineClips = $derived(clips.map((clip) => ({ ...clip, wave: takePeaks[clip.src] ?? null })));

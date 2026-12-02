@@ -50,7 +50,6 @@
 	$effect(() => { const url = plan.ambience?.url; bedPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (plan.ambience?.url === url) bedPeaks = peaks; }); });
 	$effect(() => { const url = cut.music?.url; songPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (cut.music?.url === url) songPeaks = peaks; }); });
 
-	/* The lanes' waves (#134): quiet grey before the playhead, the accent after it, each shaded lighter at its edges. */
 	/* Each lane its own colour in the muted tone of the picture strip's blocks (#134, operator: green, maroon, purple), swept slightly darker to lighter across the lane
 	   as project-stack-structure draws it; before the playhead it is lit, after it the same colour dimmed. */
 	const HUES: Record<Layer, [number, number, number]> = { take: [165, 0.035, 0], ambience: [295, 0.04, 0], music: [15, 0.04, -0.02], effects: [295, 0.04, 0] };
@@ -99,7 +98,8 @@
 
 {#snippet layers(lane: LaneView)}
 	{#each LAYERS as layer (layer.key)}
-		{@const settings = plan.layers[layer.key]}
+		<!-- Effects also carries the bed: it reads On while either layer is on, so a click never turns a muted bed back on unseen. -->
+		{@const settings = layer.key === 'effects' ? { ...plan.layers.effects, mute: plan.layers.effects.mute && plan.layers.ambience.mute } : plan.layers[layer.key]}
 		<div class="mrow" data-off={settings.mute ? '' : undefined}>
 			<div class="mh" title={layer.title}>
 				<span class="cp lab">{layer.label}</span>
@@ -132,8 +132,6 @@
 						{#each pieces.filter((piece) => piece.gain_db < 0).slice(0, 1) as piece (piece.at_s)}
 							<span class="cp loop" style:left={pct(piece.at_s, lane.total)}>Loop</span>
 						{/each}
-					{:else}
-						<span class="cp empty">{song ? 'Reading the song…' : 'No song · attach one in Picture'}</span>
 					{/if}
 				{:else}
 					{#if plan.ambience && bedPeaks?.length}
@@ -154,6 +152,7 @@
 				{/if}
 				<b class="head" style:left={pct(lane.time, lane.total)}></b>
 				</div>
+				{#if layer.key === 'music' && !(song && songPeaks?.length)}<span class="cp empty">{song ? 'Reading the song…' : 'No song · attach one in Picture'}</span>{/if}
 			</div>
 		</div>
 	{/each}
@@ -258,7 +257,7 @@
 
 <style>
 	.code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
-	/* A sound lane grows into the room the step has left (#134), between its own height and 88px. */
+	/* A sound lane grows into the room the step has left (#134), between its own height and 68px, below the picture lane. */
 	.mrow { display: flex; min-height: var(--lane-h, 22px); max-height: 68px; flex: 1 1 var(--lane-h, 22px); flex-wrap: wrap; align-items: stretch; gap: 3px 10px; }
 	.mrow > .mh { align-self: center; }
 	/* A lane's header (#134, operator): its name on top, then On, the fader and the level under it, so the column is narrow
