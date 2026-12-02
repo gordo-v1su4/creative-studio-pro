@@ -100,7 +100,9 @@
 				<span class="code db">{db(settings.gain_db)}</span>
 			</div>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div class="ml lane" onpointerdown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); lane.seek(((event.clientX - rect.left) / rect.width) * lane.total); }}>
+			<div class="ml lane" onpointerdown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); lane.seek(((lane.x + event.clientX - rect.left) / (rect.width * lane.zoom)) * lane.total); }}>
+				<!-- The lane's content is as wide as the picture row's zoom and scrolls with it (#134). -->
+				<div class="track" style:width={`${lane.zoom * 100}%`} style:transform={`translateX(${-lane.x}px)`}>
 				{#if layer.key === 'take'}
 					{#each [false, true] as played (played)}
 						<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
@@ -143,6 +145,7 @@
 					</div>
 				{/if}
 				<b class="head" style:left={pct(lane.time, lane.total)}></b>
+				</div>
 			</div>
 		</div>
 	{/each}
@@ -259,6 +262,7 @@
 	.ml { position: relative; min-width: 0; flex: 1 1 320px; }
 	/* The lane's own dark well, as in project-stack-structure: a little lighter at the edges than through the middle. */
 	.lane { height: auto; min-height: var(--lane-h, 22px); overflow: hidden; border-radius: 4px; background: linear-gradient(oklch(.165 .002 70), oklch(.13 .002 70) 50%, oklch(.165 .002 70)); cursor: ew-resize; touch-action: none; }
+	.track { position: absolute; top: 0; bottom: 0; left: 0; will-change: transform; }
 	.layer { position: absolute; inset: 0; pointer-events: none; }
 	.part { position: absolute; top: 0; bottom: 0; }
 	.part.bed { opacity: 0.55; }

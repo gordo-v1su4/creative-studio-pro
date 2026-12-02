@@ -14,6 +14,9 @@
 		time: number; total: number; seek: (seconds: number) => void;
 		/** Each entry where it plays, with its take's own peaks when it has sound. */
 		clips: Array<{ start: number; length: number; wave: number[] | null; in: number; out: number; speed: SpeedPoint[] | undefined }>;
+		/** The lanes' zoom (1 = the whole cut fits) and how far they are scrolled, in px, so Sound's lanes follow the picture row. */
+		zoom: number;
+		x: number;
 	};
 </script>
 
@@ -191,6 +194,13 @@
 		takePeaks[clip.src] = null;
 		void loadPeaks(clip.src).then((peaks) => { takePeaks[clip.src] = peaks; });
 	}
+	// Sound draws every take's wave at once, so read them all up front (a few at a time) instead of as each clip plays.
+	$effect(() => {
+		if (lanes !== 'mix') return;
+		const queue = [...new Set(clips.map((clip) => clip.src))].filter((src) => untrack(() => !(src in takePeaks)));
+		const next = (): void => { const src = queue.shift(); if (!src) return; takePeaks[src] = null; void loadPeaks(src).then((peaks) => { takePeaks[src] = peaks; next(); }); };
+		for (let i = 0; i < 3; i++) next();
+	});
 	const timelineClips = $derived(clips.map((clip) => ({ ...clip, wave: takePeaks[clip.src] ?? null })));
 
 	function syncSong(play = !paused && !scrubbing && !buffering) {
@@ -1036,9 +1046,11 @@
 	/** Zoom of the edit lanes, driven by keys in the transport row. */
 	let zoom = $state(1);
 	let zoomMax = $state(1);
+	/** How far the lanes are scrolled (px), for Sound's audio lanes to follow the picture row. */
+	let viewX = $state(0);
 
 	const laneClips = $derived(clips.map((clip, i) => ({ start: starts[i] ?? 0, length: lengths[i] ?? 0, wave: takePeaks[clip.src] ?? null, in: clip.in, out: clip.out, speed: clip.speed })));
-	const laneView: LaneView = $derived({ time: programTime, total, seek: seekProgram, clips: laneClips });
+	const laneView: LaneView = $derived({ time: programTime, total, seek: seekProgram, clips: laneClips, zoom, x: viewX });
 	/** The selected entry's takes with the labels the Shots stage gives them (v001…). */
 	const takeRows = $derived.by(() => {
 		if (!current || !currentCard) return [];
@@ -1340,7 +1352,7 @@
 			{#if lanes === 'edit' && source.kind === 'cut'}
 				<button type="button" class="ib cut" onclick={splitAtPlayhead} disabled={!canSplit} aria-label="Split at the playhead" title={frozen ? 'A locked cut can’t be split' : canSplit ? 'Split the entry at the playhead (S)' : 'Split the entry at the playhead (S) · not within 2 frames of its edge'}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="3.6" cy="10.4" r="1.9" /><circle cx="10.4" cy="10.4" r="1.9" /><path d="M4.9 9 10.6 1.6M9.1 9 3.4 1.6" stroke-linecap="round" /></svg></button>
 			{/if}
-			{#if lanes === 'edit'}
+			{#if lanes === 'edit' || lanes === 'mix'}
 				<button type="button" class="tg loop" aria-pressed={looping} onclick={toggleLoop} disabled={!clips.length} title={looping ? 'Looping the picked entries, or the entry under the playhead · click to stop (L)' : 'Loop the picked entries, or the entry under the playhead (L)'}>Loop</button>
 				<button type="button" class="tg" aria-pressed={muted} onclick={() => (muted = !muted)} disabled={!clips.length} title={muted ? 'Muted: the takes and the song or mix are silent · click to hear them' : 'Mute the takes and the song or mix'}>Mute</button>
 			{/if}
@@ -1358,7 +1370,7 @@
 			{:else if cut?.music}
 				<button type="button" class="tg" aria-pressed={songOn} onclick={() => { songOn = !songOn; syncSong(); }} title={`${cut.music.name} plays from the cut's start`}>Song {songOn ? 'on' : 'off'}</button>
 			{/if}
-			{#if lanes === 'edit'}
+			{#if lanes === 'edit' || lanes === 'mix'}
 <span class="zkeys">
 				<button type="button" class="tg" onclick={() => (zoom = Math.max(1, zoom / 1.6))} disabled={zoom <= 1} aria-label="Zoom out" title="Zoom out (⌘/Ctrl + scroll)">−</button>
 				<span class="code zm">{zoom < 1.05 ? 'Fit' : `${zoom.toFixed(1)}×`}</span>
@@ -1378,7 +1390,7 @@
 			<div class="mix">
 				<div class="mrow pr">
 					<div class="mh"><span class="cp hr">Frames</span>{#if source.kind === 'cut'}<span class="cp hm">Markers</span>{/if}<span class="cp hp">Picture</span></div>
-					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" markerLane={source.kind === 'cut' ? markers : undefined} />{/if}</div>
+					<div class="ml">{#if clips.length}<Timeline fps={editFps} clips={timelineClips} {index} {programTime} onseek={seekProgram} onseekstart={beginSeek} onseekend={endSeek} ontrim={trim} ontrimend={trimEnd} onmove={move} onpick={pickClip} picked={picking.picked} selected={picking.selected} locked rows="picture" bind:zoom bind:zoomMax bind:viewX markerLane={source.kind === 'cut' ? markers : undefined} />{/if}</div>
 				</div>
 				{@render below?.(laneView)}
 				{@render side?.(laneView)}
