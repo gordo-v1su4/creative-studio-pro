@@ -189,6 +189,9 @@ describe('reading the replies', () => {
 	test('clip ids, download states and file hosts', () => {
 		expect(clipIdsOf(created)).toEqual(['example-clip-1', 'example-clip-2']);
 		expect(clipIdsOf({ id: 'one' })).toEqual(['one']);
+		// Suno answered audio-create as JSON text on the live site (2026-12-02): the ids inside it are read the same way.
+		expect(clipIdsOf(JSON.stringify({ clip_ids: ['a-1', 'a-2'], id: 'a-1', status: 'submitted' }))).toEqual(['a-1', 'a-2']);
+		expect(downloadOf(JSON.stringify({ status: 'processing' }))).toEqual({ state: 'processing' });
 		expect(downloadOf(downloaded)).toEqual({ state: 'url', url: downloaded.url });
 		expect(downloadOf(requiresCredit)).toEqual({ state: 'requires_credit' });
 		expect(downloadOf({ status: 'processing' })).toEqual({ state: 'processing' });
