@@ -1,4 +1,3 @@
-import { join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { idSchema, type Project } from '$lib/domain/schemas';
 import { cutLength, cutsOf } from '$lib/domain/cuts';
@@ -44,15 +43,6 @@ const fail = (status: number, message: string, code?: string): Result => ({ stat
 
 /** What the voice says when the model can't see: plain, and what to do about it. */
 export const blindMessage = (model: string) => `the Agent's model (${model}) can't take images, so it can't watch the cut. A model that can see is picked in Settings, Agent model`;
-
-/** A project's own media file for an `/api/projects/<id>/files/…` URL, kept inside its files folder. */
-export function projectFile(projectRoot: string, projectId: string, url: string): string | null {
-	const prefix = `/api/projects/${projectId}/files/`;
-	if (!url.startsWith(prefix)) return null;
-	const files = resolve(join(projectRoot, projectId, 'files'));
-	const file = resolve(join(files, decodeURIComponent(url.slice(prefix.length).split('?')[0])));
-	return file.startsWith(files + sep) ? file : null;
-}
 
 /**
  * POST `/api/projects/[projectId]/live-chat/watch`: `{ delegation_id, thread_id?, task, screen }`. Answers the saved

@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { z } from 'zod';
 import { idSchema, type Project } from '$lib/domain/schemas';
 import type { SeriesRecord } from './series';
@@ -9,7 +10,7 @@ import { EDITOR_MODEL, EDITOR_REPLY_JSON_SCHEMA, EDITOR_SWAP_JSON_SCHEMA, SECOND
 import type { CounterEntry } from '$lib/domain/frame-counter';
 import type { GeminiClient } from './gemini';
 import { seriesFor, storyBrief } from './story-brief';
-import { projectFile } from './live-watch';
+import type { ProjectMedia } from './project-media';
 
 /**
  * The edit pass (Editor 5, #108, ADR 0015). GET quotes a locked version: what a pass costs, before anything runs.
@@ -45,11 +46,11 @@ export class EditorRunLog {
 	}
 }
 
-export type BurnCut = (projectRoot: string, project: Project, input: { cut_id: string; version: number; output: string; audio?: string | null }) =>
+export type BurnCut = (media: ProjectMedia, project: Project, input: { cut_id: string; version: number; output: string; audio?: string | null }) =>
 	Promise<{ ok: true; file: string; entries: CounterEntry[]; fps: number; frames: number } | { ok: false; message: string }>;
 
 /** A short low-res clip of one take, with its own frame counter burnt in, for the second look (E7). */
-export type ClipTake = (projectRoot: string, project: Project, input: { asset_id: string; output: string }) => Promise<{ ok: true; file: string } | { ok: false; message: string }>;
+export type ClipTake = (media: ProjectMedia, project: Project, input: { asset_id: string; output: string }) => Promise<{ ok: true; file: string } | { ok: false; message: string }>;
 
 export type EditorDeps = {
 	/** Null when GEMINI_API_KEY isn't set: no Editor. */
@@ -57,6 +58,8 @@ export type EditorDeps = {
 	readProject: (projectId: string) => Promise<Project | null>;
 	gateway: Pick<ProjectCommandGateway, 'handle'>;
 	projectRoot: string;
+	/** The project's files (#124): takes and the mix read wherever their bytes are. */
+	media: ProjectMedia;
 	burn: BurnCut;
 	/** The second look's clips (E7); without it, flags are ignored. */
 	clip?: ClipTake;
@@ -129,10 +132,11 @@ export async function handleEditorPass(deps: EditorDeps, projectId: string, raw:
 	}).catch(() => undefined);
 	const stop = async (status: number, message: string, code?: string) => { await log(false, message, null); return fail(status, message, code); };
 
-	// 1. The mp4 the Editor watches, kept in the project's files beside what it made.
-	const mix = record.sound?.mix?.url ? projectFile(deps.projectRoot, projectId, record.sound.mix.url) : null;
-	const output = join(deps.projectRoot, projectId, 'files', 'editor', `${cut.cut_id.slice(-8)}-v${version}-counter.mp4`);
-	const burnt = await deps.burn(deps.projectRoot, project, { cut_id: cut.cut_id, version, output, audio: mix });
+	// 1. The mp4 the Editor watches: made in the system temp folder (it only goes to Gemini), never the project's files (#124).
+	const mix = record.sound?.mix?.url ? await deps.media.local(projectId, record.sound.mix.url, project).catch(() => null) : null;
+	const work = join(tmpdir(), 'csp-editor', projectId);
+	const output = join(work, `${cut.cut_id.slice(-8)}-v${version}-counter.mp4`);
+	const burnt = await deps.burn(deps.media, project, { cut_id: cut.cut_id, version, output, audio: mix });
 	if (!burnt.ok) return stop(500, `The Editor's mp4 could not be made: ${burnt.message}`, 'EXPORT');
 
 	// 2. What goes with it.
@@ -170,7 +174,7 @@ export async function handleEditorPass(deps: EditorDeps, projectId: string, raw:
 		const ask = swapAsk(candidates);
 		const clips: Array<{ label: string; file: string }> = [];
 		for (const candidate of candidates) for (const take of candidate.takes) {
-			const made = await deps.clip(deps.projectRoot, project, { asset_id: take.asset_id, output: join(deps.projectRoot, projectId, 'files', 'editor', 'takes', `${take.asset_id.slice(-12)}.mp4`) });
+			const made = await deps.clip(deps.media, project, { asset_id: take.asset_id, output: join(work, 'takes', `${take.asset_id.slice(-12)}.mp4`) });
 			if (made.ok) clips.push({ label: ask.labels.get(take.asset_id)!, file: made.file });
 		}
 		if (clips.length) {

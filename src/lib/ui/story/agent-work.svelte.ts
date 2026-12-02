@@ -282,6 +282,17 @@ class AgentWork {
 	 * Drift 08: "remake", a small picture's only choice, opens Prep, where a new sheet is made at 2K (a location with
 	 * Scenecraft V1, a character with Castkit V1) with its own price first (GitHub #43 / V1S-521). It writes nothing.
 	 */
+	/** #125: send a Prep sheet that never reached Review Room, as it is (nothing rendered or spent). */
+	sendSheet(project: Project, item: DriftItem): Promise<Project | null> {
+		const at = item.picture?.project_id ?? project.project_id;
+		return this.run(project, `drift:${item.key}`, `Sending ${item.name}'s sheet to Review Room…`, async () => {
+			if (!item.picture) throw new Error(`${item.name} has no sheet in Prep to send`);
+			await this.post<unknown>(`/api/projects/${at}/prep`, { action: 'send_sheet', key: item.picture.entry_key });
+			this.settleDrift(project.project_id, item.key);
+			return { project: null, said: `${item.name}'s sheet is in Review Room.` };
+		});
+	}
+
 	remake(project: Project, item: DriftItem) {
 		const at = item.picture?.project_id ?? project.project_id;
 		const line = this.say(project.project_id, `Opening Prep to remake ${item.name}…`);

@@ -1,4 +1,3 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { Project } from '$lib/domain/schemas';
 import { acceptStep, foundInStory, foundSchema, intakeCounts, placeByName, placeFromAgent, placeOn, type AcceptStep, type Found, type IntakeImage, type PlaceTarget } from '$lib/domain/intake';
@@ -6,10 +5,11 @@ import { sameName, type PrepEntry, type PrepFile, type PrepKind } from '$lib/dom
 import { imageSize } from '$lib/media/image-size';
 import { generateStructured, type ModelImage } from './model-provider';
 import { addReference } from './drift';
+import { projectPathOfFile } from './project-media';
 import { addSource, attachOutside, prepView, readPrep, setPrepWorkflow, writePrep, type PrepDeps, type PrepView } from './prep';
 
 /**
- * Prep intake (slice 6): every reference image dropped at once. Each lands in `<project>/files/prep/intake/`
+ * Prep intake (slice 6): every reference image dropped at once. Each lands as the project file `prep/intake/…` (in the studio store, #124)
  * with a proposed place (from its file name, then from the Agent); nothing touches a reference until the
  * operator accepts. Accepting files a house-format sheet as the reference as it is and anything else as a
  * source image, and sends a character with only source images to the CastKit sheet step, which still ends at
@@ -25,7 +25,7 @@ const MAX_WAITING = 200;
 /** Images shown to the Agent in one question. */
 const BATCH = 6;
 
-type IntakeDeps = Pick<PrepDeps, 'projectRoot' | 'series'> & Partial<Pick<PrepDeps, 'store' | 'prepareReference'>>;
+type IntakeDeps = Pick<PrepDeps, 'projectRoot' | 'series' | 'media'> & Partial<Pick<PrepDeps, 'store' | 'prepareReference'>>;
 
 async function listed(deps: IntakeDeps, project: Project): Promise<{ ok: true; items: PrepView[]; entries: PrepEntry[]; prep: PrepFile; found: Found[] } | Failure> {
 	const view = await prepView(deps, project);
@@ -52,14 +52,13 @@ export async function addIntake(deps: IntakeDeps, project: Project, input: { fil
 	if (!all.ok) return all;
 	if ((all.prep.intake ?? []).length >= MAX_WAITING) return fail(409, `${MAX_WAITING} images are already waiting; accept or remove some first`);
 	const id = `${Date.now().toString(36)}${crypto.randomUUID().slice(0, 6)}`;
-	const folder = join(deps.projectRoot, project.project_id, 'files', 'prep', 'intake');
-	await mkdir(folder, { recursive: true });
 	const stored = `${id}-${safe(input.file_name.replace(/\.[^.]+$/, ''))}${ext}`;
-	await writeFile(join(folder, stored), input.bytes);
-	await deps.prepareReference?.(join(folder, stored));
+	const put = await deps.media.put(project.project_id, `prep/intake/${stored}`, input.bytes);
+	await deps.prepareReference?.(put.file);
+	const folder = join(deps.projectRoot, project.project_id, 'files', 'prep', 'intake');
 	const size = imageSize(input.bytes);
 	// A proposed new name that the story also names is spelt the story's way once the Agent has looked.
-	const image: IntakeImage = { id, name: input.file_name.slice(0, 300), file: join(folder, stored), url: `/api/projects/${project.project_id}/files/prep/intake/${stored}`, width: size?.width ?? null, height: size?.height ?? null, added_at: new Date().toISOString(), placement: placeByName(input.file_name, all.entries) };
+	const image: IntakeImage = { id, name: input.file_name.slice(0, 300), file: join(folder, stored), url: put.url, width: size?.width ?? null, height: size?.height ?? null, added_at: new Date().toISOString(), placement: placeByName(input.file_name, all.entries) };
 	// Read again: several uploads may be in flight.
 	const prep = await readPrep(deps.projectRoot, project.project_id);
 	await writePrep(deps.projectRoot, project.project_id, { ...prep, intake: [...(prep.intake ?? []), image] });
@@ -87,7 +86,8 @@ export async function sortIntake(deps: IntakeDeps & Pick<PrepDeps, 'agent'>, pro
 		const images: ModelImage[] = [];
 		const shown: IntakeImage[] = [];
 		for (const image of batch) {
-			try { images.push({ data: new Uint8Array(await readFile(image.file)), mediaType: MEDIA[extname(image.file).toLowerCase()] ?? 'image/jpeg' }); shown.push(image); } catch { /* a missing file is skipped */ }
+			const bytes = await intakeBytes(deps, project.project_id, image).catch(() => null);
+			if (bytes) { images.push({ data: bytes, mediaType: MEDIA[extname(image.file).toLowerCase()] ?? 'image/jpeg' }); shown.push(image); } // a missing file is skipped
 		}
 		if (!shown.length) continue;
 		const prompt = `Project: ${project.title}\n\nThe references this project uses, by their exact names:\n${lists}\n\nThe attached images, in order:\n${shown.map((image, i) => `Image ${i + 1}: file name ${JSON.stringify(image.name)}${image.width && image.height ? `, ${image.width}x${image.height}` : ''}`).join('\n')}\n\nSay what each image is. Return only JSON:\n{"images":[{"image":1,"kind":"character|location|prop|unplaced","name":"","form":"headshot|sheet|still","why":""}]}\n\nRules:\n- kind: a person is a character, a place is a location, an object is a prop. Use "unplaced" when you cannot tell.\n- name: one of the exact names above when the image clearly is that one (a file name, visible lettering, or a place or object that matches its name). For a place or object on no list, a short plain name of your own. For a person you cannot tie to a listed name, leave name empty: never guess who a face is.\n- form: "headshot" is one person's face or head and shoulders; "sheet" is a finished multi-panel reference sheet (several views of one subject laid out together); "still" is anything else.\n- why: under twelve plain words on what you saw.\n- One entry per image, every image answered.`;
@@ -119,14 +119,17 @@ export async function placeIntake(deps: IntakeDeps, project: Project, ids: strin
 	return { ok: true };
 }
 
+/** A waiting image's bytes, wherever they are (#124). */
+const intakeBytes = (deps: IntakeDeps, projectId: string, image: IntakeImage) => deps.media.bytes(projectId, projectPathOfFile(deps.projectRoot, projectId, image.file) ?? image.url);
+
 async function drop(deps: IntakeDeps, projectId: string, images: IntakeImage[]) {
 	const prep = await readPrep(deps.projectRoot, projectId);
 	const gone = new Set(images.map((image) => image.id));
 	await writePrep(deps.projectRoot, projectId, { ...prep, intake: (prep.intake ?? []).filter((image) => !gone.has(image.id)) });
-	await Promise.all(images.map((image) => rm(image.file, { force: true })));
+	for (const image of images) { const path = projectPathOfFile(deps.projectRoot, projectId, image.file); if (path) await deps.media.remove(projectId, path); }
 }
 
-/** Take waiting images away (their copies under files/prep/intake go too). */
+/** Take waiting images away (their project files under prep/intake are forgotten too). */
 export async function removeIntake(deps: IntakeDeps, projectId: string, ids: string[]): Promise<{ ok: true } | Failure> {
 	const prep = await readPrep(deps.projectRoot, projectId);
 	await drop(deps, projectId, (prep.intake ?? []).filter((image) => ids.includes(image.id)));
@@ -163,8 +166,8 @@ export async function acceptIntake(deps: PrepDeps, project: Project, ids?: strin
 		const entry = entryFor(image);
 		const why = refused.get(`${image.placement.kind}:${image.placement.name}`);
 		if (!entry) { failed.push(`${image.name}: ${why ?? 'its reference is no longer on the list'}`); continue; }
-		let bytes: Uint8Array;
-		try { bytes = new Uint8Array(await readFile(image.file)); } catch { failed.push(`${image.name}: the file is gone`); continue; }
+		const bytes = await intakeBytes(deps, project.project_id, image).catch(() => null);
+		if (!bytes) { failed.push(`${image.name}: the file is gone`); continue; }
 		const file = { file_name: image.name, bytes };
 		const result = step.do === 'reference' ? await attachOutside(deps, project, entry.key, file) : await addSource(deps, project.project_id, entry.key, file);
 		if (!result.ok) { failed.push(`${image.name}: ${result.message}`); continue; }

@@ -12,7 +12,12 @@ import { uploadReferences, type GenerationStatus, type StillRequest } from '../.
 import { addPrepEntry, setPrepWorkflow, useCurrentAsSource, setSheetInputs, editPrompt, setPrepVersionRemoved } from '../../src/lib/server/prep';
 import { characterSheetInputsSchema, fillCharacterSheet } from '../../src/lib/domain/character-sheet';
 import { RETIRED_IMAGE_MODELS } from '../../src/lib/domain/image-models';
-import { addSource, aspectOf, attachOutside, usePrepVersion, draftSpec, readPrep, removeSource, prepQc, prepView, quotePrep, saveSpec, sendPrep, setBodySource, setImageModel, settlePrep, writePrompt, type PrepDeps } from '../../src/lib/server/prep';
+import { addSource, aspectOf, attachOutside, usePrepVersion, draftSpec, readPrep, removeSource, prepQc, prepUnsent, prepView, sendLandedSheet, quotePrep, saveSpec, sendPrep, setBodySource, setImageModel, settlePrep, writePrompt, type PrepDeps } from '../../src/lib/server/prep';
+import { testStudio } from '../helpers/media-copy';
+import { projectPathOfFile } from '../../src/lib/server/project-media';
+
+/** A file prep.json names, read wherever its bytes are (#124: the studio store; nothing under files/). */
+const bytesOf = async (deps: PrepDeps, projectId: string, file: string) => { const bytes = await deps.media.bytes(projectId, projectPathOfFile(deps.projectRoot, projectId, file) ?? file); return bytes && Buffer.from(bytes); };
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -48,7 +53,7 @@ async function setup() {
 	const estimated: StillRequest[] = [];
 	const agent: AgentModelClient = { choice: { provider: 'kimi', model: 'k3' } as never, generate: async ({ prompt }) => { asks.push(prompt); return prompt.includes('THE FACTS (what the pictures cannot say)') ? JSON.stringify({ prompt: PROMPT }) : JSON.stringify(SPEC); } };
 	const deps: PrepDeps = {
-		store, gateway, projectRoot, series, references: null, notion: null,
+		store, gateway, projectRoot, ...testStudio(projectRoot), series, references: null, notion: null,
 		images: { estimate: async (request) => { estimated.push(request); return { credits: 2.75 }; }, submit: async (request) => { submitted.push(request); return { job_id: 'job-ref-1' }; }, status: async () => ({ status, url: status === 'completed' ? 'https://files.test/ref.png' : undefined }) },
 		download: async () => new Uint8Array([137, 80, 78, 71]), agent: async () => agent,
 		stamp: async (file, _name, out) => { await copyFile(file, out).catch(async () => { const { mkdir } = await import('node:fs/promises'); await mkdir(join(out, '..'), { recursive: true }); await copyFile(file, out); }); return out; }
@@ -86,7 +91,7 @@ test('local location attachments retain every named image without the series sta
 	for (const image of images) {
 		const uploaded = await attachOutside(deps, project, 'location:Campus gym', image);
 		if (!uploaded.ok) throw new Error(uploaded.message);
-		expect(await readFile(uploaded.prep.entries['location:Campus gym'].result!.file)).toEqual(Buffer.from(image.bytes));
+		expect(await bytesOf(deps, project.project_id, uploaded.prep.entries['location:Campus gym'].result!.file)).toEqual(Buffer.from(image.bytes));
 	}
 	const view = await prepView(deps, project);
 	if (!view.ok) throw new Error(view.message);
@@ -98,11 +103,11 @@ test('local location attachments retain every named image without the series sta
 	const selected = await usePrepVersion(deps, project, gym.entry.key, master.id);
 	if (!selected.ok) throw new Error(selected.message);
 	expect(selected.prep.entries[gym.entry.key].result!.file).toEndWith('.webp');
-	expect(await readFile(selected.prep.entries[gym.entry.key].result!.file)).toEqual(Buffer.from(images[0].bytes));
+	expect(await bytesOf(deps, project.project_id, selected.prep.entries[gym.entry.key].result!.file)).toEqual(Buffer.from(images[0].bytes));
 	const removed = await setPrepVersionRemoved(deps, project, gym.entry.key, master.id, true);
 	if (!removed.ok) throw new Error(removed.message);
 	expect(removed.prep.entries[gym.entry.key].result).toBeNull();
-	expect(existsSync(selected.prep.entries[gym.entry.key].result!.file)).toBeTrue();
+	expect(await bytesOf(deps, project.project_id, selected.prep.entries[gym.entry.key].result!.file)).not.toBeNull();
 	expect((await readPrep(deps.projectRoot, project.project_id)).entries[gym.entry.key].removed_versions).toContain(master.id);
 	const afterRemoval = await prepView(deps, project);
 	if (!afterRemoval.ok) throw new Error(afterRemoval.message);
@@ -253,7 +258,7 @@ describe('Prep end to end against fakes (V1S-374)', () => {
 		const attached = await attachOutside(deps, await project(), 'r-mara', { file_name: 'mara.png', bytes: new Uint8Array([1, 2, 3]) });
 		if (!attached.ok) throw new Error(attached.message);
 		const original = attached.prep.entries['r-mara'].result!;
-		await writeFile(join(deps.projectRoot, projectId, 'files/prep/made/Mara_Voss_sheet-previous.png'), new Uint8Array([4, 5, 6]));
+		await deps.media.put(projectId, 'prep/made/Mara_Voss_sheet-previous.png', new Uint8Array([4, 5, 6]));
 		const before = await prepView(deps, await project());
 		if (!before.ok) throw new Error(before.message);
 		expect(before.items[0].versions).toHaveLength(2);
@@ -266,8 +271,8 @@ describe('Prep end to end against fakes (V1S-374)', () => {
 		const after = await prepView(deps, await project());
 		if (!after.ok) throw new Error(after.message);
 		expect(after.items[0].state.result?.url).not.toBe(before.items[0].state.result?.url);
-		expect(await readFile(restored.prep.entries['r-mara'].result!.file)).toEqual(Buffer.from([4, 5, 6]));
-		expect(await readFile(original.source_file!)).toEqual(Buffer.from([1, 2, 3]));
+		expect(await bytesOf(deps, projectId, restored.prep.entries['r-mara'].result!.file)).toEqual(Buffer.from([4, 5, 6]));
+		expect(await bytesOf(deps, projectId, original.source_file!)).toEqual(Buffer.from([1, 2, 3]));
 		expect(after.items[0].versions.find((version) => version.current)?.id).toBe('Mara_Voss_sheet-previous.png');
 	});
 	test('a reference renamed in Notion keeps its saved versions, and its next sheet carries the new name', async () => {
@@ -275,7 +280,7 @@ describe('Prep end to end against fakes (V1S-374)', () => {
 		const project = async () => (await deps.store.readProject(projectId))!;
 		const attached = await attachOutside(deps, await project(), 'r-mara', { file_name: 'mara.png', bytes: new Uint8Array([1, 2, 3]) });
 		if (!attached.ok) throw new Error(attached.message);
-		await writeFile(join(deps.projectRoot, projectId, 'files/prep/made/Mara_Voss_sheet-previous.png'), new Uint8Array([4, 5, 6]));
+		await deps.media.put(projectId, 'prep/made/Mara_Voss_sheet-previous.png', new Uint8Array([4, 5, 6]));
 		const record = (await deps.series.read('ser1'))!;
 		await deps.series.write({ ...record, references: { ...record.references!, items: record.references!.items.map((item) => ({ ...item, name: 'Mara Quinn' })) } });
 		const renamed = await prepView(deps, await project());
@@ -396,7 +401,7 @@ describe('Prep end to end against fakes (V1S-374)', () => {
 		const result = settled.prep.entries['r-mara'].result!;
 		expect(result.url).toBe(`/api/projects/${projectId}/files/prep/references/Mara_Voss_sheet.png`);
 		expect(result.note).toContain('Review Room is not configured');
-		expect(await readFile(result.file)).toEqual(Buffer.from([137, 80, 78, 71]));
+		expect(await bytesOf(deps, projectId, result.file)).toEqual(Buffer.from([137, 80, 78, 71]));
 	});
 
 	test('a source image switches the template to T5a, keeps the spec, and must be named in the prompt', async () => {
@@ -444,17 +449,18 @@ describe('Prep end to end against fakes (V1S-374)', () => {
 	});
 	test('prep.json stores paths relative to the project, and a project made on another machine still finds its files', async () => {
 		const { deps, projectId } = await setup();
-		const added = await addSource(deps, projectId, 'r-mara', { file_name: 'original.png', bytes: new Uint8Array([1, 2, 3]) });
-		if (!added.ok) throw new Error(added.message);
-		const local = added.prep.entries['r-mara'].sources[0].file;
-		expect(existsSync(local)).toBeTrue();
+		const attached = await attachOutside(deps, (await deps.store.readProject(projectId))!, 'r-mara', { file_name: 'mara.png', bytes: new Uint8Array([1, 2, 3]) });
+		if (!attached.ok) throw new Error(attached.message);
+		const local = attached.prep.entries['r-mara'].result!.source_file!;
 		const stored = JSON.parse(await readFile(join(deps.projectRoot, projectId, 'prep.json'), 'utf8'));
-		const relative = stored.entries['r-mara'].sources[0].file;
-		expect(relative.startsWith('files/prep/sources/')).toBeTrue();
+		const relative = stored.entries['r-mara'].result.source_file;
+		expect(relative.startsWith('files/prep/made/')).toBeTrue();
+		// #124: the name stays, the bytes are in the studio store.
+		expect(await bytesOf(deps, projectId, local)).toEqual(Buffer.from([1, 2, 3]));
 		// A prep.json written on the Windows desktop before paths were relative.
-		stored.entries['r-mara'].sources[0].file = `C:\\Users\\Gordo\\data\\projects\\${projectId}\\${relative.split('/').join('\\')}`;
+		stored.entries['r-mara'].result.source_file = `C:\\Users\\Gordo\\data\\projects\\${projectId}\\${relative.split('/').join('\\')}`;
 		await writeFile(join(deps.projectRoot, projectId, 'prep.json'), JSON.stringify(stored), 'utf8');
-		expect((await readPrep(deps.projectRoot, projectId)).entries['r-mara'].sources[0].file).toBe(local);
+		expect((await readPrep(deps.projectRoot, projectId)).entries['r-mara'].result!.source_file).toBe(local);
 	});
 });
 
@@ -491,9 +497,9 @@ describe('Drift 07: a Prep sheet larger than 2K (V1S-509)', () => {
 			changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] })
 		} as never;
 		const root = join(deps.projectRoot, '..');
-		// Fake scaler and probe: files under prep/made are 4K, everything scaled is 2K.
+		// Fake scaler and probe: the saved version (a working copy under its own name) is 4K, everything scaled is 2K.
 		const normalizeSheet = async (_input: string, output: string) => { await writeFile(output, '2K PNG'); return output; };
-		const probe = async (file: string) => (file.includes(join('prep', 'made')) ? { width: 4096, height: 2304 } : { width: 2048, height: 1152 }) as never;
+		const probe = async (file: string) => (basename(file).includes('-outside-') ? { width: 4096, height: 2304 } : { width: 2048, height: 1152 }) as never;
 		deps.normalizeSheet = normalizeSheet;
 		deps.references = { client, store: deps.series, cacheDir: join(root, 'cache'), sourceDir: join(root, 'sources'), probe, poster: async (_input, output) => { await writeFile(output, 'jpg'); }, normalizeSheet };
 		const project = (await deps.store.readProject(projectId))!;
@@ -676,5 +682,39 @@ describe('#120: a trailer reaches its series the way Prep does, so its sheets ta
 		if (!landed.ok) throw new Error(landed.message);
 		expect(landed.prep.entries['character:Bryson Vane'].result!.note).toContain('Saved to this project');
 		expect(calls).toEqual([]);
+	});
+});
+
+describe('#125: a landed sheet that never reached Review Room', () => {
+	test('is counted, and sending it puts it in Review Room as it is (nothing rendered) and clears the count', async () => {
+		const { deps, projectId } = await setup();
+		const record = (await deps.series.read('ser1'))!;
+		await deps.series.write({ ...record, show_code: 'BLR', review_room: { project_id: 'rr', folders: { 'refs:characters': 'f-chr' }, synced_at: null } } as never);
+		const project = (await deps.store.readProject(projectId))!;
+		// Review Room is not configured when it lands: the sheet stays in Prep, uploaded: false.
+		const normalizeSheet = async (_input: string, output: string) => { await writeFile(output, '2K PNG'); return output; };
+		deps.normalizeSheet = normalizeSheet;
+		const attached = await attachOutside(deps, project, 'r-mara', { file_name: 'mara.png', bytes: new Uint8Array([1, 2, 3]) });
+		if (!attached.ok) throw new Error(attached.message);
+		expect(attached.prep.entries['r-mara'].result!.uploaded).toBeFalse();
+		const unsent = async () => { const p = (await deps.store.readProject(projectId))!; const view = await prepView(deps, p); if (!view.ok) throw new Error(view.message); return prepUnsent(deps, p, view.items); };
+		expect((await unsent()).map((sheet) => `${sheet.name} ${sheet.reason}`)).toEqual(['Mara Voss not_sent']);
+
+		const sent: Uint8Array[] = [];
+		const client = {
+			beginUpload: async () => ({ sessionId: 's', url: 'u', posterUrl: 'p', assetId: 'a1' }),
+			putSigned: async (url: string, bytes: Uint8Array) => { if (url === 'u') sent.push(bytes); },
+			completeUpload: async () => ({ assetId: 'a1', jobId: 'j' }), setVersionOriginalFilename: async () => ({}), putMetadata: async () => {}, setCurrentVersion: async () => {},
+			changes: async () => ({ cursor: '1', assets: [], versions: [{ versionId: 'v1', assetId: 'a1', version: 1, isCurrent: true, processingState: 'ready', mimeType: 'image/png', createdAt: 1 }], removedAssets: [] })
+		} as never;
+		const root = join(deps.projectRoot, '..');
+		const probe = async () => ({ width: 2048, height: 1152 }) as never;
+		deps.references = { client, store: deps.series, cacheDir: join(root, 'cache'), sourceDir: join(root, 'sources'), probe, poster: async (_input, output) => { await writeFile(output, 'jpg'); }, normalizeSheet };
+		const done = await sendLandedSheet(deps, (await deps.store.readProject(projectId))!, 'r-mara');
+		if (!done.ok) throw new Error(done.message);
+		expect(done.prep.entries['r-mara'].result!.uploaded).toBeTrue();
+		expect(sent).toEqual([new Uint8Array(Buffer.from('2K PNG'))]);
+		expect((await deps.series.read('ser1'))!.reference_files!['r-mara']).toMatchObject({ asset_id: 'a1', version_id: 'v1' });
+		expect(await unsent()).toEqual([]);
 	});
 });

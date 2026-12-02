@@ -1,4 +1,5 @@
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { ProjectStore } from '$lib/adapters/project-store';
@@ -12,12 +13,13 @@ import { safeFileName } from '$lib/domain/media';
 import { prepareMix, runFfmpeg } from '$lib/server/sound';
 import { isSlateId } from '$lib/domain/slate';
 import { ensureSlate } from './slate';
+import type { ProjectMedia } from './project-media';
 
 type Failure = { ok: false; status: number; message: string };
 const failure = (status: number, message: string): Failure => ({ ok: false, status, message });
 
 /**
- * Export a locked, mixed cut version (V1S-130) into files/export/<cut>-v<n>/:
+ * Export a locked, mixed cut version (V1S-130) as the project folder export/<cut>-v<n>/, in the studio store (#124):
  * each entry baked to an intermediate (trim and ramp rendered in), the mix
  * and one stem per layer, the MP4, and the Resolve timeline (.fcpxml) that
  * references them. Notes the export, and any takes still at draft
@@ -25,20 +27,22 @@ const failure = (status: number, message: string): Failure => ({ ok: false, stat
  * (V1S-505) and its contact sheet beside it.
  */
 export async function exportCut(
-	deps: { gateway: ProjectCommandGateway; store: ProjectStore; projectRoot: string },
+	deps: { gateway: ProjectCommandGateway; store: ProjectStore; projectRoot: string; media: ProjectMedia },
 	projectId: string, cutId: string, version: number
 ): Promise<{ ok: true; project: Project; folder: string; mp4: string; qc: QcReport } | Failure> {
 	const prepared = await prepareMix(deps, projectId, cutId, version);
 	if (!prepared.ok) return prepared;
-	const { project, cut, locked, plan, files, prefix, local, mix } = prepared;
+	const { project, cut, locked, plan, prefix, local, mix } = prepared;
 	const mixFile = plan.mix ? local(plan.mix.url) : null;
 	if (!mixFile) return failure(400, 'Build the mix in the Sound tab first');
 
 	const slug = `${safeFileName(cut.name).replace(/\.[^.]*$/, '')}-v${version}`;
 	const folderName = `${cutId.slice(-8)}-v${version}`;
-	const folder = join(files, 'export', folderName);
-	await rm(folder, { recursive: true, force: true });
+	// Rendered in the system temp folder, then put in the store as export/<folder>/ (#124): nothing under files/.
+	const stage = await mkdtemp(join(tmpdir(), 'csp-export-'));
+	const folder = join(stage, folderName);
 	await mkdir(folder, { recursive: true });
+	const exported = `export/${folderName}`;
 	const url = (name: string) => `${prefix}export/${folderName}/${encodeURIComponent(name)}`;
 	const titles = locked.entries.map((entry) => project.production.cards.find((card) => card.card_id === entry.card_id)?.title ?? entry.card_id);
 
@@ -49,7 +53,7 @@ export async function exportCut(
 		for (const [i, entry] of locked.entries.entries()) {
 			const take = project.production.assets.find((asset) => asset.asset_id === entry.asset_id);
 			// A missing shot exports as its text card (V1S-495).
-			const source = isSlateId(entry.asset_id) ? (await ensureSlate(deps.projectRoot, project, entry.card_id)).file : take ? local(take.url) : null;
+			const source = isSlateId(entry.asset_id) ? (await ensureSlate(deps.media, project, entry.card_id)).file : take ? local(take.url) : null;
 			if (!source) return failure(400, `${titles[i]}: its take isn't a file in the project`);
 			const name = `${String(i + 1).padStart(2, '0')}-${safeFileName(titles[i]).replace(/\.[^.]*$/, '').slice(0, 60)}.mp4`;
 			const bake = bakePlan({ file: source, in_s: entry.in_s, out_s: entry.out_s, speed: entry.speed, output: join(folder, name), frames: grid[i].frames });
@@ -85,14 +89,20 @@ export async function exportCut(
 		});
 
 		const drafts = draftTakes(locked.entries.map((entry, i) => ({ title: titles[i], take: project.production.assets.find((asset) => asset.asset_id === entry.asset_id) })));
+		const written = await readdir(folder);
+		await deps.media.putAll(projectId, await Promise.all(written.map(async (name) => ({ path: `${exported}/${name}`, bytes: new Uint8Array(await readFile(join(folder, name))) }))));
 		const listed = [...clips.map((c) => ({ name: c.file.split(/[\\/]/).pop()! })), ...audio.map((a) => ({ name: a.file.split(/[\\/]/).pop()! })), ...(qc.sheet ? [{ name: 'qc-sheet.jpg' }] : []), { name: 'qc.json' }];
+		// Read again: the files put above (and any missing-shot card) are noted on the project (stored_files, #124).
+		const current = (await deps.store.readProject(projectId)) ?? project;
 		const saved = await deps.gateway.setSoundPlan({
-			command: 'set_sound_plan', project_id: projectId, expected_version: project.version, cut_id: cutId, version,
-			plan: { ...plan, export: { built_at: new Date().toISOString(), folder, mp4: url(mp4), fcpxml: url(fcpxml), files: listed.map((f) => ({ name: f.name, url: url(f.name) })), drafts }, qc }
+			command: 'set_sound_plan', project_id: projectId, expected_version: current.version, cut_id: cutId, version,
+			plan: { ...plan, export: { built_at: new Date().toISOString(), folder: exported, mp4: url(mp4), fcpxml: url(fcpxml), files: listed.map((f) => ({ name: f.name, url: url(f.name) })), drafts }, qc }
 		});
 		if (!saved.ok) return failure(409, saved.error.message);
-		return { ok: true, project: saved.data, folder, mp4: join(folder, mp4), qc };
+		return { ok: true, project: saved.data, folder: exported, mp4: url(mp4), qc };
 	} catch (cause) {
 		return failure(500, `The export render failed: ${cause instanceof Error ? cause.message : 'ffmpeg error'}`);
+	} finally {
+		await rm(stage, { recursive: true, force: true });
 	}
 }

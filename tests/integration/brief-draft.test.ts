@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ProjectStore } from '../../src/lib/adapters/project-store';
 import { ProjectCommandGateway } from '../../src/lib/application/gateway';
-import { draftBrief, rulesFilePath, syncBriefToRules } from '../../src/lib/server/brief';
+import { draftBrief, rulesFile, syncBriefToRules } from '../../src/lib/server/brief';
+import { memoryMedia } from '../helpers/media-copy';
 import { bannedTerms } from '../../src/lib/domain/brief-rules';
 import type { AgentModelClient } from '../../src/lib/server/model-provider';
 
@@ -40,13 +41,18 @@ describe('owner brief: Agent draft and the rules file', () => {
 		const root = await mkdtemp(join(tmpdir(), 'csp-rules-')); roots.push(root);
 		await mkdir(join(root, 'p1', 'files', 'trailer'), { recursive: true });
 		await writeFile(join(root, 'p1', 'files', 'trailer', 'PROMPT-RULES.md'), '# Trailer rules\n\n- Full colour, 16:9\n');
-		const path = await syncBriefToRules(root, 'p1', { tone_visual_rules: answer.tone_visual_rules, must_nots: answer.must_nots });
-		expect(path).toBe(await rulesFilePath(root, 'p1'));
-		expect(path.endsWith(join('trailer', 'PROMPT-RULES.md'))).toBeTrue();
-		const text = await readFile(path, 'utf8');
+		const { media } = memoryMedia(root);
+		const path = await syncBriefToRules(media, 'p1', { tone_visual_rules: answer.tone_visual_rules, must_nots: answer.must_nots });
+		expect(path).toBe('trailer/PROMPT-RULES.md');
+		const { text } = await rulesFile(media, 'p1');
 		expect(text).toContain('- Full colour, 16:9');
 		expect(bannedTerms(text)).toEqual(['glitter']);
-		// No rules file yet: one is made at the top of files/.
-		expect((await syncBriefToRules(root, 'p2', { tone_visual_rules: 't', must_nots: ['n'] })).endsWith(join('p2', 'files', 'PROMPT-RULES.md'))).toBeTrue();
+		// #124: the new text is in the studio store; the old file on disk is left as it was.
+		expect(await readFile(join(root, 'p1', 'files', 'trailer', 'PROMPT-RULES.md'), 'utf8')).toBe('# Trailer rules\n\n- Full colour, 16:9\n');
+		// No rules file yet: one is made at the top, in the store, never under files/.
+		expect(await syncBriefToRules(media, 'p2', { tone_visual_rules: 't', must_nots: ['n'] })).toBe('PROMPT-RULES.md');
+		expect(bannedTerms((await rulesFile(media, 'p2')).text)).toEqual([]);
+		expect((await rulesFile(media, 'p2')).text).toContain('n');
+		expect(await readFile(join(root, 'p2', 'files', 'PROMPT-RULES.md'), 'utf8').then(() => true, () => false)).toBeFalse();
 	});
 });

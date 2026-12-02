@@ -1,5 +1,3 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { SeedanceRequest } from '$lib/domain/animate';
 import type { Project, TeaserRender, TrailerHouse } from '$lib/domain/schemas';
 import { uuid7ish } from '$lib/domain/ids';
@@ -13,13 +11,12 @@ import { groupsOf } from '$lib/domain/groups';
  * Teaser renders (Trailer House → Seedance → back): the picked pitch's Seedance prompt goes to the chosen
  * model through the Higgsfield CLI, with the main character's reference image attached when there is one.
  * Always priced first and sent only for the price the operator confirmed. The finished clip comes back into the
- * project files, and the operator can add it to the board as a take.
+ * studio store as the project file `trailer-house/<file>` (#124), and the operator can add it to the board as a take.
  */
 
 export interface RenderSettings { resolution: '480p' | '720p' | '1080p'; generate_audio: boolean }
 type Failure = { ok: false; status: number; message: string };
 const failure = (status: number, message: string): Failure => ({ ok: false, status, message });
-const folder = (root: string, projectId: string) => join(root, projectId, 'files', 'trailer-house');
 
 /** The Seedance request for the current teaser. */
 export function teaserRequest(house: TrailerHouse, settings: RenderSettings, characterImagePath: string | null): SeedanceRequest {
@@ -40,10 +37,11 @@ async function ready(deps: AnimateDeps, project: Project, settings: RenderSettin
 	const house = project.trailer_house;
 	if (!house?.blueprint) return failure(400, 'Write the teaser first');
 	if (!deps.generator) return failure(503, 'The Higgsfield CLI is not installed on this machine');
-	const banned = bannedTerms(await projectRules(deps.projectRoot, project.project_id));
+	const banned = bannedTerms(await projectRules(deps.media, project.project_id));
 	const errors = lintTeaser(house.blueprint.seedance_prompt, banned).filter((issue) => issue.severity === 'error');
 	if (errors.length) return failure(422, `The Seedance prompt still has ${errors.length} lint error${errors.length === 1 ? '' : 's'}; let the Agent fix them first`);
-	const image = house.character_image ? join(folder(deps.projectRoot, project.project_id), house.character_image.file) : null;
+	const image = house.character_image ? await deps.media.local(project.project_id, `trailer-house/${house.character_image.file}`, project) : null;
+	if (house.character_image && !image) return failure(400, `The character image ${house.character_image.name} is missing; attach it again`);
 	return { ok: true, request: teaserRequest(house, settings, image) };
 }
 
@@ -102,12 +100,11 @@ export async function pollTeasers(deps: AnimateDeps, projectId: string): Promise
 		catch { renders.push(render); continue; }
 		if (status.status === 'completed' && status.video_url) {
 			const file = `teaser-${render.request_id.slice(0, 8)}.mp4`;
-			const target = join(folder(deps.projectRoot, projectId), file);
-			await mkdir(folder(deps.projectRoot, projectId), { recursive: true });
-			try { await writeFile(target, await deps.download(status.video_url)); }
-			catch { await rm(target, { force: true }); renders.push(render); continue; }
-			const probe = await deps.probe(target);
-			renders.push({ ...render, status: 'completed', settled_at: new Date().toISOString(), video: { file, url: `/api/projects/${projectId}/files/trailer-house/${encodeURIComponent(file)}`, ...probe } });
+			let put;
+			try { put = await deps.media.put(projectId, `trailer-house/${file}`, await deps.download(status.video_url), 'video/mp4'); }
+			catch { renders.push(render); continue; }
+			const probe = await deps.probe(put.file);
+			renders.push({ ...render, status: 'completed', settled_at: new Date().toISOString(), video: { file, url: put.url, ...probe } });
 			changed = true;
 		} else if (status.status !== render.status && status.status !== 'completed') {
 			renders.push({ ...render, status: status.status, ...(status.status === 'failed' || status.status === 'nsfw' ? { settled_at: new Date().toISOString(), error: status.error ?? (status.status === 'nsfw' ? 'Blocked by the content filter (refunded)' : 'Failed') } : {}) });
@@ -115,7 +112,12 @@ export async function pollTeasers(deps: AnimateDeps, projectId: string): Promise
 		} else renders.push(render);
 	}
 	if (!changed) return { ok: true, project };
-	const saved = await deps.gateway.setTrailerHouse(projectId, project.version, { ...house, renders, updated_at: new Date().toISOString() });
+	// Each clip put in the store moved the project on; save against where it is now.
+	const current = await deps.store.readProject(projectId);
+	if (!current) return failure(404, 'Project not found');
+	const latest = current.trailer_house ?? house;
+	const settled = new Map(renders.map((render) => [render.request_id, render]));
+	const saved = await deps.gateway.setTrailerHouse(projectId, current.version, { ...latest, renders: (latest.renders ?? []).map((render) => settled.get(render.request_id) ?? render), updated_at: new Date().toISOString() });
 	return saved.ok ? { ok: true, project: saved.data } : failure(409, saved.error.message);
 }
 

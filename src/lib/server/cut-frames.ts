@@ -68,7 +68,7 @@ export type CutFrame = { at_s: number; code: string; title: string; image: Model
 
 export interface CutFrameDeps {
 	/** The take's file, as a path or URL ffmpeg can read; null when it can't be found. */
-	sourceFor: (asset: ProductionAsset) => string | null;
+	sourceFor: (asset: ProductionAsset) => Promise<string | null> | string | null;
 	/** One frame of `source` at `seconds`, as a JPEG. */
 	grab?: (source: string, seconds: number) => Promise<Uint8Array>;
 }
@@ -83,7 +83,7 @@ export async function grabCutFrames(deps: CutFrameDeps, project: Project, input:
 		const card = project.production.cards.find((entry) => entry.card_id === sample.card_id);
 		const label = { at_s: sample.at_s, code: card ? shotCode(project, card) : 'unknown shot', title: card?.title ?? '' };
 		const asset = sample.slate ? null : project.production.assets.find((entry) => entry.asset_id === sample.asset_id);
-		const source = asset && asset.kind !== 'audio' ? deps.sourceFor(asset) : null;
+		const source = asset && asset.kind !== 'audio' ? await deps.sourceFor(asset) : null;
 		if (!asset || !source) { frames.push({ ...label, image: null }); continue; }
 		const data = await grab(source, asset.kind === 'image' ? 0 : sample.source_s);
 		frames.push({ ...label, image: { data, mediaType: 'image/jpeg' } });

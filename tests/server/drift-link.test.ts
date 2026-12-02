@@ -9,6 +9,7 @@ import type { NotionPage } from '../../src/lib/domain/notion-series';
 import type { Project } from '../../src/lib/domain/schemas';
 import { linkSheet } from '../../src/lib/server/drift-link';
 import { addPrepEntry, readPrep, update } from '../../src/lib/server/prep';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Drift 05 (GitHub #34 / V1S-515, ADR 0012): "link" a stray sheet to the Notion reference its name is close to.
@@ -102,7 +103,7 @@ async function setup(review: ReturnType<typeof fakeReviewRoom> | null, notion = 
 		probe: async () => ({ width: 2048, height: 1152 }), poster: async (_input: string, output: string) => { await writeFile(output, 'jpg'); }
 	} : null;
 	const projectRoot = join(root, 'projects');
-	return { deps: { projectRoot, series, notion: notion.api, references }, project, series, notion, projectRoot };
+	return { deps: { projectRoot, media: testMedia(projectRoot), series, notion: notion.api, references }, project, series, notion, projectRoot };
 }
 
 describe('linking a stray sheet to its Notion reference (Drift 05)', () => {

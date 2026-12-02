@@ -112,10 +112,9 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		const project = await deps.store.readProject(projectId.data);
 		const take = project?.production.assets.find((asset) => asset.asset_id === take_id);
 		if (!project || !take || take.kind !== 'video') return fail(404, 'Video not found in this project');
-		const files = resolve(join(deps.projectRoot, projectId.data, 'files'));
-		const prefix = `/api/projects/${projectId.data}/files/`;
-		const file = take.url.startsWith(prefix) ? resolve(join(files, decodeURIComponent(take.url.slice(prefix.length)))) : '';
-		if (!file.startsWith(files + sep)) return fail(400, 'The video is not stored in the project folder');
+		// The video wherever its bytes are (#124): the studio store, Review Room, or an old copy's disk.
+		const file = await deps.media.local(projectId.data, take.url, project);
+		if (!file) return fail(400, 'The video is not a file of this project');
 		// "TR110 Rough cut 18 (2-17) exact mix.mp4" → "Rough cut 18" when no cut name is given.
 		const cutName = cut ?? (take.name.replace(/\.[^.]+$/, '').replace(/^TR\d{3}\s+/, '').replace(/\s*\(.*$/, '') || undefined);
 		const checked = qc_cut ? await qcCut(deps, projectId.data, qc_cut.cut_id, qc_cut.version, { url: take.url }) : null;

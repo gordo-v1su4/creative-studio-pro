@@ -11,6 +11,7 @@ import type { NotionPage } from '../../src/lib/domain/notion-series';
 import type { AgentModelClient } from '../../src/lib/server/model-provider';
 import { addPrepEntry, prepView, readPrep, type PrepDeps } from '../../src/lib/server/prep';
 import { acceptIntake, addFound, addIntake, findProps, intakeView, placeIntake, removeIntake, sortIntake } from '../../src/lib/server/prep-intake';
+import { testStudio } from '../helpers/media-copy';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -96,7 +97,7 @@ async function setup(withAgent = true) {
 	} };
 	const spent: string[] = [];
 	const deps: PrepDeps = {
-		store, gateway, projectRoot, series, references: null, notion: notion.api,
+		store, gateway, projectRoot, ...testStudio(projectRoot), series, references: null, notion: notion.api,
 		images: { estimate: async () => { spent.push('estimate'); return { credits: 1 }; }, submit: async () => { spent.push('submit'); return { job_id: 'x' }; }, status: async () => ({ status: 'queued' }) },
 		download: async () => new Uint8Array(), agent: async () => (withAgent ? agent : null),
 		stamp: async (file, _name, out) => { await mkdir(dirname(out), { recursive: true }); await copyFile(file, out); return out; }
@@ -159,8 +160,11 @@ test('eleven mixed images dropped at once end up sorted, with only the unplaceab
 	// Accepted images leave the tray and its folder; the two the Agent could not place stay.
 	const left = (await readPrep(deps.projectRoot, project.project_id)).intake!;
 	expect(left.map((image) => image.name)).toEqual(['hf_004.png', 'hf_005.png']);
-	expect(existsSync(first.images[0].file)).toBe(false);
-	expect(existsSync(left[0].file)).toBe(true);
+	// #124: their bytes are in the studio store; an accepted image's file is forgotten, a waiting one's is kept.
+	const stored = (await deps.store.readProject(project.project_id))!.stored_files ?? {};
+	expect(stored[`prep/intake/${first.images[0].file.split('/').pop()}`]).toBeUndefined();
+	expect(stored[`prep/intake/${left[0].file.split('/').pop()}`]).toBeDefined();
+	expect(existsSync(join(deps.projectRoot, project.project_id, 'files'))).toBe(false);
 	// Nothing was priced and nothing was sent.
 	expect(spent).toEqual([]);
 

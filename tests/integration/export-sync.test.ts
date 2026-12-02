@@ -6,6 +6,7 @@ import { ProjectStore } from '../../src/lib/adapters/project-store';
 import { ProjectCommandGateway } from '../../src/lib/application/gateway';
 import { buildMix } from '../../src/lib/server/sound';
 import { exportCut } from '../../src/lib/server/export';
+import { testStudio } from '../helpers/media-copy';
 
 const hasFfmpeg = Bun.spawnSync(['ffmpeg', '-version']).exitCode === 0;
 
@@ -33,7 +34,7 @@ test.skipIf(!hasFfmpeg)('a long cut of 1.02 s entries exports with every entry\'
 		project = must(await gateway.pushCut({ command: 'push_cut', project_id: project.project_id, expected_version: project.version, name: 'Long cut', entries }));
 		const cut = project.production.cuts!.at(-1)!;
 		project = must(await gateway.lockCut({ command: 'lock_cut', project_id: project.project_id, expected_version: project.version, cut_id: cut.cut_id }));
-		const deps = { gateway, store, projectRoot: root };
+		const deps = { gateway, store, projectRoot: root, ...testStudio(root) };
 		const mixed = await buildMix(deps, project.project_id, cut.cut_id, 1);
 		if (!mixed.ok) throw new Error(mixed.message);
 		const exported = await exportCut(deps, project.project_id, cut.cut_id, 1);

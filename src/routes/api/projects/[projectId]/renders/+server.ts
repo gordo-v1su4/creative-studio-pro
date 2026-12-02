@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema, linkDraftJobsCommandSchema, RENDER_PROVIDERS } from '$lib/domain/schemas';
 import { bannedTerms } from '$lib/domain/brief-rules';
-import { getGateway, getProjectRoot, getProjectStore, getPushDeps, getRenderProviders, resolveProjectModel } from '$lib/server/config';
+import { getGateway, getProjectMedia, getProjectStore, getPushDeps, getRenderProviders, resolveProjectModel } from '$lib/server/config';
 import { projectRules } from '$lib/server/animate';
 import { readAgentSkill, readPromptingGuide } from '$lib/server/agent-skills';
 import { createOpenAICompatibleClient } from '$lib/server/model-provider';
@@ -46,7 +46,7 @@ function deps(): RerenderDeps {
 			const room = take.review_room ? await getPushDeps() : null;
 			return room && take.review_room ? ((await room.client.assetNotes(take.review_room.asset_id)).notes ?? []) : [];
 		},
-		banned: async (projectId) => bannedTerms(await projectRules(getProjectRoot(), projectId)),
+		banned: async (projectId) => bannedTerms(await projectRules(getProjectMedia(), projectId)),
 		now: () => new Date().toISOString(),
 		id: () => crypto.randomUUID()
 	};

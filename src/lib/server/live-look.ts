@@ -84,7 +84,7 @@ async function frameOnScreen(deps: LookDeps, project: Project, screen: ReturnTyp
 	const take = takeId ? project.production.assets.find((asset) => asset.asset_id === takeId) : null;
 	const owner = take ? project.production.cards.find((entry) => entry.card_id === take.card_id) : null;
 	if (!take || !owner || take.kind === 'audio') return { ok: false, message: card ? `${shortName(shotCode(project, card))} has no take to look at yet` : 'nothing is on screen to look at: select a shot or open a take, or open the cut on the Cut stage' };
-	const source = deps.frames.sourceFor(take);
+	const source = await deps.frames.sourceFor(take);
 	if (!source) return { ok: false, message: "that take's file can't be found in the project" };
 	const n = takesFor(project.production, owner.card_id, true).findIndex((entry) => entry.asset_id === take.asset_id) + 1;
 	const at = take.kind === 'image' ? 0 : Math.max(0, Math.min((take.duration_s ?? Infinity) - 0.04, screen?.take_time_s ?? take.in_s ?? 0));
@@ -135,7 +135,7 @@ export async function handleCut(deps: LookDeps, projectId: string, raw: unknown)
 	for (const time of cutFrameTimes(point)) {
 		const side = time.side === 'outgoing' ? point.outgoing : point.incoming;
 		const take = side.take_id ? project.production.assets.find((asset) => asset.asset_id === side.take_id) : null;
-		const source = take ? deps.frames.sourceFor(take) : null;
+		const source = take ? await deps.frames.sourceFor(take) : null;
 		const bytes = source ? await grab(source, time.at_s).catch(() => null) : null;
 		if (bytes) images.push({ data: bytes, mediaType: 'image/jpeg' });
 		frames.push({ ...time, image: bytes ? images.length : null });

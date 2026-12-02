@@ -10,6 +10,7 @@ import type { NotionPage } from '../../src/lib/domain/notion-series';
 import type { ReviewRoomClient } from '../../src/lib/server/review-room';
 import { readPrep } from '../../src/lib/server/prep';
 import { answerDrift, type BatchEvent, type DriftAnswer } from '../../src/lib/server/drift-batch';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Drift 10 (GitHub #38 / V1S-514; spec GitHub #28, stories 38-41): one answer covers several drift items. The first
@@ -97,7 +98,7 @@ async function setup(notion: NotionApi | null) {
 	};
 	await series.write(record);
 	const review = fakeReviewRoom();
-	return { deps: { store, projectRoot, series, notion, client: review.client }, tr110, tr130, stranger, series, review };
+	return { deps: { store, projectRoot, media: testMedia(projectRoot), series, notion, client: review.client }, tr110, tr130, stranger, series, review };
 }
 
 const add = (project_id: string, kind: DriftAnswer['kind'], name: string, former_names = [name]): DriftAnswer => ({ key: `${kind}:${name.toLowerCase()}`, choice: 'add_to_notion', kind, name, project_id, former_names });

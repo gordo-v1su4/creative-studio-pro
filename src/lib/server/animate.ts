@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import type { ProjectMedia } from './project-media';
 import type { ProjectCommandGateway } from '$lib/application/gateway';
 import type { ProjectStore } from '$lib/adapters/project-store';
 import { ANIMATE_MAX_S, ANIMATE_MIN_S, animateGate, pendingGenerations, seedanceRequest, type AnimateSettings, type SendMode } from '$lib/domain/animate';
@@ -33,6 +33,8 @@ export interface AnimateDeps {
 	gateway: ProjectCommandGateway;
 	store: ProjectStore;
 	projectRoot: string;
+	/** The project's files, wherever their bytes are (#124). */
+	media: ProjectMedia;
 	generator: VideoGenerator | null;
 	probe: (file: string) => Promise<MediaProbe>;
 	download: (url: string) => Promise<Uint8Array>;
@@ -56,20 +58,14 @@ export const resetSessionSpend = () => sessionSpend.clear();
 type Failure = { ok: false; status: number; code: string; message: string; reasons?: string[] };
 const failure = (status: number, code: string, message: string, reasons?: string[]): Failure => ({ ok: false, status, code, message, ...(reasons ? { reasons } : {}) });
 
-/** The beat's still pick and where it lives in the project folder. */
-function stillOf(deps: AnimateDeps, project: Project, cardId: string): { ok: true; card: StoryCard; still: Take; path: string | null } | Failure {
+/** The beat's still pick; its file is fetched as a working copy when the send needs it (#124). */
+function stillOf(project: Project, cardId: string): { ok: true; card: StoryCard; still: Take } | Failure {
 	const card = project.production.cards.find((entry) => entry.card_id === cardId);
 	if (!card) return failure(404, 'NOT_FOUND', `Beat ${cardId} not on this project`);
 	const still = pickFor(project.production, card);
 	if (!still || still.kind !== 'image') return failure(400, 'INVALID_COMMAND', 'Animate needs a shot whose pick is a still');
-	// On the server (ADR 0016): fetched as a working copy when it is needed.
-	if (still.store_key || still.review_room) return { ok: true, card, still, path: null };
-	const files = resolve(join(deps.projectRoot, project.project_id, 'files'));
-	const prefix = `/api/projects/${project.project_id}/files/`;
-	if (!still.url.startsWith(prefix)) return failure(400, 'INVALID_COMMAND', 'Animate needs a still stored in the project folder');
-	const path = resolve(join(files, decodeURIComponent(still.url.slice(prefix.length))));
-	if (!path.startsWith(files + sep)) return failure(400, 'INVALID_COMMAND', 'Still path escapes the project folder');
-	return { ok: true, card, still, path };
+	if (still.store_key || still.review_room || still.url.startsWith(`/api/projects/${project.project_id}/files/`)) return { ok: true, card, still };
+	return failure(400, 'INVALID_COMMAND', 'Animate needs a still stored with the project');
 }
 
 export async function estimateAnimate(deps: AnimateDeps, settings: AnimateSettings): Promise<{ ok: true; estimate: Estimate } | Failure> {
@@ -83,13 +79,16 @@ export async function estimateAnimate(deps: AnimateDeps, settings: AnimateSettin
 }
 
 /** The project's prompt rules (e.g. Blood Rush's trailer/PROMPT-RULES.md), if it has a rules file. */
-export async function projectRules(projectRoot: string, projectId: string): Promise<string | null> {
-	for (const candidate of ['PROMPT-RULES.md', join('trailer', 'PROMPT-RULES.md')]) {
-		try { return await readFile(join(projectRoot, projectId, 'files', candidate), 'utf8'); }
-		catch { /* next */ }
+export async function projectRules(media: Pick<ProjectMedia, 'bytes'>, projectId: string): Promise<string | null> {
+	for (const candidate of RULES_FILES) {
+		const bytes = await media.bytes(projectId, candidate).catch(() => null);
+		if (bytes) return new TextDecoder().decode(bytes);
 	}
 	return null;
 }
+
+/** Where a project's rules file may be, under the old `files/` folder (#124: read wherever the bytes are). */
+export const RULES_FILES = ['PROMPT-RULES.md', 'trailer/PROMPT-RULES.md'];
 
 /** The Agent drafts a Seedance prompt from the beat, the still and the project's rules. */
 export async function draftAnimatePrompt(
@@ -120,19 +119,20 @@ export async function draftAnimatePrompt(
 	return generateStructured(client, { system, prompt: `${context}\n\nYour draft:\n${first}\n\nThe prompt linter rejected it:\n${fixes}\nRewrite it to pass. Return JSON only: {"prompt": string}.`, images, maxOutputTokens: 1200 }, parse);
 }
 
-/** The still's file: where it is, or a working copy of one on the server. */
-async function stillFile(deps: AnimateDeps, found: { still: Take; path: string | null }): Promise<{ ok: true; path: string } | Failure> {
-	if (found.path) return { ok: true, path: found.path };
+/** The still's file: a working copy from the store or Review Room, or wherever the project file's bytes are. */
+async function stillFile(deps: AnimateDeps, project: Project, found: { still: Take }): Promise<{ ok: true; path: string } | Failure> {
 	try {
-		const path = await deps.workingCopy?.(found.still);
+		const path = found.still.store_key || found.still.review_room
+			? await deps.workingCopy?.(found.still)
+			: await deps.media.local(project.project_id, found.still.url, project);
 		return path ? { ok: true, path } : failure(503, 'NOT_CONFIGURED', `${found.still.name} is on the server, which this copy cannot reach`);
 	} catch (cause) { return failure(502, 'PROVIDER_ERROR', `Could not fetch ${found.still.name}: ${cause instanceof Error ? cause.message : cause}`); }
 }
 
 export async function readStill(deps: AnimateDeps, project: Project, cardId: string) {
-	const found = stillOf(deps, project, cardId);
+	const found = stillOf(project, cardId);
 	if (!found.ok) return found;
-	const file = await stillFile(deps, found);
+	const file = await stillFile(deps, project, found);
 	if (!file.ok) return file;
 	return { ...found, path: file.path, bytes: new Uint8Array(await readFile(file.path)) };
 }
@@ -149,25 +149,25 @@ export async function sendAnimate(deps: AnimateDeps, input: SendInput): Promise<
 	const project = await deps.store.readProject(input.project_id);
 	if (!project) return failure(404, 'NOT_FOUND', 'Project not found');
 	if (project.version !== input.expected_version) return failure(409, 'VERSION_CONFLICT', `Version conflict: expected ${input.expected_version}, current ${project.version}`);
-	const found = stillOf(deps, project, input.card_id);
+	const found = stillOf(project, input.card_id);
 	if (!found.ok) return found;
 	// Handles (@Kai) become image labels and exact names before the gate, and their sheets are attached (V1S-327).
 	const references = await seriesReferences(deps.projectRoot, project);
 	// A shot Ghost wrote (V1S-375) compiles with Ghost's tags and is checked by the Ghost QC, not the Seedance linter.
 	const ghost = Boolean(found.card.fit?.spec);
-	const compiled = await compileForSend(input.settings.prompt, references, ghost ? 'ghost' : 'seedance', deps.referenceFiles, shotAttachments(deps.projectRoot, project, found.card));
+	const compiled = await compileForSend(input.settings.prompt, references, ghost ? 'ghost' : 'seedance', deps.referenceFiles, await shotAttachments(deps.media, project, found.card));
 	const settings = { ...input.settings, prompt: compiled.prompt };
 	const priced = await estimateAnimate(deps, settings);
 	if (!priced.ok) return priced;
 	const mode: SendMode = input.mode.kind === 'confirm'
 		? input.mode
 		: { kind: 'yolo', cap_credits: input.mode.cap_credits, spent_credits: spentThisSession(input.mode.session_id) };
-	const banned = bannedTerms(await projectRules(deps.projectRoot, input.project_id));
+	const banned = bannedTerms(await projectRules(deps.media, input.project_id));
 	const qc = ghost ? ghostQcFor(compiled, settings.duration_s, banned) : undefined;
 	const reasons = [...animateGate({ prompt: settings.prompt, still: found.still, estimate_credits: priced.estimate.credits, mode, banned, references, qc }), ...compiled.blocked];
 	if (reasons.length) return failure(422, 'GATE_BLOCKED', 'Blocked before any spend', reasons);
 
-	const still = await stillFile(deps, found);
+	const still = await stillFile(deps, project, found);
 	if (!still.ok) return still;
 	// Gate passed: from here on money can move.
 	const request = { ...seedanceRequest(settings, still.path), ...(compiled.files.length ? { image_references: compiled.files } : {}) };
@@ -216,7 +216,7 @@ export async function quoteSceneBatch(deps: AnimateDeps, project: Project, group
 	if (!production.groups?.some((group) => group.group_id === groupId)) return failure(404, 'NOT_FOUND', 'That scene is not on the board');
 	const pending = new Set(pendingGenerations(production).map((generation) => generation.card_id));
 	const hasVideo = (cardId: string) => production.assets.some((asset) => asset.card_id === cardId && asset.kind === 'video' && !asset.rejected);
-	const banned = bannedTerms(await projectRules(deps.projectRoot, project.project_id));
+	const banned = bannedTerms(await projectRules(deps.media, project.project_id));
 	const references = await seriesReferences(deps.projectRoot, project);
 	const items: BatchItem[] = [];
 	const skipped: SceneBatch['skipped'] = [];
@@ -224,11 +224,11 @@ export async function quoteSceneBatch(deps: AnimateDeps, project: Project, group
 		if (card.benched) { skipped.push({ card_id: card.card_id, title: card.title, reason: 'benched' }); continue; }
 		if (pending.has(card.card_id)) { skipped.push({ card_id: card.card_id, title: card.title, reason: 'a generation is still running' }); continue; }
 		if (hasVideo(card.card_id)) { skipped.push({ card_id: card.card_id, title: card.title, reason: 'already has a video take' }); continue; }
-		const found = stillOf(deps, project, card.card_id);
+		const found = stillOf(project, card.card_id);
 		if (!found.ok) { skipped.push({ card_id: card.card_id, title: card.title, reason: 'no still pick yet' }); continue; }
 		if (card.fit?.spec && !card.fit.approved_at) { skipped.push({ card_id: card.card_id, title: card.title, reason: 'its shot spec is not approved yet' }); continue; }
 		const ghost = Boolean(card.fit?.spec);
-		const compiled = await compileForSend(card.video_prompt, references, ghost ? 'ghost' : 'seedance', deps.referenceFiles, shotAttachments(deps.projectRoot, project, card));
+		const compiled = await compileForSend(card.video_prompt, references, ghost ? 'ghost' : 'seedance', deps.referenceFiles, await shotAttachments(deps.media, project, card));
 		const settings = { ...draftSettings(card), prompt: compiled.prompt };
 		const priced = await estimateAnimate(deps, settings);
 		const credits = priced.ok ? priced.estimate.credits : null;

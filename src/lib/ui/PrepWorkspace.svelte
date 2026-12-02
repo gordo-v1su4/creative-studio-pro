@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { referenceImageUrl } from '$lib/media/reference-images';
 	import type { Project } from '$lib/domain/schemas';
-	import type { PrepEntry, PrepState, ReferenceSpec } from '$lib/domain/prep';
+	import type { PrepEntry, PrepState, ReferenceSpec, UnsentSheet } from '$lib/domain/prep';
 	import { factsGaps, handOffLine, identityGaps, notesOf, prepStage } from '$lib/domain/prep';
 	import type { StillApproval } from '$lib/domain/stills';
 	import type { ImageModelId } from '$lib/domain/image-models';
@@ -44,6 +44,10 @@
 	type View = { entry: PrepEntry; state: PrepState; template: string; current: { url: string } | null; versions: Array<{ id: string; name?: string; url: string; made_at: string; outside: boolean; current: boolean; removed?: boolean }> };
 	let items = $state<View[]>([]);
 	let spent = $state(0);
+	/** #125: landed sheets that are not in Review Room (ADR 0012: shown, never silent). */
+	let unsent = $state<UnsentSheet[]>([]);
+	let unsentOpen = $state(false);
+	let unsentButton = $state<HTMLButtonElement>();
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let entryErrors = $state<Record<string, string>>({});
@@ -298,8 +302,8 @@
 	}
 
 
-	function take(body: { data?: { items: View[]; episode_spent: number; reference_project?: { project_id: string; title: string } | null; intake?: Intake } | null; project?: Project }) {
-		if (body.data) { items = body.data.items; spent = body.data.episode_spent; referenceProject = body.data.reference_project ?? null; intake = body.data.intake ?? NO_INTAKE; }
+	function take(body: { data?: { items: View[]; episode_spent: number; reference_project?: { project_id: string; title: string } | null; intake?: Intake; not_in_review_room?: UnsentSheet[] } | null; project?: Project }) {
+		if (body.data) { items = body.data.items; spent = body.data.episode_spent; referenceProject = body.data.reference_project ?? null; intake = body.data.intake ?? NO_INTAKE; unsent = body.data.not_in_review_room ?? []; }
 		if (body.project) onUpdated(body.project);
 		for (const item of items) {
 			const s = item.state.spec;
@@ -478,6 +482,21 @@
 				<span class="sc">All references</span><span class="ct">{kindCount(items)}</span>
 			{/if}
 			<span class="grow"></span>
+			{#if unsent.length}
+				<button type="button" class="tg unsent" bind:this={unsentButton} aria-haspopup="menu" aria-expanded={unsentOpen} onclick={() => (unsentOpen = !unsentOpen)} title="Sheets made here that are not in Review Room"><span class="wide">{unsent.length} {unsent.length === 1 ? 'sheet' : 'sheets'} not in Review Room</span><span class="narrow">{unsent.length} not in RR</span></button>
+				<JoinedDropdown bind:open={unsentOpen} trigger={unsentButton} width={300} align="end" label="Not in Review Room">
+					<div class="jm">
+						<p class="jm-head cp">Not in Review Room · {unsent.length}</p>
+						{#each unsent as sheet (sheet.key)}
+							<div class="unsent-row">
+								<button type="button" class="jm-item" role="menuitem" onclick={() => { list.scope = 'all'; list.selectedKey = sheet.key; list.openKey = sheet.key; unsentOpen = false; }}><span class="kc">{kindInfo(sheet.kind).code}</span><span>{sheet.name}</span><span class="kn">{sheet.reason === 'not_sent' ? 'not sent' : 'gone there'}</span></button>
+								<button type="button" class="tg" disabled={!!busy[`unsent:${sheet.key}`]} onclick={() => void call(`unsent:${sheet.key}`, 'Sending…', { action: 'send_sheet', key: sheet.key })}>{busy[`unsent:${sheet.key}`] ? 'Sending…' : 'Send'}</button>
+							</div>
+						{/each}
+						<p class="jm-note">Send puts the sheet made here in Review Room as it is; nothing is rendered. A sheet under 2K is remade instead.</p>
+					</div>
+				</JoinedDropdown>
+			{/if}
 			<div class="seg" role="group" aria-label="Show">
 				<button type="button" class="tg" aria-pressed={list.scope === 'kind'} onclick={() => (list.scope = 'kind')}>Kind</button>
 				<button type="button" class="tg" aria-pressed={list.scope === 'all'} onclick={() => (list.scope = 'all')}>All</button>
@@ -830,6 +849,11 @@
 	.notice .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.notice.bad .grow { color: #ff7a6b; }
 	.amber { color: var(--color-amber); }
+	.unsent { color: var(--color-amber); }
+	.unsent .narrow { display: none; }
+	@media (max-width: 760px) { .unsent .wide { display: none; } .unsent .narrow { display: inline; } }
+	.unsent-row { display: flex; align-items: center; gap: 4px; }
+	.unsent-row .jm-item { flex: 1; min-width: 0; }
 	.grid-scroll { position: relative; min-height: 0; flex: 1; overflow-y: auto; padding: 2px 8px 16px; }
 	.ref-grid { display: flex; flex-direction: column; gap: 6px; }
 	.run { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); grid-auto-flow: dense; gap: 6px; align-items: start; }

@@ -10,6 +10,7 @@ import type { ChangeFeed, ReviewRoomClient } from '../../src/lib/server/review-r
 import type { NotionPage } from '../../src/lib/domain/notion-series';
 import { checkDrift, checkSeriesDrift } from '../../src/lib/server/drift';
 import { markedOld } from '../../src/lib/domain/drift';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Drift 03 (GitHub #32 / V1S-510, ADR 0012): the check reads Notion's References, every series project's Prep and
@@ -99,7 +100,7 @@ async function setup(notion: NotionApi | null, client: ReviewRoomClient | null) 
 		checked_at: '2026-11-25T00:00:00.000Z', created_at: '2026-11-25T00:00:00.000Z'
 	};
 	await series.write(record);
-	return { deps: { store, projectRoot, series, notion, client }, project: (await store.readProject(pilot))!, root };
+	return { deps: { store, projectRoot, media: testMedia(projectRoot), series, notion, client }, project: (await store.readProject(pilot))!, root };
 }
 
 /** Every file under the test root with its contents: a check must leave them all as they were. */

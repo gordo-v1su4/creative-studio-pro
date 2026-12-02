@@ -7,8 +7,11 @@ import { slateAssetId } from '../../src/lib/domain/slate';
 import { WATCH_FRAMES, isVerdictCard, isWatchAsk, watchRefusal, watchStretch } from '../../src/lib/domain/live-watch';
 import { ConversationStore } from '../../src/lib/server/conversation-store';
 import { frameArgs } from '../../src/lib/server/cut-frames';
-import { handleWatch, projectFile, verdictSpoken, type WatchDeps } from '../../src/lib/server/live-watch';
+import { handleWatch, verdictSpoken, type WatchDeps } from '../../src/lib/server/live-watch';
 import type { AgentModelClient, ModelImage } from '../../src/lib/server/model-provider';
+import { testMedia } from '../helpers/media-copy';
+/** A take's address as a path under the old files/ folder (the grab is faked, so the file need not exist). */
+const projectFile = (root: string, id: string, url: string) => { const path = testMedia(root).pathOf(id, url); return path ? join(root, id, 'files', path) : null; };
 
 /**
  * Live chat 9 (#96 / V1S-574): "let me watch it". The stills and what's on screen reach the Agent's model (a fake

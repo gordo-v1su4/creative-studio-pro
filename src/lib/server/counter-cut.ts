@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Project } from '$lib/domain/schemas';
 import { cutVersionEntries, cutsOf } from '$lib/domain/cuts';
 import { cutFps } from '$lib/domain/cut-edits';
@@ -11,6 +11,7 @@ import { shortName, shotCode } from '$lib/domain/shot-card';
 import { isSlateId } from '$lib/domain/slate';
 import { runFfmpeg } from './ffmpeg';
 import { ensureSlate, font } from './slate';
+import type { ProjectMedia } from './project-media';
 
 type Failure = { ok: false; message: string };
 
@@ -37,7 +38,7 @@ export function probeVideo(file: string): Promise<{ fps: number; duration_s: num
  * used for Deliver, which bakes from the full-resolution takes without a counter (server/export).
  */
 export async function burnCounterCut(
-	projectRoot: string, project: Project,
+	media: ProjectMedia, project: Project,
 	input: { cut_id: string; version: number; output: string; audio?: string | null }
 ): Promise<{ ok: true; file: string; entries: CounterEntry[]; fps: number; frames: number } | Failure> {
 	const cut = cutsOf(project.production).find((entry) => entry.cut_id === input.cut_id);
@@ -47,13 +48,8 @@ export async function burnCounterCut(
 	const fontFile = await font();
 	if (!fontFile) return { ok: false, message: 'No font found to draw the frame counter (looked for DejaVu Sans, Segoe UI and Arial)' };
 
-	const files = resolve(join(projectRoot, project.project_id, 'files'));
-	const prefix = `/api/projects/${project.project_id}/files/`;
-	const local = (url: string) => {
-		if (!url.startsWith(prefix)) return null;
-		const file = resolve(join(files, decodeURIComponent(url.slice(prefix.length))));
-		return file.startsWith(files + sep) ? file : null;
-	};
+	// Each take wherever its bytes are (#124): a working copy from the studio store or Review Room.
+	const local = (url: string) => media.local(project.project_id, url, project).catch(() => null);
 
 	const sources: string[] = [];
 	const counted: CounterEntry[] = [];
@@ -62,7 +58,7 @@ export async function burnCounterCut(
 		const code = card ? shortName(shotCode(project, card)) : entry.card_id;
 		const slate = isSlateId(entry.asset_id);
 		const take = slate ? null : project.production.assets.find((asset) => asset.asset_id === entry.asset_id);
-		const source = slate ? (await ensureSlate(projectRoot, project, entry.card_id)).file : take ? local(take.url) : null;
+		const source = slate ? (await ensureSlate(media, project, entry.card_id)).file : take ? await local(take.url) : null;
 		if (!source) return { ok: false, message: `${code}: its take isn't a file in the project` };
 		const probed = await probeVideo(source);
 		sources.push(source);
@@ -93,16 +89,13 @@ export async function burnCounterCut(
  * One take, small and short, with its own frame counter burnt in (Editor 7): the clip the Editor's second look watches
  * when it compares the other takes of a shot it flagged. The take's own trim, at most CLIP_MAX_S; no sound.
  */
-export async function clipTake(projectRoot: string, project: Project, input: { asset_id: string; output: string }): Promise<{ ok: true; file: string } | Failure> {
+export async function clipTake(media: ProjectMedia, project: Project, input: { asset_id: string; output: string }): Promise<{ ok: true; file: string } | Failure> {
 	const take = project.production.assets.find((asset) => asset.asset_id === input.asset_id);
 	if (!take || take.kind !== 'video') return { ok: false, message: 'That take is not a video in the project' };
 	const fontFile = await font();
 	if (!fontFile) return { ok: false, message: 'No font found to draw the frame counter' };
-	const files = resolve(join(projectRoot, project.project_id, 'files'));
-	const prefix = `/api/projects/${project.project_id}/files/`;
-	if (!take.url.startsWith(prefix)) return { ok: false, message: `${take.name} isn't a file in the project` };
-	const source = resolve(join(files, decodeURIComponent(take.url.slice(prefix.length))));
-	if (!source.startsWith(files + sep)) return { ok: false, message: `${take.name} isn't a file in the project` };
+	const source = await media.local(project.project_id, take.url, project).catch(() => null);
+	if (!source) return { ok: false, message: `${take.name} isn't a file in the project` };
 	try {
 		const probed = await probeVideo(source);
 		const duration = take.duration_s ?? probed.duration_s ?? CLIP_MAX_S;

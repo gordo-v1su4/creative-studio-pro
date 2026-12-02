@@ -1,7 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
-import { getProjectRoot, getProjectStore } from '$lib/server/config';
+import { getProjectMedia, getProjectStore } from '$lib/server/config';
 import { ensureSlate } from '$lib/server/slate';
 
 /** The missing-shot card for one shot (V1S-495): made once per content, then served like any project file. */
@@ -12,7 +12,7 @@ export const GET: RequestHandler = async ({ params }) => {
 	const project = await getProjectStore().readProject(projectId.data);
 	if (!project) error(404, 'Project not found');
 	try {
-		const slate = await ensureSlate(getProjectRoot(), project, cardId.data);
+		const slate = await ensureSlate(getProjectMedia(), project, cardId.data);
 		redirect(302, slate.url);
 	} catch (cause) {
 		if (cause && typeof cause === 'object' && 'status' in cause && 'location' in cause) throw cause;

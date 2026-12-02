@@ -6,8 +6,10 @@ import { ProjectStore } from '../../src/lib/adapters/project-store';
 import { ProjectCommandGateway } from '../../src/lib/application/gateway';
 import { SeriesStore, type SeriesRecord } from '../../src/lib/server/series';
 import { checkDrift } from '../../src/lib/server/drift';
+import { prepUnsent, prepView } from '../../src/lib/server/prep';
 import type { NotionApi } from '../../src/lib/server/notion';
 import type { NotionPage } from '../../src/lib/domain/notion-series';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Drift 08 (GitHub #36 / V1S-512, ADR 0012): the drift check reads each Prep sheet's size, and one under 2048 px is
@@ -54,7 +56,7 @@ async function setup() {
 	await series.write(record);
 	const sizes: Record<string, { width: number; height: number }> = { 'Campus_gym_sheet.png': { width: 1678, height: 937 }, 'Portland_rooftops_sheet.png': { width: 1344, height: 752 } };
 	const probe = async (file: string) => sizes[file.split('/').at(-1)!] ?? { width: 2048, height: 1144 };
-	const deps = { store, gateway, projectRoot, series, probe };
+	const deps = { store, gateway, projectRoot, media: testMedia(projectRoot), series, probe };
 	const project = async () => (await store.readProject(id))!;
 	return { deps, project, id, projectRoot };
 }
@@ -81,5 +83,38 @@ describe('the drift check reads each Prep sheet\'s size', () => {
 		const checked = await checkDrift({ ...deps, notion, client: null }, await project());
 		if (!checked.ok) throw new Error(checked.message);
 		expect(checked.report.items.filter((item) => item.type === 'picture_too_small').map((item) => item.name)).toEqual(['Portland rooftops']);
+	});
+});
+
+describe('#125: a landed sheet that failed to upload', () => {
+	const page = (pid: string, name: string): NotionPage => ({ id: pid, properties: { Name: { type: 'title', title: [{ plain_text: name }] }, Kind: { type: 'select', select: { name: 'Location' } } } as NotionPage['properties'] });
+	const notion = { query: async () => ({ results: [page('rgym', 'Campus gym')], next_cursor: null, has_more: false }) } as unknown as NotionApi;
+
+	test('at 2K: Prep counts it and the drift check offers send', async () => {
+		const { deps, project } = await setup();
+		const big = { ...deps, probe: async () => ({ width: 2400, height: 1350 }) };
+		const view = await prepView(big, await project());
+		if (!view.ok) throw new Error(view.message);
+		expect((await prepUnsent(big, await project(), view.items)).map((sheet) => `${sheet.name} ${sheet.reason}`)).toEqual(['Campus gym not_sent', 'Portland rooftops not_sent']);
+		const checked = await checkDrift({ ...big, notion, client: null }, await project());
+		if (!checked.ok) throw new Error(checked.message);
+		const unsent = checked.report.items.filter((item) => item.type === 'not_in_review_room');
+		// Portland rooftops has no Notion page: it is the add-to-Notion item, not a send.
+		expect(unsent.map((item) => [item.name, item.choices, item.picture?.reference_page_id])).toEqual([['Campus gym', ['send'], 'rgym']]);
+	});
+
+	test('with everything in Review Room, nothing shows', async () => {
+		const { deps, project, projectRoot, id } = await setup();
+		const prep = JSON.parse(await readFile(join(projectRoot, id, 'prep.json'), 'utf8'));
+		for (const state of Object.values(prep.entries) as Array<{ result: { uploaded: boolean } }>) state.result.uploaded = true;
+		await writeFile(join(projectRoot, id, 'prep.json'), JSON.stringify(prep));
+		await deps.series.update('ser1', (record) => ({ ...record, reference_files: { rgym: { asset_id: 'a', version_id: 'v', version: 1, code: 'BLR_REF_LOC_CAMPUS_GYM', file_name: 'Campus_gym_sheet.png', mime_type: 'image/png', width: 2048, height: 1144, uploaded_at: '2026-11-01T00:00:00.000Z' } } }));
+		const big = { ...deps, probe: async () => ({ width: 2400, height: 1350 }) };
+		const view = await prepView(big, await project());
+		if (!view.ok) throw new Error(view.message);
+		expect(await prepUnsent(big, await project(), view.items)).toEqual([]);
+		const checked = await checkDrift({ ...big, notion, client: null }, await project());
+		if (!checked.ok) throw new Error(checked.message);
+		expect(checked.report.items.filter((item) => item.type === 'not_in_review_room' || item.type === 'picture_too_small')).toEqual([]);
 	});
 });

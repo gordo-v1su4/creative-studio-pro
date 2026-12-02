@@ -1,16 +1,10 @@
 import { json } from '@sveltejs/kit';
-import { createWriteStream } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema, soundPlanSchema } from '$lib/domain/schemas';
 import { uuid7ish } from '$lib/domain/ids';
 import { safeFileName } from '$lib/domain/media';
-import { getGateway, getProjectRoot, getProjectStore, getPushDeps, getSfxFolder, getSfxGenerator, resolveProjectModel } from '$lib/server/config';
+import { getGateway, getProjectMedia, getProjectRoot, getProjectStore, getPushDeps, getSfxFolder, getSfxGenerator, resolveProjectModel } from '$lib/server/config';
 import { pushDeliverable } from '$lib/server/review-room-takes';
 import { createOpenAICompatibleClient } from '$lib/server/model-provider';
 import { projectRules } from '$lib/server/animate';
@@ -53,15 +47,13 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
 		if (!AUDIO.test(upload)) return fail(415, `${upload || 'That file'} is not a sound file (mp3, wav, m4a, aac, flac, ogg, aiff)`);
 		if (!request.body) return fail(400, 'Empty upload');
 		const fileName = `${uuid7ish().slice(-8)}-${safeFileName(upload)}`;
-		const folder = join(getProjectRoot(), projectId.data, 'files', 'sound');
-		await mkdir(folder, { recursive: true });
+		let bytes: Uint8Array;
+		try { bytes = new Uint8Array(await request.arrayBuffer()); } catch { return fail(400, 'Upload was interrupted'); }
+		// Into the studio store at an address that carries its key (#124): nothing under files/.
 		try {
-			await pipeline(Readable.fromWeb(request.body as unknown as WebReadableStream<Uint8Array>), createWriteStream(join(folder, fileName)));
-		} catch {
-			await rm(join(folder, fileName), { force: true });
-			return fail(400, 'Upload was interrupted');
-		}
-		return json({ ok: true, data: { url: `/api/projects/${projectId.data}/files/sound/${encodeURIComponent(fileName)}`, name: upload } });
+			const kept = await getProjectMedia().keep(projectId.data, fileName, bytes);
+			return json({ ok: true, data: { url: kept.url, name: upload } });
+		} catch (cause) { return fail(503, cause instanceof Error ? cause.message : 'The studio store is not reachable'); }
 	}
 
 	let body: z.infer<typeof requestSchema>;
@@ -77,13 +69,13 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
 		const saved = await gateway.setSoundPlan({ command: 'set_sound_plan', project_id: projectId.data, expected_version: body.expected_version, cut_id: body.cut_id, version: body.version, plan: body.plan });
 		return saved.ok ? json(saved) : json(saved, { status: commandStatus(saved.error) });
 	}
-	const deps = { gateway, store: getProjectStore(), projectRoot: getProjectRoot() };
+	const deps = { gateway, store: getProjectStore(), projectRoot: getProjectRoot(), media: getProjectMedia() };
 	if (body.action === 'propose') {
 		const project = await deps.store.readProject(projectId.data);
 		if (!project) return fail(404, 'Project not found');
 		const resolved = await resolveProjectModel(project);
 		if (!resolved.ok) return fail(503, `No Agent model: ${resolved.message}`);
-		const proposed = await proposeEffects(deps, createOpenAICompatibleClient(resolved.connection), { projectId: projectId.data, cutId: body.cut_id, version: body.version, folder: await getSfxFolder(), rules: await projectRules(deps.projectRoot, projectId.data) });
+		const proposed = await proposeEffects(deps, createOpenAICompatibleClient(resolved.connection), { projectId: projectId.data, cutId: body.cut_id, version: body.version, folder: await getSfxFolder(), rules: await projectRules(deps.media, projectId.data) });
 		return proposed.ok ? json({ ok: true, data: proposed.project, offers: proposed.offers, dropped: proposed.dropped, moments: proposed.moments }) : fail(proposed.status, proposed.message);
 	}
 	if (body.action === 'export') {

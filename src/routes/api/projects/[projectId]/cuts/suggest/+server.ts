@@ -1,10 +1,9 @@
 import { json } from '@sveltejs/kit';
-import { join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { suggestTrims, type TrimSuggestion } from '$lib/domain/trim-suggest';
-import { getProjectRoot, getProjectStore } from '$lib/server/config';
+import { getProjectMedia, getProjectStore } from '$lib/server/config';
 import { readFrameSignal } from '$lib/server/frame-signal';
 
 const requestSchema = z.object({
@@ -33,15 +32,13 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const project = await getProjectStore().readProject(projectId.data);
 	if (!project) return fail(404, 'Project not found');
 
-	const files = resolve(join(getProjectRoot(), projectId.data, 'files'));
-	const prefix = `/api/projects/${projectId.data}/files/`;
+	const media = getProjectMedia();
 	const results: Array<{ entry_id: string; suggestions: TrimSuggestion[] } | { entry_id: string; skipped: string }> = [];
 	for (const entry of body.entries) {
 		const take = project.production.assets.find((asset) => asset.asset_id === entry.asset_id);
 		if (!take || take.kind !== 'video') { results.push({ entry_id: entry.entry_id, skipped: 'not a video take of this project' }); continue; }
-		if (!take.url.startsWith(prefix)) { results.push({ entry_id: entry.entry_id, skipped: 'the file is not stored in the project folder' }); continue; }
-		const file = resolve(join(files, decodeURIComponent(take.url.slice(prefix.length))));
-		if (!file.startsWith(files + sep)) { results.push({ entry_id: entry.entry_id, skipped: 'path escapes the project folder' }); continue; }
+		const file = await media.local(projectId.data, take.url, project).catch(() => null);
+		if (!file) { results.push({ entry_id: entry.entry_id, skipped: 'the file is not stored with the project' }); continue; }
 		try {
 			results.push({ entry_id: entry.entry_id, suggestions: suggestTrims(await readFrameSignal(file), entry) });
 		} catch (cause) {

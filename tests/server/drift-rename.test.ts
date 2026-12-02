@@ -10,6 +10,7 @@ import { ReviewRoomError, type ChangeFeed, type ReviewRoomClient } from '../../s
 import type { NotionPage } from '../../src/lib/domain/notion-series';
 import { answerRename, checkDrift } from '../../src/lib/server/drift';
 import { uploadReference } from '../../src/lib/server/reference-files';
+import { testMedia } from '../helpers/media-copy';
 
 /**
  * Drift 06 (GitHub #35 / V1S-516, ADR 0012): a name changed in Notion after its code is set is caught, never
@@ -93,7 +94,7 @@ async function setup(notion: NotionApi, client: ReviewRoomClient | null) {
 	};
 	await series.write(record);
 	await writeFile(join(root, 'marker'), '');
-	return { deps: { store, projectRoot, series, notion, client }, project: (await store.readProject(created.data.project_id))!, series, root };
+	return { deps: { store, projectRoot, media: testMedia(projectRoot), series, notion, client }, project: (await store.readProject(created.data.project_id))!, series, root };
 }
 
 describe('a rename in Notion after the code is set (Drift 06)', () => {

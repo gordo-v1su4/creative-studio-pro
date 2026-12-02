@@ -1,9 +1,9 @@
-import { join, resolve, sep } from 'node:path';
 import type { Project, StoryCard } from '$lib/domain/schemas';
 import { previousFrameOf, seriesReferenceIds } from '$lib/domain/shot-references';
 import { compileHandles, type HandleTarget } from '$lib/domain/handles';
 import { MIN_LONG_EDGE } from '$lib/domain/media';
 import { SeriesStore, type SeriesRecord } from './series';
+import type { ProjectMedia } from './project-media';
 
 /** How the previous shot's last frame is declared (V1S-328); always after the references. */
 export const PREVIOUS_FRAME = 'the last frame of the previous shot — continuity reference';
@@ -59,14 +59,12 @@ export async function compileForSend(prompt: string, references: SeriesReference
 	return { prompt: compiled.prompt, files: attached.map((entry) => entry.file), attached, blocked, references };
 }
 
-/** A shot's hand-attached references as the compile needs them; the previous frame's project URL becomes its path. */
-export function shotAttachments(projectRoot: string, project: Project, card: StoryCard): ShotAttachments {
+/** A shot's hand-attached references as the compile needs them; the previous frame becomes a readable file (#124). */
+export async function shotAttachments(media: Pick<ProjectMedia, 'local'>, project: Project, card: StoryCard): Promise<ShotAttachments> {
 	const frame = previousFrameOf(card);
-	const prefix = `/api/projects/${project.project_id}/files/`;
-	const files = resolve(join(projectRoot, project.project_id, 'files'));
-	const path = frame?.url.startsWith(prefix) ? resolve(join(files, decodeURIComponent(frame.url.slice(prefix.length)))) : null;
+	const path = frame ? await media.local(project.project_id, frame.url, project).catch(() => null) : null;
 	return {
 		series: seriesReferenceIds(card),
-		previousFrame: frame && path && path.startsWith(files + sep) ? { file: path, width: frame.width, height: frame.height } : null
+		previousFrame: frame && path ? { file: path, width: frame.width, height: frame.height } : null
 	};
 }

@@ -228,6 +228,8 @@ export const prepStateSchema = z.object({
 	/** Every sheet file name this entry's saved versions were made under, so a renamed reference keeps them. */
 	sheet_names: z.array(z.string().max(300)).max(20).default([]),
 	output_names: z.record(z.string(), z.string().max(300)).optional(),
+	/** #124: when each saved version (file name) was made; a version kept in the studio store has no file time. */
+	made_times: z.record(z.string(), z.string().max(40)).optional(),
 	removed_versions: z.array(z.string().max(300)).optional(),
 	/** The sheet; `job_id` is the Higgsfield job that made it (ADR 0013: filed in the episode's References), absent on sheets made outside. */
 	result: z.object({ file: z.string(), source_file: z.string().optional(), url: z.string(), made_at: z.string(), outside: z.boolean().default(false), uploaded: z.boolean().default(false), note: z.string().max(500).default(''), scale: scaleCheckSchema.optional(), job_id: z.string().min(1).max(200).optional() }).nullable().default(null)
@@ -254,3 +256,27 @@ export function prepStage(state: PrepState): 'sources' | 'spec' | 'prompt' | 'se
 
 /** The sheet's file name carries the exact name, so the send gate's file-name check passes. */
 export const sheetFileName = (name: string) => `${name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}_sheet`;
+
+/** #125: one Prep entry as the "not in Review Room" count reads it: its landed sheet, if any. */
+export interface SheetStanding {
+	key: string; kind: PrepKind; name: string; reference_page_id: string | null;
+	result: { uploaded: boolean; made_at: string; url: string } | null;
+}
+export interface UnsentSheet { key: string; kind: PrepKind; name: string; url: string; made_at: string; reason: 'not_sent' | 'not_current' }
+
+/**
+ * #125 (ADR 0012: Prep is not finished until every reference it lists is in Review Room or shown as missing): the
+ * landed sheets of a series project that are not in Review Room. `not_sent`: its upload failed or was never made.
+ * `not_current`: it was sent, but its reference has no sheet in Review Room now. Outside a series nothing is sent.
+ */
+export function sheetsNotInReviewRoom(entries: SheetStanding[], files: Record<string, unknown> | undefined, inSeries: boolean): UnsentSheet[] {
+	if (!inSeries) return [];
+	const unsent: UnsentSheet[] = [];
+	for (const entry of entries) {
+		const result = entry.result;
+		if (!result) continue;
+		const reason = !result.uploaded ? 'not_sent' : entry.reference_page_id && !files?.[entry.reference_page_id] ? 'not_current' : null;
+		if (reason) unsent.push({ key: entry.key, kind: entry.kind, name: entry.name, url: result.url, made_at: result.made_at, reason });
+	}
+	return unsent;
+}

@@ -26,6 +26,7 @@ const EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg',
 
 export interface LinkDeps {
 	projectRoot: string;
+	media: PrepDeps['media'];
 	series: PrepDeps['series'];
 	store?: PrepDeps['store'];
 	notion: NotionApi | null;

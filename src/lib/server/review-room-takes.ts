@@ -12,6 +12,7 @@ import type { SeriesRecord, SeriesStore } from './series';
 import { idempotencyKey, kindMismatch, uploadTake, type ChangeFeed, type ReviewRoomClient } from './review-room';
 import type { MediaProbe } from './media-probe';
 import type { StudioStore } from './studio-store';
+import type { ProjectMedia } from './project-media';
 import { qcHeadline, qcNotes, type QcReport } from '$lib/domain/qc';
 
 /** The QC report (V1S-505) under the deliverable's notes, and its verdict as fields, so Review Room shows whether the cut passed. */
@@ -30,6 +31,8 @@ export interface PushDeps {
 	poster: (input: string, output: string) => Promise<void>;
 	/** The studio store (ADR 0016): where an unstored take's bytes are read from, and deleted once Review Room confirms them. */
 	studio?: StudioStore | null;
+	/** The project's files (#124): an old take's bytes wherever they are now. */
+	media: ProjectMedia;
 }
 
 /**
@@ -224,7 +227,7 @@ function uploadName(take: ProductionAsset): string {
 	try { return decodeURIComponent(last) || take.name; } catch { return last || take.name; }
 }
 
-/** The take's bytes as a file in `work`: from the studio store for an unstored take, else the old local file. */
+/** The take's bytes as a file: from the studio store for an unstored take (into `work`), else wherever the old file is now. */
 async function takeFile(deps: PushDeps, projectId: string, take: ProductionAsset, work: string): Promise<{ ok: true; path: string } | { ok: false; status: number; message: string }> {
 	if (take.store_key) {
 		if (!deps.studio) return { ok: false, status: 503, message: 'The studio store is not set up on this copy' };
@@ -234,12 +237,10 @@ async function takeFile(deps: PushDeps, projectId: string, take: ProductionAsset
 		await writeFile(path, new Uint8Array(await object.arrayBuffer()));
 		return { ok: true, path };
 	}
-	const files = resolve(join(deps.projectRoot, projectId, 'files'));
-	const prefix = `/api/projects/${projectId}/files/`;
-	if (!take.url.startsWith(prefix)) return { ok: false, status: 400, message: 'The take is not stored in the project folder' };
-	const path = resolve(join(files, decodeURIComponent(take.url.slice(prefix.length))));
-	if (!path.startsWith(files + sep)) return { ok: false, status: 400, message: 'Take path escapes the project folder' };
-	return { ok: true, path };
+	// An older take: moved off the computer (#119, stored_files) or still on disk on an old copy (#124).
+	if (!deps.media.pathOf(projectId, take.url)) return { ok: false, status: 400, message: 'The take is not a file of this project' };
+	const path = await deps.media.local(projectId, take.url);
+	return path ? { ok: true, path } : { ok: false, status: 404, message: `${take.name} is not in the studio store or Review Room` };
 }
 
 export async function pushTake(deps: PushDeps, projectId: string, takeId: string): Promise<Pushed> {

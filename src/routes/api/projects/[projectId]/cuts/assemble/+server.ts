@@ -1,10 +1,9 @@
 import { json } from '@sveltejs/kit';
-import { join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { barLoudness, planCut, sectionsFromBars, shotsForAssembly } from '$lib/domain/assemble';
-import { getGateway, getProjectRoot, getProjectStore } from '$lib/server/config';
+import { getGateway, getProjectMedia, getProjectStore } from '$lib/server/config';
 import { commandStatus } from '$lib/server/http';
 import { PCM_RATE, readPcm } from '$lib/server/audio-envelope';
 
@@ -31,10 +30,8 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	let sections = score.sections ?? [];
 	const notes: string[] = [];
 	if (sections.length === 0) {
-		const files = resolve(join(getProjectRoot(), projectId.data, 'files'));
-		const prefix = `/api/projects/${projectId.data}/files/`;
-		const file = score.url.startsWith(prefix) ? resolve(join(files, decodeURIComponent(score.url.slice(prefix.length)))) : null;
-		const samples = file && file.startsWith(files + sep) ? await readPcm(file).catch(() => null) : null;
+		const file = await getProjectMedia().local(projectId.data, score.url, project).catch(() => null);
+		const samples = file ? await readPcm(file).catch(() => null) : null;
 		if (samples) sections = sectionsFromBars(barLoudness(samples, PCM_RATE, score), score.duration_s);
 		notes.push('The score has no Essentia sections yet; cut to its loudness in eight-bar blocks');
 	}

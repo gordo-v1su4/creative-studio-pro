@@ -15,6 +15,7 @@ import { quoteStill, sendStill, NO_CLI } from './stills';
 import type { StillApproval } from '$lib/domain/stills';
 import type { Splitter } from './splitter';
 import type { MediaProbe } from './media-probe';
+import type { ProjectMedia } from './project-media';
 import type { StudioStore } from './studio-store';
 import { NoStudioStoreError, storeArrival } from './take-intake';
 import { compileForSend, seriesReferences, type ReferenceFiles } from './references';
@@ -37,6 +38,8 @@ export interface GridDeps {
 	studio?: StudioStore | null;
 	testCopy?: boolean;
 	derive?: (key: string, bytes: Uint8Array) => Promise<void>;
+	/** The project's files (#124). */
+	media: ProjectMedia;
 }
 type Failure = { ok: false; status: number; message: string; reasons?: string[] };
 const fail = (status: number, message: string, reasons?: string[]): Failure => ({ ok: false, status, message, ...(reasons ? { reasons } : {}) });
@@ -50,7 +53,7 @@ export async function quoteGrids(deps: GridDeps, project: Project, groupId: stri
 	if (!group) return fail(404, 'That scene is not on the board');
 	const hasStill = (cardId: string) => project.production.assets.some((asset) => asset.card_id === cardId && asset.kind === 'image' && !asset.rejected);
 	const shots = project.production.cards.filter((card) => card.group_id === groupId && !card.benched && !hasStill(card.card_id)).toSorted((a, b) => a.order - b.order);
-	const banned = bannedTerms(await projectRules(deps.projectRoot, project.project_id));
+	const banned = bannedTerms(await projectRules(deps.media, project.project_id));
 	const references = await seriesReferences(deps.projectRoot, project);
 	// V1S-376: shots Ghost proposed become 2×2 keyframes once approved (wide shots alone); older shots keep the grid prompt.
 	const legacy = shots.filter((card) => !card.fit?.spec);

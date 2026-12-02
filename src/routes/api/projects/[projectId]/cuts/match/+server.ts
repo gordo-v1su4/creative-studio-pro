@@ -1,11 +1,10 @@
 import { json } from '@sveltejs/kit';
-import { join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { cutsOf } from '$lib/domain/cuts';
 import { matchToMusic, type MusicEntry } from '$lib/domain/music';
-import { getProjectRoot, getProjectStore } from '$lib/server/config';
+import { getProjectMedia, getProjectStore } from '$lib/server/config';
 import { readOnsetEnvelope } from '$lib/server/audio-envelope';
 
 const requestSchema = z.object({
@@ -41,22 +40,18 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (cut.locked) return fail(400, `${cut.name} v${cut.version} is locked; unlock it to match it to music`);
 	if (!cut.music) return fail(400, 'Attach a song to this cut first');
 
-	const files = resolve(join(getProjectRoot(), projectId.data, 'files'));
-	const prefix = `/api/projects/${projectId.data}/files/`;
-	const local = (url: string) => {
-		if (!url.startsWith(prefix)) return null;
-		const file = resolve(join(files, decodeURIComponent(url.slice(prefix.length))));
-		return file.startsWith(files + sep) ? file : null;
-	};
-	const songFile = local(cut.music.url);
-	if (!songFile) return fail(400, 'The song is not stored in the project folder');
+	// Wherever the bytes are (#124): working copies of the song and the takes.
+	const media = getProjectMedia();
+	const local = (url: string) => media.local(projectId.data, url, project).catch(() => null);
+	const songFile = await local(cut.music.url);
+	if (!songFile) return fail(400, 'The song is not stored with the project');
 	const song = await readOnsetEnvelope(songFile);
 	if (!song) return fail(400, 'Could not read the song');
 
 	const entries: MusicEntry[] = [];
 	for (const entry of body.entries) {
 		const take = project.production.assets.find((asset) => asset.asset_id === entry.asset_id);
-		const file = take ? local(take.url) : null;
+		const file = take ? await local(take.url) : null;
 		let onset: number[] | null = null;
 		if (file) { try { onset = await readOnsetEnvelope(file); } catch { onset = null; } }
 		entries.push({ entry_id: entry.entry_id, in_s: entry.in_s, out_s: entry.out_s, speed: entry.speed, duration_s: entry.duration_s, onset });

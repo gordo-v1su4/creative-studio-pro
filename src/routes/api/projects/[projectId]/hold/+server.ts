@@ -1,13 +1,14 @@
 import { json } from '@sveltejs/kit';
-import { mkdir, rm } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { uuid7ish } from '$lib/domain/ids';
 import { pickFor } from '$lib/domain/takes';
 import { HOLD_MAX_S, HOLD_MIN_S, holdName, holdPlan } from '$lib/media/hold-plan';
-import { getGateway, getProjectRoot, getProjectStore } from '$lib/server/config';
+import { getGateway, getProjectMedia, getProjectStore } from '$lib/server/config';
 import { commandStatus } from '$lib/server/http';
 import { probeMedia } from '$lib/server/media-probe';
 import { runFfmpeg } from '$lib/server/ffmpeg';
@@ -46,37 +47,35 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const still = card ? pickFor(project.production, card) : null;
 	if (!still || still.kind !== 'image') return fail(400, 'A Hold needs a shot whose pick is a still');
 
-	// Only stills stored in this project's folder can be held (same-origin files route).
-	const files = resolve(join(getProjectRoot(), projectId.data, 'files'));
-	const prefix = `/api/projects/${projectId.data}/files/`;
-	if (!still.url.startsWith(prefix)) return fail(400, 'A Hold needs a still stored in the project folder');
-	const input = resolve(join(files, decodeURIComponent(still.url.slice(prefix.length))));
-	if (!input.startsWith(files + sep)) return fail(400, 'Still path escapes the project folder');
+	// The still wherever its bytes are (#124); the hold goes to the studio store, never under files/.
+	const media = getProjectMedia();
+	const input = await media.local(projectId.data, still.url, project);
+	if (!input) return fail(400, 'A Hold needs a still stored with the project');
 
 	const size = still.width && still.height ? { width: still.width, height: still.height } : await probeMedia(input);
 	if (!size.width || !size.height) return fail(400, 'Could not read the still (is ffprobe installed?)');
 
 	const takeId = uuid7ish();
 	const fileName = `${takeId.slice(-8)}-hold.mp4`;
-	const output = join(files, 'board', fileName);
-	await mkdir(join(files, 'board'), { recursive: true });
+	const stage = await mkdtemp(join(tmpdir(), 'csp-hold-'));
+	const output = join(stage, fileName);
+	let probe, kept;
 	try {
 		await runFfmpeg(holdPlan({ input, output, length_s: body.length_s, push_in: body.push_in, fade: body.fade, width: size.width, height: size.height }));
+		probe = await probeMedia(output);
+		kept = await media.keep(projectId.data, fileName, new Uint8Array(await readFile(output)), 'video/mp4');
 	} catch (cause) {
-		await rm(output, { force: true });
 		return json({ ok: false, error: { code: 'RENDER_FAILED', message: cause instanceof Error ? cause.message : 'Hold render failed', retryable: true, source: 'ffmpeg' } }, { status: 502 });
+	} finally {
+		await rm(stage, { recursive: true, force: true });
 	}
-	const probe = await probeMedia(output);
 	const outcome = await getGateway().addTake({
 		command: 'add_take', project_id: projectId.data, expected_version: body.expected_version, card_id: body.card_id,
 		take: {
 			asset_id: takeId, kind: 'video', name: holdName(still.name, body), mime_type: 'video/mp4',
-			url: `${prefix}board/${encodeURIComponent(fileName)}`, ...probe, created_at: new Date().toISOString()
+			url: kept.url, store_key: kept.store_key, ...probe, created_at: new Date().toISOString()
 		}
 	});
-	if (!outcome.ok) {
-		await rm(output, { force: true });
-		return json(outcome, { status: commandStatus(outcome.error) });
-	}
+	if (!outcome.ok) return json(outcome, { status: commandStatus(outcome.error) });
 	return json(outcome);
 };
