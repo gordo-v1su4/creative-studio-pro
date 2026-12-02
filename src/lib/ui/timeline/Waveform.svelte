@@ -54,10 +54,14 @@
 				for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(peaks[i] ?? 0));
 				amp.push(Math.pow(Math.min(1, peak), 0.72) * reach);
 			}
+			// Each piece (a clip, a loop of the bed) runs edge to edge without closing to the centre line at its ends, so
+			// pieces side by side read as one wave with no black gap between them (#134, operator).
+			const top = new Path2D(), bottom = new Path2D();
+			amp.forEach((h, x) => { top[x ? 'lineTo' : 'moveTo'](x, mid - h); top.lineTo(x + 1, mid - h); });
+			amp.forEach((h, x) => { bottom[x ? 'lineTo' : 'moveTo'](x, mid + h); bottom.lineTo(x + 1, mid + h); });
 			const shape = new Path2D();
-			shape.moveTo(0, mid);
-			amp.forEach((h, x) => shape.lineTo(x, mid - h));
-			for (let x = amp.length - 1; x >= 0; x--) shape.lineTo(x, mid + amp[x]);
+			amp.forEach((h, x) => { shape[x ? 'lineTo' : 'moveTo'](x, mid - h); shape.lineTo(x + 1, mid - h); });
+			for (let x = amp.length - 1; x >= 0; x--) { shape.lineTo(x + 1, mid + amp[x]); shape.lineTo(x, mid + amp[x]); }
 			shape.closePath();
 			const shade = g.createLinearGradient(0, 0, 0, height);
 			shade.addColorStop(0, color);
@@ -66,7 +70,8 @@
 			g.fillStyle = shade;
 			g.fill(shape);
 			g.strokeStyle = 'rgb(255 255 255 / 0.08)';
-			g.stroke(shape);
+			g.stroke(top);
+			g.stroke(bottom);
 			return;
 		}
 		const full = (mirror ? height : height - 1) * Math.min(1, Math.max(0.05, fill));
