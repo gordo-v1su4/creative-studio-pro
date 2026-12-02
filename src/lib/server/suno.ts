@@ -25,6 +25,16 @@ export const SUNO_READ_TOOLS = new Set(['account-me', 'account-usage']);
 export const NEEDS_SIGN_IN = 'Suno needs signing in again';
 /** A sign-in not finished within this long is dropped; Connect starts a new one. */
 export const SIGN_IN_TTL_MS = 15 * 60 * 1000;
+/** How long one request to Suno may take before it is given up, so a hung request never blocks every later step. */
+export const SUNO_FETCH_TIMEOUT_MS = 20_000;
+
+/** `fetchFn` (or the global fetch) with every request given up after `ms`, alongside any signal the caller passed. */
+export function withTimeout(fetchFn: typeof fetch = fetch, ms = SUNO_FETCH_TIMEOUT_MS): typeof fetch {
+	return ((input: RequestInfo | URL, init?: RequestInit) => {
+		const timeout = AbortSignal.timeout(ms);
+		return fetchFn(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+	}) as typeof fetch;
+}
 
 /**
  * One Suno sign-in step at a time in this process. Suno may rotate refresh tokens, so two status reads refreshing
@@ -93,6 +103,8 @@ export class SunoAuthStore {
  */
 export class SunoOAuthProvider implements OAuthClientProvider {
 	authorizeUrl: URL | null = null;
+	/** Set when Suno refused the refresh (`invalid_grant`) while using the sign-in: the only case that signs the app out. */
+	refreshRefused = false;
 	private stateValue: string | null = null;
 
 	constructor(
@@ -163,8 +175,11 @@ export class SunoOAuthProvider implements OAuthClientProvider {
 		await this.store.update((current) => {
 			const next = { ...current };
 			if (scope === 'all' || scope === 'client') { delete next.client; delete next.redirect_url; }
-			if (scope === 'all' || scope === 'tokens') {
-				if (next.tokens && this.mode === 'use') next.signed_out = { at: new Date().toISOString(), reason: 'Suno refused the refresh' };
+			// Only a refresh refused while using the sign-in drops it. In `connect` mode a refused code exchange keeps the
+			// working sign-in: the old tokens stay until new ones land.
+			if ((scope === 'all' || scope === 'tokens') && this.mode === 'use') {
+				if (next.tokens) next.signed_out = { at: new Date().toISOString(), reason: 'Suno refused the refresh' };
+				this.refreshRefused = true;
 				delete next.tokens;
 			}
 			if (scope === 'all' || scope === 'verifier') delete next.pending;
@@ -184,7 +199,7 @@ export class SunoError extends Error {
 
 /** Starts a sign-in: registers a client if needed and returns the Suno page to open. */
 export function startSunoSignIn(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<{ url: string } | { connected: true }> {
-	return serially(() => startSignIn(store, origin, fetchFn));
+	return serially(() => startSignIn(store, origin, withTimeout(fetchFn)));
 }
 async function startSignIn(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<{ url: string } | { connected: true }> {
 	const provider = new SunoOAuthProvider(store, sunoRedirect(origin), 'connect');
@@ -199,7 +214,7 @@ async function startSignIn(store: SunoAuthStore, origin: string, fetchFn?: typeo
 
 /** Finishes a sign-in from the callback's code and state. */
 export function finishSunoSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<void> {
-	return serially(() => finishSignIn(store, origin, code, state, fetchFn));
+	return serially(() => finishSignIn(store, origin, code, state, withTimeout(fetchFn)));
 }
 async function finishSignIn(store: SunoAuthStore, origin: string, code: string, state: string, fetchFn?: typeof fetch): Promise<void> {
 	const pending = (await store.read()).pending;
@@ -231,14 +246,15 @@ export interface SunoSession {
 export async function openSunoSession(store: SunoAuthStore, origin: string, fetchFn?: typeof fetch): Promise<SunoSession> {
 	const saved = await store.read();
 	if (!saved.tokens) throw new SunoError(saved.signed_out ? NEEDS_SIGN_IN : 'Suno is not connected', true);
+	const tokens = saved.tokens;
 	const provider = new SunoOAuthProvider(store, saved.redirect_url ?? sunoRedirect(origin), 'use');
-	const transport = new StreamableHTTPClientTransport(new URL(SUNO_MCP_URL), { authProvider: provider, ...(fetchFn ? { fetch: fetchFn } : {}) });
+	const transport = new StreamableHTTPClientTransport(new URL(SUNO_MCP_URL), { authProvider: provider, fetch: withTimeout(fetchFn) });
 	const client = new Client({ name: 'creative-studio-pro', version: '1' });
 	try {
 		await client.connect(transport);
 	} catch (cause) {
 		await client.close().catch(() => {});
-		throw toSunoError(cause, provider);
+		throw toSunoError(cause, provider, tokens);
 	}
 	return {
 		async listTools() {
@@ -258,18 +274,21 @@ export async function openSunoSession(store: SunoAuthStore, origin: string, fetc
 				if (result.isError) throw new SunoError(`Suno ${name}: ${toolText(result) || 'failed'}`);
 				return toolPayload(result);
 			} catch (cause) {
-				throw toSunoError(cause, provider);
+				throw toSunoError(cause, provider, tokens);
 			}
 		},
 		close: () => client.close()
 	};
 }
 
-function toSunoError(cause: unknown, provider: SunoOAuthProvider): SunoError {
+function toSunoError(cause: unknown, provider: SunoOAuthProvider, tokens: OAuthTokens): SunoError {
 	if (cause instanceof SunoError) return cause;
-	// Asked to sign in again (the refresh was refused) or rejected as unauthorized.
-	// Only when the SDK gave up on the refresh and wanted a new sign-in; any other error leaves the sign-in alone.
-	if (provider.authorizeUrl || cause instanceof UnauthorizedError) return new SunoError(NEEDS_SIGN_IN, true);
+	// Signed out only when Suno refused the refresh (invalid_grant), or the tokens were rejected with no refresh token
+	// to try. A refresh that failed on the network, a 5xx or a 403 also ends in the SDK starting a new sign-in, but the
+	// tokens may still be good: that is an error to retry, and the sign-in is kept.
+	if (provider.refreshRefused) return new SunoError(NEEDS_SIGN_IN, true);
+	if ((provider.authorizeUrl || cause instanceof UnauthorizedError) && !tokens.refresh_token) return new SunoError(NEEDS_SIGN_IN, true);
+	if (provider.authorizeUrl || cause instanceof UnauthorizedError) return new SunoError('Suno could not refresh the sign-in just now; try again shortly');
 	return new SunoError(`Suno: ${cause instanceof Error ? cause.message : String(cause)}`);
 }
 

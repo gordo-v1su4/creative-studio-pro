@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { fractionAtProgram, programElapsed, type SpeedPoint } from '$lib/media/speed-curve';
 	import { PEAKS_HZ, waveLevel } from '$lib/media/waveform';
 
@@ -25,6 +25,13 @@
 	/** Peak samples either side of a column that its body averages over (about 30 ms each way). */
 	const REACH = 3;
 
+	/** A browser draws nothing on a canvas much past 32,767 backing px; keep each one under this, lowering its pixel ratio. */
+	const MAX_BACKING_PX = 16384;
+
+	/* Callers build `sweep` as a new object on every render (Sound's lanes re-render with the playhead each frame); the
+	   draw reads it through this key, which only changes when its values do, so a canvas redraws only for its own inputs. */
+	const sweepKey = $derived(sweep ? `${sweep.colors.join('|')}|${sweep.at}|${sweep.of}` : '');
+
 	let canvas = $state<HTMLCanvasElement>();
 	let width = $state(0);
 	let height = $state(0);
@@ -32,7 +39,9 @@
 	$effect(() => {
 		const c = canvas;
 		if (!c || width < 2 || height < 2) return;
-		const ratio = window.devicePixelRatio || 1;
+		void sweepKey;
+		const sweepNow = untrack(() => sweep);
+		const ratio = Math.min(window.devicePixelRatio || 1, MAX_BACKING_PX / width, MAX_BACKING_PX / height);
 		c.width = Math.round(width * ratio);
 		c.height = Math.round(height * ratio);
 		const g = c.getContext('2d')!;
@@ -67,11 +76,11 @@
 			for (let x = amp.length - 1; x >= 0; x--) { shape.lineTo(x + 1, mid + amp[x]); shape.lineTo(x, mid + amp[x]); }
 			shape.closePath();
 			let shade: CanvasGradient;
-			if (sweep) {
-				const lane = width / Math.max(1e-6, sweep.of);
-				const x0 = -sweep.at * lane;
+			if (sweepNow) {
+				const lane = width / Math.max(1e-6, sweepNow.of);
+				const x0 = -sweepNow.at * lane;
 				shade = g.createLinearGradient(x0, 0, x0 + lane, 0);
-				sweep.colors.forEach((stop, i) => shade.addColorStop(i / 2, stop));
+				sweepNow.colors.forEach((stop, i) => shade.addColorStop(i / 2, stop));
 			} else {
 				shade = g.createLinearGradient(0, 0, 0, height);
 				shade.addColorStop(0, color);

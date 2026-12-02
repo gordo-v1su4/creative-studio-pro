@@ -108,7 +108,7 @@
 				<span class="code db">{db(settings.gain_db)}</span>
 			</div>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div class="ml lane" onpointerdown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); lane.seek(((lane.x + event.clientX - rect.left) / (rect.width * lane.zoom)) * lane.total); }}>
+			<div class="ml lane" onwheel={(event) => { if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return; event.preventDefault(); lane.scroll(event.deltaX); }} onpointerdown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); lane.seek(((lane.x + event.clientX - rect.left) / (rect.width * lane.zoom)) * lane.total); }}>
 				<!-- The lane's content is as wide as the picture row's zoom and scrolls with it (#134). -->
 				<div class="track" style:width={`${lane.zoom * 100}%`} style:transform={`translateX(${-lane.x}px)`}>
 				{#if layer.key === 'take'}

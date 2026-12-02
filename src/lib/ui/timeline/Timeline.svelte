@@ -177,6 +177,15 @@
 		requestAnimationFrame(() => (view.scrollLeft = Math.max(0, time * nextScale - offset)));
 	}
 
+	// A scroll asked for from outside (Sound's lanes, by setting viewX) moves the scroller; it reads back clamped.
+	$effect(() => {
+		const x = viewX;
+		const view = untrack(() => scroller);
+		if (!view || Math.abs(view.scrollLeft - x) < 0.5) return;
+		view.scrollLeft = x;
+		viewX = scrollX = view.scrollLeft;
+	});
+
 	function wheel(event: WheelEvent) {
 		// ⌘/Ctrl + wheel, and a trackpad pinch (which arrives as Ctrl + wheel), zoom; plain wheel scrolls.
 		if (!(event.ctrlKey || event.metaKey)) return;

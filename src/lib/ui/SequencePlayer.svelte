@@ -17,6 +17,8 @@
 		/** The lanes' zoom (1 = the whole cut fits) and how far they are scrolled, in px, so Sound's lanes follow the picture row. */
 		zoom: number;
 		x: number;
+		/** Scrolls the picture row (and so the lanes) by this many px: a sideways trackpad swipe over the lanes. */
+		scroll: (dx: number) => void;
 	};
 </script>
 
@@ -1052,7 +1054,8 @@
 	let viewX = $state(0);
 
 	const laneClips = $derived(clips.map((clip, i) => ({ start: starts[i] ?? 0, length: lengths[i] ?? 0, wave: takePeaks[clip.src] ?? null, in: clip.in, out: clip.out, speed: clip.speed })));
-	const laneView: LaneView = $derived({ time: programTime, total, seek: seekProgram, clips: laneClips, zoom, x: viewX });
+	const scrollLanes = (dx: number) => { viewX = Math.max(0, viewX + dx); };
+	const laneView: LaneView = $derived({ time: programTime, total, seek: seekProgram, clips: laneClips, zoom, x: viewX, scroll: scrollLanes });
 	/** The selected entry's takes with the labels the Shots stage gives them (v001…). */
 	const takeRows = $derived.by(() => {
 		if (!current || !currentCard) return [];

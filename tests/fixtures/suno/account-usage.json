@@ -21,15 +21,15 @@
   "metered_features": {},
   "suno_account": {
     "cancel_on": null,
-    "credits_remaining": 4285,
-    "download_credits_remaining": 52,
-    "monthly_limit": 10000,
-    "monthly_usage": 6345,
+    "credits_remaining": 1000,
+    "download_credits_remaining": 50,
+    "monthly_limit": 2000,
+    "monthly_usage": 1000,
     "plan": {
-      "name": "Premier Plan",
-      "period": "year"
+      "name": "Example Plan",
+      "period": "month"
     },
-    "renews_on": "2027-03-02T22:13:37Z",
-    "visuals_credits_remaining": 20450
+    "renews_on": "2030-01-01T00:00:00Z",
+    "visuals_credits_remaining": 500
   }
 }

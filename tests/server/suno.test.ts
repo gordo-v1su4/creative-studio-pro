@@ -7,7 +7,7 @@ import accountMe from '../fixtures/suno/account-me.json';
 import accountUsage from '../fixtures/suno/account-usage.json';
 import {
 	finishSunoSignIn, NEEDS_SIGN_IN, openSunoSession, readAccount, startSunoSignIn, SUNO_READ_TOOLS, SUNO_SCOPE,
-	SIGN_IN_TTL_MS, SunoAuthStore, SunoOAuthProvider, sunoRedirect, sunoStatus, serially
+	SIGN_IN_TTL_MS, SunoAuthStore, SunoOAuthProvider, sunoRedirect, sunoStatus, serially, withTimeout
 } from '$lib/server/suno';
 
 const dirs: string[] = [];
@@ -22,7 +22,7 @@ const ORIGIN = 'http://localhost:5191';
 const AS = 'https://studio-api-prod.suno.com/api/v2/external/oauth';
 
 /** A stand-in for Suno's discovery, registration and token endpoints; records every request. */
-function fakeSuno(options: { refresh?: 'ok' | 'invalid_grant' } = {}) {
+function fakeSuno(options: { refresh?: 'ok' | 'invalid_grant' | 'network' | 'server_error'; code?: 'ok' | 'invalid_grant' } = {}) {
 	const calls: Array<{ url: string; body: string }> = [];
 	const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input instanceof Request ? input.url : input);
@@ -39,9 +39,13 @@ function fakeSuno(options: { refresh?: 'ok' | 'invalid_grant' } = {}) {
 		if (url === `${AS}/register/`) return ok({ client_id: 'client-1', ...JSON.parse(body) });
 		if (url === `${AS}/token/`) {
 			const form = new URLSearchParams(body);
-			if (form.get('grant_type') === 'refresh_token' && options.refresh === 'invalid_grant') {
-				return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400, headers: { 'content-type': 'application/json' } });
+			const refused = new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400, headers: { 'content-type': 'application/json' } });
+			if (form.get('grant_type') === 'refresh_token') {
+				if (options.refresh === 'invalid_grant') return refused;
+				if (options.refresh === 'network') throw new TypeError('fetch failed');
+				if (options.refresh === 'server_error') return new Response('upstream down', { status: 503 });
 			}
+			if (form.get('grant_type') === 'authorization_code' && options.code === 'invalid_grant') return refused;
 			return ok({ access_token: `access-${calls.length}`, token_type: 'Bearer', expires_in: 3600, scope: SUNO_SCOPE, ...(form.get('grant_type') === 'authorization_code' ? { refresh_token: 'refresh-1' } : {}) });
 		}
 		if (url.startsWith('https://api.suno.com/mcp')) return new Response('', { status: 401 });
@@ -127,6 +131,21 @@ describe('Suno status', () => {
 		expect(await sunoStatus(s, ORIGIN)).toEqual({ state: 'signed_out', message: NEEDS_SIGN_IN });
 	});
 
+	for (const failure of ['network', 'server_error'] as const) {
+		test(`a refresh that fails on ${failure === 'network' ? 'the network' : 'a 5xx'} is an error to retry, and the sign-in is kept`, async () => {
+			const s = await store();
+			const { fetchFn } = fakeSuno({ refresh: failure });
+			const tokens = { access_token: 'expired', token_type: 'Bearer', refresh_token: 'still-good' };
+			await s.update(() => ({ redirect_url: sunoRedirect(ORIGIN), client: { client_id: 'client-1' }, tokens }));
+			const status = await sunoStatus(s, ORIGIN, fetchFn);
+			expect(status.state).toBe('error');
+			const saved = await s.read();
+			expect(saved.tokens).toEqual(tokens);
+			expect(saved.signed_out).toBeUndefined();
+			expect(saved.pending).toBeUndefined();
+		});
+	}
+
 	test('opening a session without a sign-in fails before anything is sent', async () => {
 		await expect(openSunoSession(await store(), ORIGIN)).rejects.toThrow('Suno is not connected');
 	});
@@ -140,6 +159,31 @@ describe('Suno sign-in safety', () => {
 		const started = await startSunoSignIn(s, ORIGIN, fetchFn);
 		expect('url' in started).toBe(true);
 		expect((await s.read()).tokens?.refresh_token).toBe('working-refresh');
+	});
+
+	test('a code Suno refuses keeps the working sign-in', async () => {
+		const s = await store();
+		const { fetchFn } = fakeSuno({ code: 'invalid_grant' });
+		await s.update(() => ({ tokens: { access_token: 'working', token_type: 'Bearer', refresh_token: 'working-refresh' } }));
+		const started = await startSunoSignIn(s, ORIGIN, fetchFn);
+		const state = new URL((started as { url: string }).url).searchParams.get('state')!;
+		await expect(finishSunoSignIn(s, ORIGIN, 'bad-code', state, fetchFn)).rejects.toThrow();
+		const saved = await s.read();
+		expect(saved.tokens?.refresh_token).toBe('working-refresh');
+		expect(saved.signed_out).toBeUndefined();
+	});
+
+	test('a request Suno never answers is given up, so the next step is not blocked', async () => {
+		const hang = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+			init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+		})) as typeof fetch;
+		await expect(serially(() => withTimeout(hang, 30)('https://api.suno.com/mcp'))).rejects.toThrow();
+		expect(await serially(async () => 'next')).toBe('next');
+		// A signal the caller passed still aborts it.
+		const caller = new AbortController();
+		const pending = withTimeout(hang, 60_000)('https://api.suno.com/mcp', { signal: caller.signal });
+		caller.abort(new Error('closed'));
+		await expect(pending).rejects.toThrow('closed');
 	});
 
 	test('a sign-in left unfinished too long is refused and dropped', async () => {
@@ -200,7 +244,7 @@ describe('Suno tools, as captured live (tests/fixtures/suno)', () => {
 	});
 
 	test('the account line reads handle, plan and credits from the captured answers', () => {
-		expect(readAccount(accountMe, accountUsage)).toEqual({ account: '@gordogonzalez', plan: 'Premier Plan', credits: 4285, monthly_limit: 10000 });
+		expect(readAccount(accountMe, accountUsage)).toEqual({ account: '@example-handle', plan: 'Example Plan', credits: 1000, monthly_limit: 2000 });
 	});
 
 	test('an answer without those fields gives an empty line, not a guess', () => {
