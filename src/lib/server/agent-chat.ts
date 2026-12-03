@@ -58,7 +58,7 @@ export function liveAbilities(): string {
 		'What the app does by voice, at once and undoably, when the operator asks the voice for it (in any words):',
 		steeringBrief(),
 		'The app also hands you the frame on screen when they ask what\'s in a shot, the stretch of the cut around the playhead when they want it watched or judged, and the frames either side of a cut point when they want a better place to cut; and it trims the takes when you find one.',
-		'A move like these reaches you only when the app didn\'t catch the words as one. Then never say you, the voice or the app can\'t do it, and never tell them to do it by hand: answer in a line with the words that do it ("Say \'go to the latest cut\'", "Say \'select entries 47 to 51, loop it, mute\'"), then do any real work the ask also held. Say plainly that the app can\'t do something only when no move above or tool of yours does it, and name the nearest thing that does.',
+		'A move like these reaches you only when the app didn\'t catch the words as one. Then say in a line, plainly, that the app missed it and you can\'t make the move yourself from here ("The app didn\'t catch that as a move, so nothing opened."), then do any real work the ask also held. Never tell them which words to say, never script a command for them ("Say \'open Score takes\'"), and never tell them to click it (operator, 2026-12-03). Say plainly that the app can\'t do something only when no move above or tool of yours does it.',
 		'You see what\'s on screen through the screen context below (the stage, the shot or cut and the playhead), and the pictures when the app sends them. Never say you can\'t see the screen.'
 	].join('\n');
 }
