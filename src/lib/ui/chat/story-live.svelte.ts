@@ -2,7 +2,7 @@ import type { StoryCard, StoryCardWrite } from '$lib/domain/story-card';
 
 /**
  * Live chat 11 (V1S-576): the Story chat's proposals, shared with the Story page (which shows them in its own
- * sections) and the folded chat's dock. The Story chat owns the chat and the writes; it keeps this up to date and
+ * sections). The Story chat owns the chat and the writes; it keeps this up to date and
  * lends the page and the dock its `write` and `send`. Nothing is written except by a Write to Notion click.
  */
 export interface LiveItem {
@@ -22,8 +22,6 @@ class StoryLive {
 	lineKind = $state<'page' | 'said'>('page');
 	activity = $state<string | null>(null);
 	busy = $state(false);
-	/** The chat is folded to the dock: the Agent keeps going, the page has the room. */
-	folded = $state(false);
 	write: ((id: string) => void) | null = null;
 	writeAll: (() => void) | null = null;
 	send: ((text: string) => void) | null = null;
