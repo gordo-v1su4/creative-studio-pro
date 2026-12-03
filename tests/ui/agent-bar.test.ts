@@ -26,8 +26,11 @@ test('the top bar holds a glass Agent bar that reads "Agent · Ask, or hold V to
 });
 
 test('the chat drops out of the bar as one joined shape and folds back', () => {
-	expect(bar).toContain('<JoinedDropdown bind:open={ui.chatOpen} trigger={agentButton}');
+	expect(bar).toContain('<JoinedDropdown bind:open={() => ui.chatOpen && !ui.chatFloat, (open) => { if (!ui.chatFloat) ui.chatOpen = open; }} trigger={agentButton}');
 	expect(bar).toContain('<AgentChat bind:open={ui.chatOpen} place="drop"');
+	// Pop out (operator, 2026-12-02): a window floating over the app, opening on the left, dragged and resized; Dock puts it back.
+	expect(bar).toContain('{#if ui.chatFloat && ui.chatOpen}');
+	expect(chat).toContain('onclick={() => (ui.chatFloat = true)}');
 	// Dropped, it stays mounted so it folds back with its text; it waits to be asked, as the dock did.
 	expect(chat).toContain('{#if open || dropped}');
 	expect(chat).toContain('let docked = $derived(dropped || ui.chatMode === \'dock\');');
