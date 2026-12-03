@@ -128,7 +128,7 @@ test('a missing bank holds picture time and sound until decoding finishes', () =
 	const clip = { id: 'entry', in: 0, out: 10, bank: { duration: 10, frameAt: () => ready ? { view: {} } : null } };
 	const { tick, time } = handlers(player, ['tick', 'holdPlayback'], {
 		clips: [clip], index: 0, paused: false, scrubbing: false, rate: 1,
-		voices: new Map(), song: null, songOn: false, draw: null,
+		voices: new Map(), song: null, songOn: false, songPlays: false, tune: null, draw: null,
 		starts: [0], lengths: [10], programTime: 1,
 		sourceTime: (_clip: unknown, s: number) => s,
 		ensureBank: () => {}, pauseAll: () => { pauses++; }, stageUpcoming: () => {}, armVoice: () => {}, warmPeaks: () => {},
@@ -177,7 +177,7 @@ test('ready picture holds the cut while the incoming audio is still seeking', ()
 	const { syncAudio, isBuffering } = handlers(player, ['syncAudio', 'readyAudio'], {
 		current: { id: 'next', bank: { frameAt: () => ({}) } },
 		paused: false, scrubbing: false, playhead: 2, rate: 1,
-		song: null, songOn: true, mixUrl: undefined, cut: null, programTime: 10,
+		song: null, songOn: true, songPlays: true, tune: null, mixUrl: undefined, cut: null, programTime: 10,
 		armVoice: () => take, voices: new Map([['next', voice]]),
 		HTMLMediaElement: { HAVE_FUTURE_DATA: 3 }, pauseAll: () => {},
 		held: () => { holds++; }, syncSong: () => { starts++; }
@@ -226,4 +226,28 @@ test('Refs prefers a local replacement and rejects an aborted response', async (
 	loadPrepRefs('trailer', new AbortController().signal);
 	await settled();
 	expect(refs().map((ref: { url: string }) => ref.url)).toEqual(['local?v=2', 'fallback']);
+});
+
+test('a score take heard against the cut plays it once: at the end it stops and hands the lanes back (#146)', () => {
+	const started: number[] = [];
+	let ended = 0, pauses = 0;
+	const clips = [{ id: 'a', in: 0, out: 5 }, { id: 'b', in: 0, out: 5 }];
+	const environment = {
+		clips, voices: new Map(), looping: false, modify: null, modifyAt: [], picking: { picked: [] },
+		following: (i: number) => (i + 1) % clips.length, startClip: (i: number) => { started.push(i); },
+		pauseAll: () => { pauses++; }, onauditionend: () => { ended++; }
+	};
+	const listen = handlers(player, ['advanceClip', 'endAudition'], { ...environment, audition: { url: 'take.mp3' } },
+		"let index = 1, paused = false, heard = 'take.mp3'; const current = clips[1];", 'paused: () => paused');
+	listen.advanceClip(10);
+	expect(started).toEqual([]);
+	expect(listen.paused()).toBe(true);
+	expect(ended).toBe(1);
+	expect(pauses).toBe(1);
+	// Without a listen, the cut goes round as before.
+	const plain = handlers(player, ['advanceClip', 'endAudition'], { ...environment, audition: null },
+		"let index = 1, paused = false, heard = null; const current = clips[1];");
+	plain.advanceClip(10);
+	expect(started).toEqual([0]);
+	expect(ended).toBe(1);
 });

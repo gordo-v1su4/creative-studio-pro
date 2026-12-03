@@ -60,9 +60,10 @@ export function mapScoreRequest(tool: SunoToolInfo | undefined, fields: ScoreFie
 		const min = props.duration.minimum ?? 0, max = props.duration.maximum ?? Infinity;
 		const target = Math.min(max, Math.max(min, Math.round(options.length_s)));
 		args.duration = target;
-		// A soft target: the rough cut is a guide (ADR 0018), and a capped song would end abruptly instead of on an outro.
-		if (props.duration_strict) args.duration_strict = false;
-		sent.push(target === Math.round(options.length_s) ? `Length ${target} s (a target)` : `Length ${target} s (the cut is ${options.length_s.toFixed(1)} s; Suno takes ${min}–${max} s)`);
+		// Exact: the take ends where the timeline ends (ADR 0018, amended 2026-12-02).
+		if (props.duration_strict) args.duration_strict = true;
+		const how = props.duration_strict ? 'exact' : 'a target; Suno has no strict switch';
+		sent.push(target === Math.round(options.length_s) ? `Length ${target} s (${how})` : `Length ${target} s (the cut is ${options.length_s.toFixed(1)} s; Suno takes ${min}–${max} s)`);
 	}
 
 	const title = fields.title.trim();

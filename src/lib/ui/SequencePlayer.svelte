@@ -24,7 +24,7 @@
 
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
-	import type { CutEntry, Project } from '$lib/domain/schemas';
+	import type { CutEntry, CutMusic, Project } from '$lib/domain/schemas';
 	import { cutVersionEntries, cutsOf, nextCutName } from '$lib/domain/cuts';
 	import { isSlateId, slateUrl } from '$lib/domain/slate';
 	import { attachCanvas, estimateBankBytes, getResidentBudget, loadBank, loadClipBlob, loadClipMetadata, pinBank, stripUrl, unpinBank } from '$lib/media/gpu/clipBanks';
@@ -58,13 +58,20 @@
 	 * Keys: space pause · ←/→ one frame (shift: 10) · ↑/↓ previous/next clip ·
 	 * I / O set in / out · Esc close.
 	 */
-	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, side, lead, detailsHost = null, entry = $bindable(0), time = $bindable(0), startAt = null, onstarted, levels }: {
+	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, side, lead, detailsHost = null, entry = $bindable(0), time = $bindable(0), startAt = null, onstarted, levels, audition = null, onauditionend }: {
 		project: Project; onUpdated: (project: Project) => void; source?: PlayerSource; onclose?: () => void;
 		/**
 		 * Sound's lane switches and faders, heard while playing (not only in the built mix): the takes' own sound and the
 		 * song. A level above 0 dB plays at full volume here; the built mix applies it. Ignored while a built mix plays.
 		 */
 		levels?: { take?: LaneLevel; music?: LaneLevel };
+		/**
+		 * Score listening (#146): a score take heard against the picture. While set it plays in place of the song (and of a
+		 * built mix), the takes' own sound is silent, and the cut plays once from the start; a pause or the cut's end
+		 * calls `onauditionend`. Nothing is placed or saved: clear it and the cut's own song and lanes are back.
+		 */
+		audition?: CutMusic | null;
+		onauditionend?: () => void;
 		/**
 		 * Drawn in the work area as a step of the Cut stage rather than over the page (slice 7): it opens paused,
 		 * Esc does not close it, and the selected entry's details go to the dock (detailsHost).
@@ -176,9 +183,12 @@
 	let muted = $state(false);
 	/** A lane's On and fader as a volume: 0 when off, else its level (capped at full: an element can't play louder). */
 	const laneVolume = (level: LaneLevel | undefined) => (!level ? 1 : level.mute ? 0 : Math.min(1, 10 ** (level.gain_db / 20)));
-	const mixUrl = $derived(source.kind === 'cut' ? source.mixUrl : undefined);
-	const takeVolume = $derived(mixUrl ? 1 : laneVolume(levels?.take));
-	const songVolume = $derived(mixUrl ? 1 : laneVolume(levels?.music));
+	const mixUrl = $derived(source.kind === 'cut' && !audition ? source.mixUrl : undefined);
+	/** The song heard: a score take being listened to against the cut, else the cut's own. */
+	const tune = $derived(audition ?? cut?.music ?? null);
+	const songPlays = $derived(songOn || !!audition);
+	const takeVolume = $derived(audition ? 0 : mixUrl ? 1 : laneVolume(levels?.take));
+	const songVolume = $derived(audition || mixUrl ? 1 : laneVolume(levels?.music));
 	/** A take's voice at the take lane's level (and the Mute key). */
 	function voiceLevel(audio: HTMLAudioElement) { untrack(() => { audio.muted = muted || takeVolume === 0; audio.volume = takeVolume; }); }
 	$effect(() => {
@@ -187,7 +197,7 @@
 		if (song) { song.muted = off || music === 0; song.volume = music; }
 	});
 	$effect(() => {
-		const url = mixUrl ?? cut?.music?.url;
+		const url = mixUrl ?? tune?.url;
 		if (!url) return;
 		const audio = new Audio(url);
 		audio.preload = 'auto';
@@ -229,7 +239,7 @@
 
 	function syncSong(play = !paused && !scrubbing && !buffering) {
 		if (!song) return;
-		if (!songOn || !clips.length || programTime >= (mixUrl ? Infinity : cut?.music?.duration_s ?? Infinity)) { song.pause(); return; }
+		if (!songPlays || !clips.length || programTime >= (mixUrl ? Infinity : tune?.duration_s ?? Infinity)) { song.pause(); return; }
 		if (!play) { song.pause(); return; }
 		if (song.paused) {
 			if (Math.abs(song.currentTime - programTime) > 0.06) song.currentTime = programTime;
@@ -285,7 +295,7 @@
 	function syncAudio(play = !paused) {
 		if (!play || scrubbing || !current) { pauseAll(); return; }
 		const audio = armVoice(current, playhead);
-		const music = songOn && programTime < (mixUrl ? Infinity : cut?.music?.duration_s ?? Infinity) ? song ?? undefined : undefined;
+		const music = songPlays && programTime < (mixUrl ? Infinity : tune?.duration_s ?? Infinity) ? song ?? undefined : undefined;
 		if (music?.paused && !music.seeking && Math.abs(music.currentTime - programTime) > 0.06) {
 			music.currentTime = programTime;
 		}
@@ -512,7 +522,7 @@
 		else if (clip) stageUpcoming();
 		if (clip && ready && !paused && !scrubbing) {
 			const audio = voices.get(clip.id)?.audio;
-			const music = songOn && programTime < (mixUrl ? Infinity : cut?.music?.duration_s ?? Infinity) ? song ?? undefined : undefined;
+			const music = songPlays && programTime < (mixUrl ? Infinity : tune?.duration_s ?? Infinity) ? song ?? undefined : undefined;
 			if (buffering) syncAudio();
 			else if (!readyAudio(audio) || !readyAudio(music)) holdPlayback();
 			else {
@@ -548,6 +558,8 @@
 	function advanceClip(nextTime: number) {
 		voices.get(current.id)?.audio.pause();
 		const next = following(index);
+		// A listen against the cut plays it once: at the end it stops instead of going round.
+		if (audition && next !== index + 1) { endAudition(); return; }
 		// Back round to the start (of the cut, or of the loop), or a jump past entries a loop leaves out.
 		if (next !== index + 1) { startClip(next); return; }
 		index = next;
@@ -557,6 +569,27 @@
 		const ready = clip.bank?.frameAt(clip.in) && readyAudio(audio);
 		playhead = ready && !audio ? sourceTime(clip, nextTime - starts[next]) : clip.in;
 		syncAudio();
+	}
+
+	// Score listening: a new take to hear starts the cut from the top; a pause while hearing it ends the listen.
+	let heard: string | null = null;
+	$effect(() => {
+		const url = audition?.url ?? null;
+		untrack(() => {
+			if (url === heard) return;
+			heard = url;
+			if (!url) { if (!paused) { paused = true; pauseAll(); } return; }
+			seekProgram(0);
+			paused = false;
+			lastTick = performance.now();
+			syncAudio();
+		});
+	});
+	$effect(() => { if (paused && audition) untrack(() => endAudition()); });
+	function endAudition() {
+		paused = true;
+		pauseAll();
+		if (heard) { heard = null; onauditionend?.(); }
 	}
 
 	function pauseAll() {

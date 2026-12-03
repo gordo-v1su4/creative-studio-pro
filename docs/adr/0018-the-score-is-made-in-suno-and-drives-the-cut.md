@@ -24,3 +24,5 @@ Until now the score was copied by hand. GHOSTSUNO wrote the three Suno fields fr
 - The App VM keeps a Suno sign-in (refresh token) on a private volume. A "Connect Suno" step signs in once, and the app says plainly when it needs signing in again.
 - Trailers first. Episodes later, on the same path.
 - New terms in `CONTEXT.md`: **score take** and **fit pass**.
+
+**Amended 2026-12-02: the take is the cut's exact length.** The request first asked Suno for a soft length (`duration_strict: false`), so a song could end on an outro a few seconds past the cut. On TR120 Cut 1 (60.1 s) Take 1 came back 63.2 s, and the operator wants the music to end where the timeline ends (operator, Q14; #146). The request now sends the cut's length with `duration_strict: true` whenever Suno's schema has that switch, and GHOSTSUNO is told to land the ending on the cut's last second. The rough cut is still a guide for where the build and climax fall; only the total length is now fixed.

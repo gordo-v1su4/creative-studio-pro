@@ -44,7 +44,7 @@ export interface ScoreRevision { note: string; previous: { title: string; styles
 function purpose(project: Project, seconds: number): string {
 	const title = project.title ?? '';
 	const trailer = /\b(trailer|teaser|promo|sizzle)\b/i.test(title);
-	const length = `Aim for about ${Math.round(seconds)} s; the cue may run a few seconds past the cut, never shorter.`;
+	const length = `The cue is exactly ${Math.round(seconds)} s: it ends on the cut's last second, with the ending written to land there (no fade-out tail, nothing past the cut).`;
 	return trailer
 		? `WHAT IT IS FOR: "${title}", a trailer for a film or series. Score it as trailer music: momentum from the first seconds (a pulse or ostinato already moving), a build that keeps pushing, at most one full stop before the climax, then the climax and a short button. Risers, hits and braams are allowed. ${length}`
 		: `WHAT IT IS FOR: "${title}". ${length}`;
