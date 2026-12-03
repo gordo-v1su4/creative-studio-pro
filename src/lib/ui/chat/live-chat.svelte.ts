@@ -12,6 +12,8 @@ import { screenNow } from '$lib/ui/screen-now.svelte';
 import { liveSteering } from '$lib/ui/live-steering.svelte';
 import { editorPass } from '$lib/ui/cut/editor-pass.svelte';
 import { editorAnswerCommentary, editorCopyFor, isEditorAsk, passEndCommentary } from '$lib/domain/live-editor';
+import { headsUpCommentary, talkLevelSaid, talkLevelSay } from '$lib/domain/heads-up';
+import { headsUps } from './heads-up.svelte';
 
 /**
  * Live chat in the browser (ADR 0014, ticket 6 #93 / V1S-571). One call at a time:
@@ -302,6 +304,10 @@ class LiveChat {
 		const { state, send } = followScreen(this.follow, { line: this.lineNow(), playing: liveSteering.playback()?.playing ?? false, now: Date.now() });
 		this.follow = state;
 		if (send) this.send(screenAppend(send, `csp_screen_${++this.lines}`));
+		// Heads-up (#145): at a quiet moment (nothing playing, nobody talking, no job handed over), the voice says one.
+		const project = liveSteering.project();
+		const item = this.working || editorPass.busy() ? null : headsUps.toSay({ live: !!project && project.project_id === this.projectId, playing: liveSteering.playback()?.playing ?? false, quiet_ms: Date.now() - this.lastSpeechAt });
+		if (item) { this.lastSpeechAt = Date.now(); this.send({ type: 'session.commentary.append', event_id: `csp_headsup_${Date.now()}`, delegation_id: null, content: headsUpCommentary(item) }); }
 	}
 
 	/** The Story chat reports what it shows; a delegated turn among them has landed. */
@@ -342,6 +348,9 @@ class LiveChat {
 			await this.saveTurns();
 			const { task, turn_ids } = delegationTask(this.transcript?.all() ?? [], since);
 			if (!task) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
+			// Heads-up (#145): "be quiet", "only when I ask", "speak up" set how much the Agent talks.
+			const level = talkLevelSaid(task);
+			if (level) { headsUps.setLevel(level); return answer(`The app did it: ${talkLevelSay(level)} Say so in a few words.`); }
 			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
 			const moves = parseSteering(task);
 			if (moves && liveSteering.knows(moves)) return answer(await liveSteering.run(moves));

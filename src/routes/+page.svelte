@@ -28,6 +28,9 @@
 	import AgentChat from '$lib/ui/chat/AgentChat.svelte';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { liveSteering } from '$lib/ui/live-steering.svelte';
+	import { headsUps } from '$lib/ui/chat/heads-up.svelte';
+	import HeadsUpChoices from '$lib/ui/chat/HeadsUpChoices.svelte';
+	import { TALK_LEVELS, type HeadsUpMove } from '$lib/domain/heads-up';
 	import { liveChat } from '$lib/ui/chat/live-chat.svelte';
 	import ProjectMenu from '$lib/ui/shell/ProjectMenu.svelte';
 	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
@@ -229,11 +232,33 @@
 	let detailsHost = $state<HTMLElement | null>(null);
 	let detailsOpen = $state(false);
 	/** The Agent's glass bar in the top bar: the chat drops out of it (ui.chatOpen). */
-	let agentButton = $state<HTMLButtonElement>();
+	let agentButton = $state<HTMLElement>();
 	/** V is held down: the Agent opens and dictation runs while it is held. */
 	let agentTalk = $state(false);
 	/** The Agent has something to say for this project: an action running, or a draft, teaser or drift report waiting. */
 	const agentNews = $derived(Boolean(agentWork.busy) || (!!activeProject && [agentWork.drift, agentWork.teaser, agentWork.briefDraft].some((item) => item?.projectId === activeProject?.project_id)));
+	/**
+	 * Heads-up (#145): the rules read the open project; the bar shows the line, the chat the messages. Nothing opens by
+	 * itself: only the operator's click on an action goes anywhere.
+	 */
+	let levelOpen = $state(false);
+	let markButton = $state<HTMLButtonElement>();
+	const headsUpBar = $derived(headsUps.bar);
+	$effect(() => { headsUps.start(); });
+	$effect(() => { headsUps.project = doorShown ? null : activeProject; });
+	$effect(() => { headsUps.look({ tab: activeProject ? currentTab : null, cut_id: currentStage === 'cut' ? cutView.cutId : null, card_id: screenNow.shotId }); });
+	$effect(() => { void headsUps.items; void headsUps.level; untrack(() => headsUps.noticeNew()); });
+	// Opening the chat is seeing them: they leave the bar line and stay in the chat until answered.
+	$effect(() => { if (ui.chatOpen) { void headsUps.items; untrack(() => headsUps.seeAll()); } });
+	function actOnHeadsUp(move: HeadsUpMove) {
+		viewsOpen = false;
+		ui.chatOpen = false;
+		if (move.type === 'shot') { void liveSteering.showShot(move.card_id); return; }
+		cutView.open(move.cut_id, move.version);
+		if (move.type === 'score') { cutView.scoreAsked = true; openWorkspace('sound'); }
+		else openWorkspace(move.tab);
+	}
+	$effect(() => headsUps.onAct(actOnHeadsUp));
 	function editing(target: EventTarget | null) {
 		const element = target as HTMLElement | null;
 		return !!element && (element.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName));
@@ -1617,9 +1642,17 @@
 		</nav>
 		<span class="flex-1"></span>
 		<!-- The Agent (Shots look 3): a glass bar; the chat drops out of it, joined to the bar. -->
-		<button type="button" class={['agentbar', ui.chatOpen && 'open']} bind:this={agentButton} aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label="Agent" title="The Agent: ask, or hold V to talk" onclick={() => (ui.chatOpen = !ui.chatOpen)}>
-			<span class={['agent-mark', agentNews && 'news', (agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'working']} aria-hidden="true"></span><span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>
-		</button>
+		<!-- Heads-up (#145): the mark opens how much the Agent talks; the rest opens the chat; a heads-up's choices sit on the line. -->
+		<div class={['agentbar', ui.chatOpen && 'open', headsUpBar.line && 'has-line', (headsUpBar.mark || agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'lit']} bind:this={agentButton}>
+			<button type="button" class="mark-key" bind:this={markButton} aria-haspopup="menu" aria-expanded={levelOpen} aria-label="How much the Agent speaks up: {TALK_LEVELS.find((entry) => entry.level === headsUps.level)?.label}" title="How much the Agent speaks up" onclick={() => (levelOpen = !levelOpen)}>
+				<span class={['agent-mark', agentNews && 'news', (headsUpBar.mark || agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'working']} aria-hidden="true"></span>
+				{#if headsUpBar.count && !headsUpBar.line}<span class="hu-count">{headsUpBar.count}</span>{/if}
+			</button>
+			<button type="button" class="open-key" aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label={headsUpBar.line ? `Agent: ${headsUpBar.line}` : 'Agent'} title={headsUpBar.line ?? 'The Agent: ask, or hold V to talk'} onclick={() => (ui.chatOpen = !ui.chatOpen)}>
+				{#key headsUps.shimmer}<span class={['cp', 'who', headsUps.shimmer > 0 && headsUpBar.shimmer && 'shimmer']}>Agent</span>{/key}<span class={['hint', headsUpBar.line && 'hu-line']}>{#if headsUpBar.line}<span class="dotsep" aria-hidden="true">·</span>{headsUpBar.line}{:else}Ask, or hold V to talk{/if}</span>
+			</button>
+			{#if headsUpBar.choices}<HeadsUpChoices item={headsUpBar.choices} compact />{/if}
+		</div>
 		<span class="flex-1 max-sm:hidden"></span>
 		<span class="cp hidden shrink-0 text-ink-3 sm:inline" title={roomState.error ?? (roomState.outbox[0]?.error ? `Not sent: ${roomState.outbox[0].error}` : "Every take's media is stored in Review Room. Its changes are read every ten seconds; yours are sent at once.")} aria-live="polite">Review Room <b class={['font-normal', roomStatus.tone === 'ok' ? 'text-teal' : roomStatus.tone === 'bad' ? 'text-[#ff7a6b]' : 'text-ink-3']} style="display: inline-block; min-width: 9ch;">{roomStatus.text}</b></span>
 		<!-- The two menus joined to the bar; direct children of it, so they can draw across it. -->
@@ -1627,6 +1660,13 @@
 			<div class="jm">
 				{#each stageViews as view (view.tab)}
 					<button type="button" class="jm-item" role="menuitemradio" aria-checked={currentTab === view.tab} onclick={() => { viewsOpen = false; openWorkspace(view.tab); }}><span>{view.label}</span></button>
+				{/each}
+			</div>
+		</JoinedDropdown>
+		<JoinedDropdown bind:open={levelOpen} trigger={markButton} width={240} label="How much the Agent speaks up">
+			<div class="jm">
+				{#each TALK_LEVELS as entry (entry.level)}
+					<button type="button" class="jm-item" role="menuitemradio" aria-checked={headsUps.level === entry.level} title={entry.hint} onclick={() => { headsUps.setLevel(entry.level); levelOpen = false; }}><span>{entry.label}</span></button>
 				{/each}
 			</div>
 		</JoinedDropdown>
@@ -2131,18 +2171,42 @@
 	.crumb b { flex: 0 0 auto; max-width: 100%; }
 	/* The Agent's glass bar (Shots look 3): a little lighter than the bar and blurred; open, it gives way to the
 	   joined shape so bar and chat read as one. The mark brightens when the Agent has something to say; it never glows (Look fix 3). */
-	.agentbar { display: flex; flex: 0 1 440px; min-width: 0; height: 26px; align-items: center; gap: 8px; overflow: hidden; border: 0; border-radius: 8px; background: var(--agent-glass); padding: 0 10px; color: var(--color-ink-3); font: 12.5px var(--font-sans); white-space: nowrap; cursor: text; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); transition: background 150ms ease; }
+	.agentbar { display: flex; flex: 0 1 440px; min-width: 0; height: 26px; align-items: center; overflow: hidden; border-radius: 8px; background: var(--agent-glass); padding: 0 4px 0 0; color: var(--color-ink-3); font: 12.5px var(--font-sans); white-space: nowrap; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); transition: background 150ms ease; }
 	.agentbar:hover { background: oklch(.2 .0036 70 / .7); }
 	.agentbar.open { background: transparent; }
-	.agentbar:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: 1px; }
+	/* Heads-up (#145): the mark is its own key (how much the Agent talks); the rest opens the chat. */
+	.agentbar > button { display: flex; height: 100%; align-items: center; border: 0; background: none; padding: 0; color: inherit; font: inherit; white-space: nowrap; }
+	.agentbar > button:focus-visible { outline: 2px solid var(--color-agent-purple); outline-offset: -2px; border-radius: 6px; }
+	.agentbar .mark-key { flex: none; gap: 5px; padding: 0 4px 0 10px; cursor: pointer; }
+	.agentbar .open-key { flex: 1 1 auto; min-width: 0; gap: 8px; overflow: hidden; padding-left: 4px; cursor: text; }
 	.agentbar .who { flex: none; color: #8f86b8; }
 	.agentbar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.agentbar .hu-line { color: var(--color-ink-2); }
+	.agentbar .dotsep { margin-right: 8px; color: var(--color-ink-3); }
+	.agentbar .hu-count { color: #b9a8f5; font: 10px var(--font-mono); }
 	.agent-mark { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: .4; transition: opacity 200ms ease; }
 	.agent-mark.news { opacity: .7; }
-	/* Live chat 5: lit while the Agent works (a pitch, a brief, a teaser, the Story chat); dim at rest. No pulse. */
+	/* Live chat 5: lit while the Agent works (a pitch, a brief, a teaser, the Story chat) or a heads-up waits; dim at
+	   rest. No pulse, no glow. */
 	.agent-mark.working { opacity: 1; }
-	/* On a phone the bar shrinks to its mark (the name is in its title and label). */
-	@media (max-width: 640px) { .agentbar { flex: 0 0 26px; justify-content: center; padding: 0; } .agentbar .who, .agentbar .hint { display: none; } }
+	/* One soft sweep of light across "Agent" (about 1.5 s), then still. */
+	.agentbar .who.shimmer { background: linear-gradient(100deg, #8f86b8 0 38%, #e6defc 50%, #8f86b8 62% 100%) 100% 0 / 260% 100% no-repeat; background-clip: text; -webkit-background-clip: text; color: transparent; animation: agent-shimmer 1.5s ease-in-out 1 forwards; }
+	@keyframes agent-shimmer { to { background-position: 0 0; } }
+	@media (prefers-reduced-motion: reduce) { .agentbar .who.shimmer { animation: none; color: #8f86b8; background: none; } }
+	/* On a phone the bar shrinks to its mark (the name is in its title and label) and opens the chat, where the talk level
+	   is too; a heads-up widens it to its line, its action and ×, cut short with an ellipsis, never wrapped. */
+	@media (max-width: 640px) {
+		.agentbar { flex: 0 0 26px; padding: 0; }
+		.agentbar .mark-key { display: none; }
+		.agentbar .open-key { justify-content: center; padding: 0; }
+		.agentbar .who, .agentbar .hint { display: none; }
+		.agentbar .open-key::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: var(--mark-opacity, .4); }
+		.agentbar.lit .open-key::before { --mark-opacity: 1; }
+		.agentbar.has-line { flex: 1 1 auto; padding-right: 2px; }
+		.agentbar.has-line .open-key { justify-content: flex-start; padding-left: 8px; }
+		.agentbar.has-line .hint { display: block; }
+		.agentbar.has-line .dotsep { display: none; }
+	}
 	.stages .stage { display: inline-flex; align-items: center; gap: 4px; height: 22px; }
 	/* The current stage is its colour alone, no box; hover adds the box; an open stage menu drops it again, like the
 	   Agent bar, so the button blends into the menu's shape (operator, 2026-11-28). */

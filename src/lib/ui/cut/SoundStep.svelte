@@ -17,6 +17,7 @@
 	import SunoConnect from './SunoConnect.svelte';
 	import ScorePanel from './ScorePanel.svelte';
 	import { cutList, typing } from './cut-list.svelte';
+	import { cutView } from './cut-view.svelte';
 
 	let { project, cut, version, facts, detailsHost = null, onUpdated, onAgent }: {
 		project: Project; cut: Cut; version: number; facts: string; detailsHost?: HTMLElement | null;
@@ -37,6 +38,8 @@
 	 */
 	let audition = $state<{ clip_id: string; music: CutMusic } | null>(null);
 	$effect(() => { void cut.cut_id; void version; untrack(() => (audition = null)); });
+	// A heads-up asked for the Score panel (#145): it opens once, for the cut it was about.
+	$effect(() => { if (cutView.scoreAsked && cutView.cutId === cut.cut_id) untrack(() => { scoring = true; cutView.scoreAsked = false; }); });
 	onDestroy(() => { soundDesk.open = false; });
 	$effect(() => { const p = project, id = cut.cut_id, v = version; untrack(() => { soundDesk.sync(p, id, v); converge(); }); });
 
