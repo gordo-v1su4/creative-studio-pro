@@ -201,8 +201,9 @@
 					{:else if take.status === 'making'}
 						<p class="hint">Suno is making it…{take.error ? ` (${take.error})` : ''}</p>
 					{:else if take.status === 'needs_download_credit'}
-						<!-- Listen first, on Suno's own player (free while signed in to suno.com); only the take picked is paid for. -->
-						<iframe class="listen" src={`https://suno.com/embed/${encodeURIComponent(take.clip_id)}`} title={`Listen to score take ${i + 1} on Suno`} loading="lazy" allow="autoplay; encrypted-media"></iframe>
+						<!-- Listen first, on Suno's own player (free while signed in to suno.com); only the take picked is paid for. Sandboxed
+						     without pop-ups: its title, cover and logo open suno.com in a new window, which the browser blocked (operator). -->
+						<iframe class="listen" src={`https://suno.com/embed/${encodeURIComponent(take.clip_id)}`} title={`Listen to score take ${i + 1} on Suno`} loading="lazy" allow="autoplay; encrypted-media" sandbox="allow-scripts allow-same-origin"></iframe>
 						<div class="row">
 							<button type="button" class="key go" disabled={approving !== null || downloadCredits === 0} onclick={() => void approveDownload(take.clip_id)} title="Bring this take into the studio: spends one of Suno's monthly download credits, only on this click. Listen above first; the other take costs nothing unless you use it too.">{approving === take.clip_id ? 'Downloading…' : 'Use this take'}</button>
 							<span class="hint credit" title={creditLine}>{creditLine}</span>
