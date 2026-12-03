@@ -88,7 +88,8 @@ class LiveChat {
 
 	private pc: RTCPeerConnection | null = null;
 	private channel: RTCDataChannel | null = null;
-	private mic: MediaStream | null = null;
+	/** The microphone while a call is open; the listening meter reads its level. */
+	mic = $state.raw<MediaStream | null>(null);
 	private audio: HTMLAudioElement | null = null;
 	private sessionId: string | null = null;
 	private threadId: string | null = null;

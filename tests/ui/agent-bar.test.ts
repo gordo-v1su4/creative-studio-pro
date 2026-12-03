@@ -8,11 +8,11 @@ const chat = readFileSync('src/lib/ui/chat/AgentChat.svelte', 'utf8');
 const css = readFileSync('src/routes/layout.css', 'utf8');
 const bar = page.slice(page.indexOf('<div class="topbar'), page.indexOf('<!-- Work area'));
 
-test('the top bar holds a glass Agent bar that reads "Agent · Ask, or hold V to talk"', () => {
+test('the top bar holds a glass Agent bar that reads "Agent · Ask, or press V to talk"', () => {
 	expect(bar).toContain('class={[\'agentbar\'');
 	// Heads-up (#145): the hint gives way to a heads-up's line; "Agent" can sweep once.
 	expect(bar).toContain("<span class={['cp', 'who', headsUps.shimmer > 0 && headsUpBar.shimmer && 'shimmer']}>Agent</span>");
-	expect(bar).toContain('{:else}Ask, or hold V to talk{/if}');
+	expect(bar).toContain('{:else}Ask, or press V to talk{/if}</span>{#if liveChat.state === "on" && liveChat.mic}<ListenMeter stream={liveChat.mic} />{/if}');
 	expect(page).toMatch(/\.agentbar \{[^}]*background: var\(--agent-glass\);[^}]*backdrop-filter: blur\(/);
 	// Plain text at rest, like the stages; a box only on hover (Look fix 1).
 	expect(css).toContain('--agent-glass: transparent;');
@@ -50,4 +50,11 @@ test('holding V opens the Agent and talks, never while typing', () => {
 	expect(page).toMatch(/event\.repeat \|\| event\.metaKey \|\| event\.ctrlKey \|\| event\.altKey \|\| editing\(event\.target\)/);
 	expect(page).toContain('talk={agentTalk}');
 	expect(chat).toContain('else if (!talk && listening) recognition?.stop();');
+});
+
+test('V starts Live chat, and a meter shows it listening (operator, 2026-12-02)', () => {
+	expect(page).toContain('liveChat.toggle(activeProject.project_id)');
+	expect(bar).toContain('<span class="listening">Listening</span>');
+	const composer = readFileSync('src/lib/ui/chat/StoryChat.svelte', 'utf8');
+	expect(composer).toContain("{#if liveChat.state === 'on' && liveChat.mic}<ListenMeter stream={liveChat.mic} />{/if}");
 });

@@ -22,6 +22,7 @@
 	import ThinkingLine from './ThinkingLine.svelte';
 	import { agentActivity } from '$lib/domain/agent-activity';
 	import { liveChat } from './live-chat.svelte';
+	import ListenMeter from './ListenMeter.svelte';
 
 	/**
 	 * The Agent's Story mode (V1S-282): a streamed chat on the Vercel AI SDK that runs the story-interview
@@ -283,6 +284,7 @@
 		</div>
 	{/if}
 	<form class="composer" onsubmit={(event) => { event.preventDefault(); send(); }}>
+		{#if liveChat.state === 'on' && liveChat.mic}<ListenMeter stream={liveChat.mic} />{/if}
 		<textarea bind:value={input} rows="1" placeholder="Your idea, or an answer…" aria-label="Message the Agent" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }}></textarea>
 		{#if busy}
 			<button type="button" class="key" onclick={() => void chat.stop()}>Stop</button>
