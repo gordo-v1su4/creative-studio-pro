@@ -16,7 +16,7 @@ import { ProjectCommandGateway } from '../../src/lib/application/gateway';
 import type { Project, ProductionAsset, StoryCard } from '../../src/lib/domain/schemas';
 import { advanceRoute, clearRoute, quoteRoute, sendRoute, useRoute, type ScoreRouteDeps } from '../../src/lib/server/score-routes';
 import { testStudio } from '../helpers/media-copy';
-import { SUNO_SCOPE, type SunoSession, type SunoToolInfo } from '../../src/lib/server/suno';
+import { NEEDS_SIGN_IN, SUNO_SCOPE, SunoError, type SunoSession, type SunoToolInfo } from '../../src/lib/server/suno';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -176,5 +176,20 @@ describe('score routes (#131)', () => {
 		const kept = (await store.readProject(project.project_id))!;
 		expect(kept.production.score_request?.takes.map((t) => [t.clip_id, t.use?.clear_asked ?? null])).toEqual([['example-clip-1', true], ['example-clip-2', null]]);
 		expect(dropped).toEqual([]);
+	});
+
+	test('Use with Suno signed out spends nothing and ends, so the page stops asking', async () => {
+		const { store, project, cutId, deps, spends, post, finish } = await setup();
+		await sendRoute(deps, project.project_id, post({ cut_id: cutId, request_id: REQUEST, fields, price_credits: 10 }));
+		finish();
+		await advanceRoute(deps, project.project_id);
+		spends.length = 0;
+		const signedOut: ScoreRouteDeps = { ...deps, score: (id) => ({ ...deps.score(id), openSession: async () => { throw new SunoError(NEEDS_SIGN_IN, true); } }) };
+		const response = await useRoute(signedOut, project.project_id, post({ cut_id: cutId, clip_id: 'example-clip-1', stem_credits: 10 }));
+		expect(response.status).toBe(401);
+		expect(spends).toEqual([]);
+		const kept = (await store.readProject(project.project_id))!;
+		expect(kept.production.score_request?.takes[0].use).toMatchObject({ status: 'failed', error: NEEDS_SIGN_IN });
+		expect(kept.production.cuts![0].music).toBeUndefined();
 	});
 });

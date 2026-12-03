@@ -113,6 +113,18 @@ async function stepUse(deps: ScoreRouteDeps, project: Project, clipId: string) {
 }
 
 /**
+ * A Use that cannot go on without the operator (Suno signed out, or the sign-in lacks the scopes) ends as failed, so the
+ * page stops asking; Use this take can be pressed again after Connect. Other errors (the network) leave it to retry.
+ */
+async function endUse(deps: ScoreRouteDeps, projectId: string, clipId: string, cause: unknown) {
+	if (!(cause instanceof SunoError && cause.needsSignIn)) return;
+	const latest = await deps.readProject(projectId);
+	if (!latest) return;
+	const { request, history } = withTake(latest.production, clipId, (take) => (take.use && (take.use.status === 'wav' || take.use.status === 'stems') ? { ...take, use: { ...take.use, status: 'failed', error: cause.message.slice(0, 500) } } : take));
+	await save(deps, latest, request, { history });
+}
+
+/**
  * GET …/score/takes: one step of waiting on the latest request (reads the songs still being made, keeps their
  * listening copies), and one step of a used take still on its way in (the WAV, then the stems). Spends only what a
  * Use yes already allowed.
@@ -143,7 +155,10 @@ export async function advanceRoute(deps: ScoreRouteDeps, rawProjectId: string | 
 			const step = await serially(() => stepUse(deps, project, using.take.clip_id));
 			if (step?.changed) return save(deps, step.project, step.request ?? null, { history: step.history, cut_music: step.cut_music });
 		}
-	} catch (cause) { return failFrom(cause); }
+	} catch (cause) {
+		if (using) await endUse(deps, project.project_id, using.take.clip_id, cause);
+		return failFrom(cause);
+	}
 	const fresh = await deps.readProject(project.project_id) ?? project;
 	return json({ ok: true, data: fresh, request: fresh.production.score_request ?? null });
 }
@@ -175,7 +190,10 @@ export async function useRoute(deps: ScoreRouteDeps, projectId: string | undefin
 	try {
 		const step = await serially(() => stepUse(deps, started, take.clip_id));
 		if (step?.changed) return save(deps, step.project, step.request ?? null, { history: step.history, cut_music: step.cut_music });
-	} catch (cause) { return failFrom(cause); }
+	} catch (cause) {
+		await endUse(deps, found.project.project_id, take.clip_id, cause);
+		return failFrom(cause);
+	}
 	return json({ ok: true, data: started, request: started.production.score_request ?? null });
 }
 

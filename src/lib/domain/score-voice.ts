@@ -26,8 +26,10 @@ export type ScoreScreen = {
 	ask: { price_credits: number; credits_left: number | null; can: boolean; reason: string | null } | null;
 	/** Download credits left this month; null when Suno did not say. */
 	download_credits: number | null;
-	/** The latest request's takes, in order (take 1 first). */
-	takes: { status: 'ready' | 'making' | 'needs_download_credit' | 'failed' }[];
+	/** Every take kept, across requests, in order (take 1 first; #160). `used`: already on the Music lane. */
+	takes: { status: 'ready' | 'making' | 'needs_download_credit' | 'failed'; used?: boolean }[];
+	/** What Use this take's stem split costs in credits (#160); said with the download credit when given. */
+	stem_credits?: number;
 };
 
 export type ScorePlan =
@@ -41,8 +43,13 @@ export type ScorePending = { move: Extract<ScoreMove, { type: 'ask_suno' | 'use'
 /** How long a price question waits for its answer. */
 export const SCORE_YES_WAIT_MS = 120_000;
 
-const NUMBER: Record<string, number> = { '1': 1, one: 1, first: 1, '2': 2, two: 2, second: 2, to: 2, too: 2 };
-const TAKE = String.raw`(?:the )?(?:(?:score )?take (1|2|one|two|to|too)|(first|second) (?:score )?take)`;
+const NUMBER: Record<string, number> = {
+	one: 1, first: 1, two: 2, second: 2, to: 2, too: 2, three: 3, third: 3, four: 4, for: 4, fourth: 4, five: 5, fifth: 5,
+	six: 6, sixth: 6, seven: 7, seventh: 7, eight: 8, eighth: 8, nine: 9, ninth: 9, ten: 10, tenth: 10,
+	...Object.fromEntries(Array.from({ length: 99 }, (_, i) => [String(i + 1), i + 1]))
+};
+// Takes stack across requests (#160), so "use take 5" is a take too.
+const TAKE = String.raw`(?:the )?(?:(?:score )?take (\d{1,2}|one|two|to|too|three|four|for|five|six|seven|eight|nine|ten)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth) (?:score )?take)`;
 
 function said(text: string): string {
 	return ` ${text.toLowerCase()} `.replace(/[‘’]/g, "'").replace(/[^a-z0-9': ]+/g, ' ').replace(/\s+/g, ' ').trim()
@@ -86,11 +93,12 @@ export function planScoreMove(move: ScoreMove, screen: ScoreScreen): ScorePlan {
 		case 'use': {
 			const take = screen.takes[move.take - 1];
 			if (!take) return { kind: 'refuse', say: `There is no take ${move.take} yet.` };
-			if (take.status === 'ready') return { kind: 'refuse', say: `Take ${move.take} is already in the studio.` };
+			if (take.used) return { kind: 'refuse', say: `Take ${move.take} is already on the Music lane.` };
 			if (take.status === 'making') return { kind: 'refuse', say: `Take ${move.take} is still being made.` };
 			if (take.status === 'failed') return { kind: 'refuse', say: `Suno could not make take ${move.take}.` };
 			if (screen.download_credits === 0) return { kind: 'refuse', say: 'No download credits are left this month.' };
-			const price = screen.download_credits === null ? "That's 1 of your download credits; Suno didn't say how many are left." : `That's 1 of your download credits, ${left(screen.download_credits)} left this month.`;
+			const stems = screen.stem_credits ? ` and ${screen.stem_credits} credits for the vocals and instrumental stems` : '';
+			const price = screen.download_credits === null ? `That's 1 of your download credits${stems}; Suno didn't say how many are left.` : `That's 1 of your download credits, ${left(screen.download_credits)} left this month${stems}.`;
 			return { kind: 'ask', question: `${price} Use take ${move.take}?` };
 		}
 		case 'ask_suno': {

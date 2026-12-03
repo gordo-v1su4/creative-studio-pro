@@ -221,8 +221,8 @@ describe('Suno tools, as captured live (tests/fixtures/suno)', () => {
 		}
 	});
 
-	test('the app reads with the account reads, audio-retrieve and library-list only, and all of them exist', () => {
-		expect([...SUNO_READ_TOOLS].sort()).toEqual(['account-me', 'account-usage', 'audio-retrieve', 'library-list']);
+	test('the app reads with the account reads, audio-retrieve, audio-stems-retrieve and library-list only, and all of them exist', () => {
+		expect([...SUNO_READ_TOOLS].sort()).toEqual(['account-me', 'account-usage', 'audio-retrieve', 'audio-stems-retrieve', 'library-list']);
 		for (const name of SUNO_READ_TOOLS) expect(byName.has(name)).toBe(true);
 		for (const name of ['account-me', 'account-usage']) expect(Object.keys((byName.get(name)!.inputSchema as { properties?: object }).properties ?? {})).toEqual([]);
 	});

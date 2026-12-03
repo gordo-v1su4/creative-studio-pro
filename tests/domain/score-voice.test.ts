@@ -44,7 +44,7 @@ describe('the words', () => {
 		expect(scoreMoveSaid('use take 2', closed)).toBeNull();
 	});
 	test('other words are not score moves', () => {
-		for (const said of ['play', 'pause', 'open DRP_0040', 'what does the score sound like to you', 'play take 3', 'use take 9']) expect(scoreMoveSaid(said, open)).toBeNull();
+		for (const said of ['play', 'pause', 'open DRP_0040', 'what does the score sound like to you']) expect(scoreMoveSaid(said, open)).toBeNull();
 	});
 });
 
@@ -68,7 +68,9 @@ describe('what each move does', () => {
 		expect(planScoreMove({ type: 'use', take: 2 }, screen())).toEqual({ kind: 'ask', question: "That's 1 of your download credits, 59 left this month. Use take 2?" });
 		expect(planScoreMove({ type: 'use', take: 2 }, screen({ download_credits: null }))).toEqual({ kind: 'ask', question: "That's 1 of your download credits; Suno didn't say how many are left. Use take 2?" });
 		expect(planScoreMove({ type: 'use', take: 2 }, screen({ download_credits: 0 }))).toMatchObject({ kind: 'refuse' });
-		expect(planScoreMove({ type: 'use', take: 1 }, screen())).toEqual({ kind: 'refuse', say: 'Take 1 is already in the studio.' });
+		expect(planScoreMove({ type: 'use', take: 1 }, screen({ takes: [{ status: 'ready', used: true }] }))).toEqual({ kind: 'refuse', say: 'Take 1 is already on the Music lane.' });
+		// A take with only its listening copy can still be used (#160), and the stems' price is said with the download credit.
+		expect(planScoreMove({ type: 'use', take: 1 }, screen({ stem_credits: 10 }))).toEqual({ kind: 'ask', question: "That's 1 of your download credits, 59 left this month and 10 credits for the vocals and instrumental stems. Use take 1?" });
 	});
 	test('ask Suno says the price and waits; refuses when it cannot be sent', () => {
 		expect(planScoreMove({ type: 'ask_suno' }, screen())).toEqual({ kind: 'ask', question: "That's 10 credits for two takes, 1,240 left. Ask Suno?" });
@@ -92,8 +94,16 @@ describe('the spoken yes', () => {
 		// The count moved (another device used one): ask again with the new count, nothing spent.
 		expect(scoreYes(pending, screen({ download_credits: 58 }), 2000)).toEqual({ kind: 'ask', question: "That's 1 of your download credits, 58 left this month. Use take 2?" });
 		// The take came in some other way: nothing to spend.
-		expect(scoreYes(pending, screen({ takes: [{ status: 'ready' }, { status: 'ready' }] }), 2000)).toMatchObject({ kind: 'refuse' });
+		expect(scoreYes(pending, screen({ takes: [{ status: 'ready' }, { status: 'ready', used: true }] }), 2000)).toMatchObject({ kind: 'refuse' });
 		// Two minutes on, a yes is about something else.
 		expect(scoreYes(pending, screen(), 1000 + 121_000)).toMatchObject({ kind: 'stale' });
+	});
+});
+
+describe('takes past two (#160)', () => {
+	test('take numbers across requests are heard', () => {
+		expect(scoreMoveSaid('use take 5', { panel: true })).toEqual({ type: 'use', take: 5 });
+		expect(scoreMoveSaid('play take three against the cut', { panel: false })).toEqual({ type: 'play', take: 3, against_cut: true });
+		expect(scoreMoveSaid('play the fourth take', { panel: true })).toEqual({ type: 'play', take: 4, against_cut: false });
 	});
 });
