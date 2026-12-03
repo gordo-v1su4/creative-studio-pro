@@ -10,6 +10,7 @@
 	import type { SpeechRecognitionLike } from './speech-recognition';
 	import ProjectModelPanel from './ProjectModelPanel.svelte';
 	import StoryChat from './StoryChat.svelte';
+	import { storyLive } from './story-live.svelte';
 	import LiveChatButton from './LiveChatButton.svelte';
 	import { liveChat } from './live-chat.svelte';
 	import AgentActions from '$lib/ui/story/AgentActions.svelte';
@@ -24,22 +25,12 @@
 	import { soundDesk } from '$lib/ui/cut/sound-desk.svelte';
 	import { hasStory } from '$lib/domain/has-story';
 
-	let { open = $bindable(false), projectTitle = '', project = null, place, talk = false, popped = false, onPopOut, onDock, popNote = null }: {
+	let { open = $bindable(false), projectTitle = '', project = null, place, talk = false }: {
 		open?: boolean;
 		projectTitle?: string;
 		project?: Project | null;
-		/**
-		 * 'panel': the project screen's Agent, docked as a side panel beside the work or popped out to its own window
-		 * (Detached chat, #150 / V1S-618). It stays mounted, so it keeps its text and place between opens.
-		 */
-		place?: 'panel';
-		/** The chat is in its own window: Dock brings it back to the panel. */
-		popped?: boolean;
-		/** Pop out (docked) and Dock (popped out); given only on the project screen. */
-		onPopOut?: () => void;
-		onDock?: () => void;
-		/** Said under the header when the browser blocked the window. */
-		popNote?: string | null;
+		/** 'drop': the project screen's Agent, dropped out of the top bar's glass bar (Shots look 3, #49 / V1S-530). */
+		place?: 'drop';
 		/** Held true while V is held down on the project screen: dictation runs while it is held. */
 		talk?: boolean;
 	} = $props();
@@ -76,9 +67,11 @@
 	let otherAnswer = $state('');
 	let choiceQuestion = $state('');
 	let recognition: SpeechRecognitionLike | null = null;
-	let paneled = $derived(place === 'panel');
-	/** In the panel or docked, the Agent waits to be asked; only focus starts the interview by itself. */
-	let docked = $derived(paneled || ui.chatMode === 'dock');
+	let dropped = $derived(place === 'drop');
+	/** Docked or dropped, the Agent waits to be asked; only focus starts the interview by itself. */
+	let docked = $derived(dropped || ui.chatMode === 'dock');
+	// Live chat 11: opening the chat again unfolds the dock.
+	$effect(() => { if (open) storyLive.folded = false; });
 	type DecisionOption = { key: string; text: string };
 	function parseDecisionQuestion(value: string | null): { prompt: string; options: DecisionOption[] } {
 		if (!value) return { prompt: '', options: [] };
@@ -256,34 +249,31 @@
 	}
 </script>
 
-<!-- In the panel, the chat stays mounted so it keeps its text and its place between opens, docked or popped out. -->
-{#if open || paneled}
-	{#if !docked && !paneled}
+<!-- Dropped, the chat stays mounted so it folds back into the bar with its text, and keeps its place between opens. -->
+{#if open || dropped}
+	{#if !docked && !dropped}
 		<button type="button" class="fixed inset-0 z-40 cursor-default bg-black/65 backdrop-blur-[3px]" transition:fade={{ duration: 140 }} onclick={() => (open = false)} aria-label="Close the Agent"></button>
 	{/if}
 	<div
-		class={paneled
-			? 'agent-shell agent-panel flex min-h-0 grow flex-col'
+		class={dropped
+			? 'agent-shell agent-drop flex flex-col'
 			: docked
 			? 'agent-shell agent-docked flex min-h-0 flex-col max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(420px,100vw)] lg:h-full lg:w-full lg:overflow-hidden lg:rounded-[10px]'
 			: 'agent-shell fixed left-1/2 top-1/2 z-50 flex h-[min(720px,76vh)] w-[min(760px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col shadow-[0_28px_100px_rgba(0,0,0,0.72)] max-sm:inset-0 max-sm:h-full max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0'}
-		transition:fly={{ x: docked ? 36 : 0, y: docked ? 0 : -12, duration: paneled ? 0 : 220, easing: quintOut }}
-		role={paneled ? undefined : 'dialog'}
-		aria-modal={paneled ? undefined : !docked}
+		transition:fly={{ x: docked ? 36 : 0, y: docked ? 0 : -12, duration: dropped ? 0 : 220, easing: quintOut }}
+		role={dropped ? undefined : 'dialog'}
+		aria-modal={dropped ? undefined : !docked}
 		aria-label="Agent conversation"
 	>
 		<header class="agent-header">
 			<!-- Live chat (#93): spoken turns land in the Story chat's conversation, so turning it on shows that chat. -->
 			{#if project}<LiveChatButton projectId={project.project_id} onStart={() => (mode = 'story')} />{/if}
 			<span class="grow"></span>
-			<!-- Detached chat (#150): Pop out moves the one chat to its own window (a second monitor); Dock brings it back.
-			     Hide collapses the panel; the Agent bar opens it again. -->
-			{#if popped && onDock}<button type="button" class="tg" onclick={onDock} title="Bring the chat back into the panel beside the work">Dock</button>
-			{:else if paneled && onPopOut}<button type="button" class="tg pop-out" onclick={onPopOut} title="Move the chat to its own small window, for a second monitor">Pop out</button>{/if}
-			{#if paneled && !popped}<button type="button" class="tg" onclick={() => (open = false)} aria-label="Hide the Agent" title="Collapse the panel; the Agent bar opens it again">Hide</button>{/if}
+			<!-- Live chat 11 (V1S-576): fold the chat to a dock; the Agent keeps going and the Story page has the room. -->
+			{#if dropped && view === 'story' && project}<button type="button" class="tg" onclick={() => { storyLive.folded = true; open = false; }} title="Fold the chat to a small box in the corner; the Agent keeps going">Fold</button>{/if}
+			{#if dropped && !ui.chatFloat}<button type="button" class="tg" onclick={() => (ui.chatFloat = true)} title="Pop the Agent out into a window you can drag anywhere over the app; Dock puts it back">Pop out</button>{/if}
 			<button type="button" class="tg" aria-expanded={more} onclick={() => (more = !more)} title="The Agent's mode, model and other actions">{more ? 'Less' : 'More'}</button>
 		</header>
-		{#if popNote && !popped}<p class="agent-status" role="status">{popNote}</p>{/if}
 		{#if more}
 			<div class="agent-more">
 				<div class="modes" role="group" aria-label="Agent mode">
@@ -292,7 +282,7 @@
 						<button type="button" class="tg" aria-pressed={mode === 'story'} onclick={() => (mode = 'story')} title="Story interview: idea, three directions, then season and episode structure">Story</button>
 					{/if}
 					<span class="grow"></span>
-					{#if !paneled}<button type="button" class="tg" onclick={() => (ui.chatMode = docked ? 'focus' : 'dock')} aria-label={docked ? 'Open Agent in focus mode' : 'Dock Agent on the right'}>{docked ? 'Focus' : 'Dock'}</button>{/if}
+					{#if !dropped}<button type="button" class="tg" onclick={() => (ui.chatMode = docked ? 'focus' : 'dock')} aria-label={docked ? 'Open Agent in focus mode' : 'Dock Agent on the right'}>{docked ? 'Focus' : 'Dock'}</button>{/if}
 					<button type="button" class="tg" onclick={() => (open = false)} aria-label="Close the Agent">Close</button>
 				</div>
 				{#if inSeries}<div class="modes"><button type="button" class="tg" disabled={agentWork.busy !== null} onclick={checkDrift} title="Compare Notion's References, every project's Prep and Review Room's reference folders. It only reads.">What's out of step?</button></div>{/if}
@@ -391,18 +381,15 @@
 		font: 12.5px/1.5 var(--font-sans);
 	}
 	.agent-shell.agent-docked { box-shadow: none; }
-	/* Docked beside the work (Detached chat, #150): a column of its own at full height, never over the picture. The
-	   purple wash still rises from the composer and fades out about halfway up. Popped out, it fills its window. */
-	.agent-shell.agent-panel {
-		height: 100%;
-		border-radius: 10px;
+	/* Dropped out of the top bar: glass. The joined shape blurs what is behind; this tone keeps the text readable
+	   over busy stills, and the purple wash still rises from the composer and fades out about halfway up. */
+	.agent-shell.agent-drop {
+		height: min(560px, calc(100dvh - 72px));
+		border-radius: 0;
 		background:
 			linear-gradient(to top, rgb(167 139 250 / 0.2) 0, rgb(120 96 220 / 0.09) 20%, transparent 52%),
 			var(--agent-drop-tone);
 	}
-	:global(.agent-window) .agent-shell.agent-panel { border-radius: 0; }
-	/* No second monitor on a phone: Pop out is for a desk. */
-	@media (max-width: 767px) { .pop-out { display: none; } }
 
 	.agent-header { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; padding: 6px 6px 0; }
 	.agent-more { display: flex; flex: none; flex-direction: column; gap: 6px; padding: 4px 10px 6px; }

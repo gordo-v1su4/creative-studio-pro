@@ -17,6 +17,8 @@ export type PaletteAction = {
 class AppUiState {
 	chatOpen = $state(false);
 	chatMode = $state<'focus' | 'dock'>('focus');
+	/** The Agent popped out of the bar into a window floating over the app (FloatingAgent); Dock puts it back. */
+	chatFloat = $state(false);
 	paletteOpen = $state(false);
 	/** The story plan level open on the Story stage; null follows the next level that is not approved. */
 	storyLevel = $state<StoryLevel | null>(null);
