@@ -25,13 +25,38 @@ test('the top bar holds a glass Agent bar that reads "Agent · Ask, or hold V to
 	expect(page).not.toMatch(/\.agent-mark[^{]*\{[^}]*box-shadow/);
 });
 
-test('the chat drops out of the bar as one joined shape and folds back', () => {
-	expect(bar).toContain('<JoinedDropdown bind:open={ui.chatOpen} trigger={agentButton}');
-	expect(bar).toContain('<AgentChat bind:open={ui.chatOpen} place="drop"');
-	// Dropped, it stays mounted so it folds back with its text; it waits to be asked, as the dock did.
-	expect(chat).toContain('{#if open || dropped}');
-	expect(chat).toContain('let docked = $derived(dropped || ui.chatMode === \'dock\');');
-	expect(chat).toMatch(/\.agent-shell\.agent-drop \{[^}]*var\(--agent-drop-tone\)/);
+// Detached chat (gordo-v1su4/creative-studio-pro#150, V1S-618): the chat docks beside the work, never over it.
+test('the chat docks as a side panel in a column of its own, and the bar opens, collapses or fronts its window', () => {
+	const panel = readFileSync('src/lib/ui/chat/AgentPanel.svelte', 'utf8');
+	expect(bar).not.toContain('<AgentChat');
+	expect(bar).toContain('onclick={pressAgent}');
+	expect(page).toContain('<AgentPanel talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} />');
+	expect(page).toContain('--agent-width: ${agentWidth}px');
+	expect(css).toContain('var(--dock-width, 0px) var(--agent-width, 0px) 43px');
+	// Mounted once with place 'panel', so it keeps its text; it waits to be asked.
+	expect(panel).toContain("place: 'panel' as const");
+	expect(chat).toContain('{#if open || paneled}');
+	expect(chat).toContain('let docked = $derived(paneled || ui.chatMode === \'dock\');');
+	expect(chat).toMatch(/\.agent-shell\.agent-panel \{[^}]*var\(--agent-drop-tone\)/);
+	// Pop out, Dock and Hide; Pop out is not offered on a phone.
+	expect(chat).toContain('>Pop out</button>');
+	expect(chat).toContain('>Dock</button>');
+	expect(chat).toContain('>Hide</button>');
+	expect(chat).toContain('@media (max-width: 767px) { .pop-out { display: none; } }');
+	// On a phone the panel is a full-width sheet under the top bar, opened only by a tap.
+	expect(panel).toMatch(/@media \(max-width: 767px\) \{\s*\.wa-agent \{ position: fixed; inset: 40px 0 0 0;/);
+	// The old corner box is gone.
+	expect(page).not.toContain('AgentDock');
+});
+
+test('popped out, it is the same chat moved to its own window, and hold V still reaches the page', () => {
+	const store = readFileSync('src/lib/ui/chat/agent-window.svelte.ts', 'utf8');
+	expect(store).toContain('doc.body.append(this.host);');
+	expect(store).toContain("win.addEventListener('keydown', down);");
+	expect(store).toContain("win.addEventListener('pagehide', gone);");
+	expect(page).toContain('agentWindow.keys = { down: onAgentKeydown, up: onAgentKeyup');
+	// Closing the window from its own close box puts the chat back in the panel, collapsed.
+	expect(readFileSync('src/lib/ui/chat/AgentPanel.svelte', 'utf8')).toContain('agentWindow.onClosed = () => { ui.chatOpen = false; };');
 });
 
 test('no Agent column is left on the project screen', () => {
