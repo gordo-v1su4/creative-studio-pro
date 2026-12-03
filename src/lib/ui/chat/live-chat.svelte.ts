@@ -14,6 +14,7 @@ import { editorPass } from '$lib/ui/cut/editor-pass.svelte';
 import { editorAnswerCommentary, editorCopyFor, isEditorAsk, passEndCommentary } from '$lib/domain/live-editor';
 import { headsUpCommentary, talkLevelSaid, talkLevelSay } from '$lib/domain/heads-up';
 import { headsUps } from './heads-up.svelte';
+import { scoreVoice } from '$lib/ui/cut/score-voice.svelte';
 
 /**
  * Live chat in the browser (ADR 0014, ticket 6 #93 / V1S-571). One call at a time:
@@ -150,6 +151,7 @@ class LiveChat {
 		this.projectId = projectId;
 		this.delegatedAt = 0;
 		liveSteering.reset();
+		scoreVoice.reset();
 		let mic: MediaStream | null = null;
 		let pc: RTCPeerConnection | null = null;
 		const dropOwn = () => { mic?.getTracks().forEach((track) => track.stop()); pc?.close(); };
@@ -351,6 +353,9 @@ class LiveChat {
 			// Heads-up (#145): "be quiet", "only when I ask", "speak up" set how much the Agent talks.
 			const level = talkLevelSaid(task);
 			if (level) { headsUps.setLevel(level); return answer(`The app did it: ${talkLevelSay(level)} Say so in a few words.`); }
+			// Score by voice (#147): a score move, or the yes/no to a price question, through the Score panel's own functions.
+			const scored = await scoreVoice.said(task);
+			if (scored) return answer(scored);
 			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
 			const moves = parseSteering(task);
 			if (moves && liveSteering.knows(moves)) return answer(await liveSteering.run(moves));
