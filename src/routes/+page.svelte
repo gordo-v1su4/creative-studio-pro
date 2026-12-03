@@ -23,6 +23,7 @@
 	import ProductionWorkspace from '$lib/ui/ProductionWorkspace.svelte';
 	import AgentDock from '$lib/ui/chat/AgentDock.svelte';
 	import FloatingAgent from '$lib/ui/chat/FloatingAgent.svelte';
+	import ListenMeter from '$lib/ui/chat/ListenMeter.svelte';
 	import { storyLive } from '$lib/ui/chat/story-live.svelte';
 	import FrontDoor, { type DoorFiles } from '$lib/ui/story/FrontDoor.svelte';
 	import type { DoorStart } from '$lib/domain/front-door';
@@ -270,6 +271,9 @@
 		event.preventDefault();
 		ui.chatOpen = true;
 		agentTalk = true;
+		// V starts Live chat, the spoken Agent (operator, 2026-12-02): typing-dictation only ever answered the brief
+		// interview, so in the Story chat V listened to nothing. The call stays open (it ends after two quiet minutes).
+		if (liveChat.available && liveChat.state === "off" && activeProject) liveChat.toggle(activeProject.project_id);
 	}
 	/** The icon rail's keys: / opens Search (the palette), I shows or hides the details column. */
 	function onRailKeydown(event: KeyboardEvent) {
@@ -1649,8 +1653,8 @@
 				<span class={['agent-mark', agentNews && 'news', (headsUpBar.mark || agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'working']} aria-hidden="true"></span>
 				{#if headsUpBar.count && !headsUpBar.line}<span class="hu-count">{headsUpBar.count}</span>{/if}
 			</button>
-			<button type="button" class="open-key" aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label={headsUpBar.line ? `Agent: ${headsUpBar.line}` : 'Agent'} title={headsUpBar.line ?? 'The Agent: ask, or hold V to talk'} onclick={() => (ui.chatOpen = !ui.chatOpen)}>
-				{#key headsUps.shimmer}<span class={['cp', 'who', headsUps.shimmer > 0 && headsUpBar.shimmer && 'shimmer']}>Agent</span>{/key}<span class={['hint', headsUpBar.line && 'hu-line']}>{#if headsUpBar.line}<span class="dotsep" aria-hidden="true">·</span>{headsUpBar.line}{:else}Ask, or hold V to talk{/if}</span>
+			<button type="button" class="open-key" aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label={headsUpBar.line ? `Agent: ${headsUpBar.line}` : 'Agent'} title={headsUpBar.line ?? 'The Agent: ask, or press V to talk'} onclick={() => (ui.chatOpen = !ui.chatOpen)}>
+				{#key headsUps.shimmer}<span class={['cp', 'who', headsUps.shimmer > 0 && headsUpBar.shimmer && 'shimmer']}>Agent</span>{/key}<span class={['hint', headsUpBar.line && 'hu-line']}>{#if headsUpBar.line}<span class="dotsep" aria-hidden="true">·</span>{headsUpBar.line}{:else if liveChat.state === "on" && liveChat.mic}<span class="listening">Listening</span>{:else if liveChat.state === "connecting"}Connecting…{:else}Ask, or press V to talk{/if}</span>{#if liveChat.state === "on" && liveChat.mic}<ListenMeter stream={liveChat.mic} />{/if}
 			</button>
 			{#if headsUpBar.choices}<HeadsUpChoices item={headsUpBar.choices} compact />{/if}
 		</div>
@@ -2187,6 +2191,8 @@
 	.agentbar .who { flex: none; color: #8f86b8; }
 	.agentbar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.agentbar .hu-line { color: var(--color-ink-2); }
+	.agentbar .listening { color: #d8cffc; }
+	.agentbar :global(.meter) { margin-right: 8px; }
 	.agentbar .dotsep { margin-right: 8px; color: var(--color-ink-3); }
 	.agentbar .hu-count { color: #b9a8f5; font: 10px var(--font-mono); }
 	.agent-mark { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--color-agent-purple); opacity: .4; transition: opacity 200ms ease; }
