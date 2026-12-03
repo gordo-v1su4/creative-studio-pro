@@ -308,9 +308,9 @@
 
 <style>
 	/* Glass (#160): the joined drop blurs what is behind; this is the Agent drop's own tone, dark at the top, clearing. */
-	/* The joined drop's glass (its blur, its tone over the same fade): past the fade a long list of takes would
-	   otherwise show the timeline through it, sharp (seen 2026-12-03). */
-	.panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--agent-drop-tone) 0 0 / 100% var(--joined-fade, 560px) no-repeat, oklch(.1 .003 70 / .08); backdrop-filter: blur(22px) saturate(1.25); -webkit-backdrop-filter: blur(22px) saturate(1.25); color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
+	/* Dark all the way down: the drop's fading tone let a long list of takes show the timeline through it, sharp
+	   (seen 2026-12-03; the build drops a backdrop blur here, so the tone itself carries it). */
+	.panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: linear-gradient(oklch(.1 .003 70 / .97), oklch(.1 .003 70 / .93)); color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
 	.head, .row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 	.grow { flex: 1; }
 	.cp { color: var(--color-ink-3); white-space: nowrap; }
