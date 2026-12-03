@@ -53,7 +53,7 @@ test('holding V opens the Agent and talks, never while typing', () => {
 });
 
 test('V starts Live chat, and a meter shows it listening (operator, 2026-12-02)', () => {
-	expect(page).toContain('liveChat.toggle(activeProject.project_id)');
+	expect(page).toContain('void liveChat.load().then(() => { if (liveChat.available && liveChat.state === "off") liveChat.toggle(projectId); });');
 	expect(bar).toContain('<span class="listening">Listening</span>');
 	const composer = readFileSync('src/lib/ui/chat/StoryChat.svelte', 'utf8');
 	expect(composer).toContain("{#if liveChat.state === 'on' && liveChat.mic}<ListenMeter stream={liveChat.mic} />{/if}");
