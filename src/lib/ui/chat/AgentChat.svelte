@@ -15,6 +15,9 @@
 	import { liveChat } from './live-chat.svelte';
 	import AgentActions from '$lib/ui/story/AgentActions.svelte';
 	import DriftMessage from './DriftMessage.svelte';
+	import HeadsUpMessages from './HeadsUpMessages.svelte';
+	import { headsUps } from './heads-up.svelte';
+	import { TALK_LEVELS } from '$lib/domain/heads-up';
 	import { agentWork } from '$lib/ui/story/agent-work.svelte';
 	import { isDriftQuestion, seriesIdOf } from '$lib/domain/drift';
 	import { batchAnswer } from '$lib/domain/drift-batch';
@@ -282,12 +285,15 @@
 					<button type="button" class="tg" onclick={() => (open = false)} aria-label="Close the Agent">Close</button>
 				</div>
 				{#if inSeries}<div class="modes"><button type="button" class="tg" disabled={agentWork.busy !== null} onclick={checkDrift} title="Compare Notion's References, every project's Prep and Review Room's reference folders. It only reads.">What's out of step?</button></div>{/if}
+				<!-- Heads-up (#145): how much the Agent speaks up; the same as the menu on the Agent mark. -->
+				<div class="modes" role="radiogroup" aria-label="How much the Agent speaks up"><span class="cp talk">Heads-ups</span>{#each TALK_LEVELS as entry (entry.level)}<button type="button" class="tg" role="radio" aria-checked={headsUps.level === entry.level} title={entry.hint} onclick={() => headsUps.setLevel(entry.level)}>{entry.label}</button>{/each}</div>
 				{#if project}<ProjectModelPanel {project} bind:label={modelLabel} />{/if}
 			</div>
 		{/if}
 
 		{#if project && soundDesk.open}<EffectsProposal />{:else if project && !project.series}<AgentActions {project} buttons={more} />{:else if project}<AgentActions {project} buttons={false} />{/if}
 		{#if project}<DriftMessage {project} />{/if}
+		{#if project}<HeadsUpMessages />{/if}
 		{#if view === 'story' && project}
 			<div class="min-h-0 grow px-3 py-3"><div class="mx-auto h-full max-w-2xl"><StoryChat projectId={project.project_id} active={open} onDrift={inSeries ? checkDrift : undefined} onDriftWords={inSeries ? (text) => agentWork.answerWords(project!, text) : undefined} /></div></div>
 		{:else}
@@ -387,7 +393,8 @@
 	.agent-header { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; padding: 6px 6px 0; }
 	.agent-more { display: flex; flex: none; flex-direction: column; gap: 6px; padding: 4px 10px 6px; }
 	.modes { display: flex; align-items: center; gap: 1px; margin: 0 -4px; }
-	.modes .tg[aria-pressed='true'] { background: var(--color-control); color: var(--color-ink); }
+	.modes .tg[aria-pressed='true'], .modes .tg[aria-checked='true'] { background: var(--color-control); color: var(--color-ink); }
+	.modes .talk { margin: 0 6px 0 4px; color: var(--color-ink-3); }
 
 	.agent-transcript { scrollbar-color: oklch(.271 .004 70) transparent; }
 	.agent-thinking, .who { margin: 0; color: var(--color-ink-3); }

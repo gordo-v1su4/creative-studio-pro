@@ -59,10 +59,10 @@ const making2 = (): ScoreRequest => ({
 });
 
 describe('the request on the live audio-create schema', () => {
-	test('styles, lyrics (instrumental), exclude, a soft length and the title go, with the idempotency key', () => {
+	test('styles, lyrics (instrumental), exclude, the exact length and the title go, with the idempotency key', () => {
 		const mapping = mapScoreRequest(create, fields, { length_s: 44.6, advanced_controls: true, key: REQUEST });
-		expect(mapping.args).toEqual({ style: fields.styles, lyrics: fields.lyrics, instrumental: true, negative_style: fields.exclude, duration: 45, duration_strict: false, title: fields.title, idempotency_key: REQUEST });
-		expect(mapping.sent).toEqual(['Styles', 'Lyrics', 'Exclude', 'Length 45 s (a target)', 'Title']);
+		expect(mapping.args).toEqual({ style: fields.styles, lyrics: fields.lyrics, instrumental: true, negative_style: fields.exclude, duration: 45, duration_strict: true, title: fields.title, idempotency_key: REQUEST });
+		expect(mapping.sent).toEqual(['Styles', 'Lyrics', 'Exclude', 'Length 45 s (exact)', 'Title']);
 		expect(mapping.not_sent).toEqual([]);
 	});
 

@@ -3,18 +3,28 @@
 	 * Score 2 (#131, ADR 0018): GHOSTSUNO writes Suno's fields from the current cut (it need not be locked), the operator
 	 * edits them, and the button shows the price before anything is sent. One click is one request to Suno, which makes
 	 * two score takes; the page follows them until both are stored and plays each with its beat grid. Asking again is
-	 * the same priced button. A take Suno wants a download credit for waits for its own priced click.
+	 * the same priced button. A take Suno wants a download credit for waits for its own priced click, which says how many
+	 * download credits are left this month. A downloaded take plays on its own (Play) or against the cut (#146): the
+	 * Sound step puts it on the Music lane for the listen and silences the Take audio lane; nothing is placed or saved.
 	 */
 	import { untrack } from 'svelte';
-	import type { Cut, Project, ScoreRequest } from '$lib/domain/schemas';
+	import type { Cut, CutMusic, Project, ScoreRequest } from '$lib/domain/schemas';
 	import { cutLength } from '$lib/domain/cuts';
 	import { SCORE_REQUEST_CREDITS } from '$lib/domain/score';
 	import AudioPlayer from '$lib/ui/controls/AudioPlayer.svelte';
 
-	let { project, cut, canScore, onUpdated, onclose }: {
+	let { project, cut, canScore, downloadCredits = null, listening = null, onlisten, ondownloadcredits, onUpdated, onclose }: {
 		project: Project; cut: Cut;
 		/** From the Suno line: connected with the score scopes. */
 		canScore: boolean;
+		/** From the Suno line: download credits left this month (`download_credits_remaining`); null when Suno did not say. */
+		downloadCredits?: number | null;
+		/** The take being heard against the cut, by clip id. */
+		listening?: string | null;
+		/** Play against the cut (a take) or Stop (null). Nothing is placed or saved. */
+		onlisten?: (take: { clip_id: string; music: CutMusic } | null) => void;
+		/** Download credits read again after Use this take spent one. */
+		ondownloadcredits?: (left: number | null) => void;
 		onUpdated: (project: Project) => void; onclose: () => void;
 	} = $props();
 
@@ -115,9 +125,19 @@
 		try {
 			const body = await answer(await post(`/api/projects/${project.project_id}/score/takes/download`, { clip_id: clipId }), 'Suno did not download the take');
 			if (body.data) onUpdated(body.data as Project);
+			void recount();
 		} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
 		finally { approving = null; }
 	}
+	/** Reads Suno's download credits again (read only), so the next Use this take shows what is left. */
+	async function recount() {
+		try {
+			const body = await answer(await fetch('/api/suno/status'), 'Could not read Suno');
+			const data = body.data as { state?: string; account?: { download_credits?: number | null } } | undefined;
+			ondownloadcredits?.(data?.state === 'connected' ? data.account?.download_credits ?? null : null);
+		} catch { /* the count stays as it was; the Suno line reads it again on its next load */ }
+	}
+	const creditLine = $derived(downloadCredits === null ? '1 download credit · Suno did not say how many are left' : `1 download credit · ${credits(downloadCredits)} left this month`);
 
 	const sentCut = $derived(request ? project.production.cuts?.find((entry) => entry.cut_id === request.cut_id)?.name ?? 'a cut no longer here' : '');
 	const charged = (r: ScoreRequest) => (r.credits_before !== null && typeof r.credits_after === 'number' ? r.credits_before - r.credits_after : null);
@@ -167,16 +187,25 @@
 				<div class="take">
 					<p class="tname"><span>Take {i + 1}</span>{#if take.title}<span class="dim" title={take.title}>{take.title}</span>{/if}</p>
 					{#if take.status === 'ready' && take.music}
-						<AudioPlayer src={take.music.url} label={`Score take ${i + 1}`} />
-						<p class="code">{take.music.bpm} BPM · {take.music.duration_s.toFixed(1)} s · {take.music.beats.length} beats</p>
+						{@const music = take.music}
+						<AudioPlayer src={music.url} label={`Score take ${i + 1}`} />
+						<div class="row">
+							{#if listening === take.clip_id}
+								<button type="button" class="key on" onclick={() => onlisten?.(null)} title="Stop the listen: the cut's own song and lanes are back as they were">Stop</button>
+								<span class="hint">Playing against the cut · Take audio muted · nothing saved</span>
+							{:else}
+								<button type="button" class="key" disabled={!onlisten} onclick={() => onlisten?.({ clip_id: take.clip_id, music })} title="Play the picture from the start with this take on the Music lane and the Take audio lane muted, just for this listen. Nothing is placed, saved or spent.">Play against the cut</button>
+							{/if}
+						</div>
+						<p class="code">{music.bpm} BPM · {music.duration_s.toFixed(1)} s · {music.beats.length} beats</p>
 					{:else if take.status === 'making'}
 						<p class="hint">Suno is making it…{take.error ? ` (${take.error})` : ''}</p>
 					{:else if take.status === 'needs_download_credit'}
 						<!-- Listen first, on Suno's own player (free while signed in to suno.com); only the take picked is paid for. -->
 						<iframe class="listen" src={`https://suno.com/embed/${encodeURIComponent(take.clip_id)}`} title={`Listen to score take ${i + 1} on Suno`} loading="lazy" allow="autoplay; encrypted-media"></iframe>
 						<div class="row">
-							<button type="button" class="key go" disabled={approving !== null} onclick={() => void approveDownload(take.clip_id)} title="Bring this take into the studio: spends one of Suno's monthly download credits, only on this click">{approving === take.clip_id ? 'Downloading…' : 'Use this take · 1 download credit'}</button>
-							<span class="hint">Listen above first; the other take costs nothing unless you use it too</span>
+							<button type="button" class="key go" disabled={approving !== null || downloadCredits === 0} onclick={() => void approveDownload(take.clip_id)} title="Bring this take into the studio: spends one of Suno's monthly download credits, only on this click. Listen above first; the other take costs nothing unless you use it too.">{approving === take.clip_id ? 'Downloading…' : 'Use this take'}</button>
+							<span class="hint credit" title={creditLine}>{creditLine}</span>
 						</div>
 					{:else}
 						<p class="said">{take.error ?? 'Suno could not make it'}</p>
@@ -208,5 +237,7 @@
 	.tname .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-3); }
 	.code { margin: 0; color: var(--color-ink-3); font: 10.5px var(--font-mono); white-space: nowrap; }
 	.key { white-space: nowrap; }
+	.key.on { color: var(--color-ink); background: var(--color-control); }
+	.credit { color: var(--color-ink-2); }
 	.listen { display: block; width: 100%; height: 132px; border: 0; border-radius: 5px; background: var(--color-raised); }
 </style>

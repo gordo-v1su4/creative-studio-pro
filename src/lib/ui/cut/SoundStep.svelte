@@ -6,7 +6,7 @@
 	 * effects pass shows in the Agent tab. What a mix is and how it is built is unchanged (V1S-128, V1S-129).
 	 */
 	import { onDestroy, onMount, untrack } from 'svelte';
-	import type { Cut, Project } from '$lib/domain/schemas';
+	import type { Cut, CutMusic, Project } from '$lib/domain/schemas';
 	import type { Layer } from '$lib/domain/sound';
 	import { musicFlow } from '$lib/domain/sound';
 	import { timecode } from '$lib/domain/viewer-keys';
@@ -17,6 +17,7 @@
 	import SunoConnect from './SunoConnect.svelte';
 	import ScorePanel from './ScorePanel.svelte';
 	import { cutList, typing } from './cut-list.svelte';
+	import { cutView } from './cut-view.svelte';
 
 	let { project, cut, version, facts, detailsHost = null, onUpdated, onAgent }: {
 		project: Project; cut: Cut; version: number; facts: string; detailsHost?: HTMLElement | null;
@@ -29,6 +30,16 @@
 	// The Score panel (#131): asks Suno for two score takes from this cut. Open while a request is being made.
 	let scoring = $state(false);
 	let canScore = $state(false);
+	/** Suno's download credits left this month, from the Suno line's read; the Score panel shows them on Use this take. */
+	let downloadCredits = $state<number | null>(null);
+	/**
+	 * Score listening (#146): a downloaded score take heard against the picture. It sits on the Music lane and the Take
+	 * audio lane is silent only while it plays; nothing is placed or saved, and stopping brings the cut's own song back.
+	 */
+	let audition = $state<{ clip_id: string; music: CutMusic } | null>(null);
+	$effect(() => { void cut.cut_id; void version; untrack(() => (audition = null)); });
+	// A heads-up asked for the Score panel (#145): it opens once, for the cut it was about.
+	$effect(() => { if (cutView.scoreAsked && cutView.cutId === cut.cut_id) untrack(() => { scoring = true; cutView.scoreAsked = false; }); });
 	onDestroy(() => { soundDesk.open = false; });
 	$effect(() => { const p = project, id = cut.cut_id, v = version; untrack(() => { soundDesk.sync(p, id, v); converge(); }); });
 
@@ -66,7 +77,9 @@
 		bedReading = !!url;
 		if (url) void loadPeaks(url).then((peaks) => { if (plan.ambience?.url === url) { bedPeaks = peaks; bedReading = false; } });
 	});
-	$effect(() => { const url = cut.music?.url; songPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (cut.music?.url === url) songPeaks = peaks; }); });
+	/** The song the Music lane draws: a score take while it is being listened to, else the cut's own. */
+	const heardSong = $derived(audition?.music ?? cut.music ?? null);
+	$effect(() => { const url = heardSong?.url; songPeaks = null; if (url) void loadPeaks(url).then((peaks) => { if (heardSong?.url === url) songPeaks = peaks; }); });
 
 	/* Each lane its own colour in the muted tone of the picture strip's blocks (#134, operator: green, maroon, purple), swept slightly darker to lighter across the lane
 	   as project-stack-structure draws it; before the playhead it is lit, after it the same colour dimmed. */
@@ -117,12 +130,14 @@
 {#snippet layers(lane: LaneView)}
 	{#each LAYERS as layer (layer.key)}
 		<!-- Effects also carries the bed: it reads On while either layer is on, so a click never turns a muted bed back on unseen. -->
-		{@const settings = layer.key === 'effects' ? { ...plan.layers.effects, mute: plan.layers.effects.mute && plan.layers.ambience.mute } : plan.layers[layer.key]}
+		{@const kept = layer.key === 'effects' ? { ...plan.layers.effects, mute: plan.layers.effects.mute && plan.layers.ambience.mute } : plan.layers[layer.key]}
+		<!-- While a score take is heard against the cut, the Take audio lane reads Off and the lanes can't be changed: the listen edits nothing. -->
+		{@const settings = audition && layer.key === 'take' ? { ...kept, mute: true } : kept}
 		<div class="mrow" data-off={settings.mute ? '' : undefined}>
-			<div class="mh" title={layer.title}>
+			<div class="mh" title={audition ? 'Muted for the score listen; back as it was when it stops' : layer.title}>
 				<span class="cp lab">{layer.label}</span>
-				<button type="button" class="tg" aria-pressed={!settings.mute} onclick={() => setLane(layer.key, { mute: !settings.mute })} aria-label={`${layer.label} ${settings.mute ? 'off' : 'on'}`}>{settings.mute ? 'Off' : 'On'}</button>
-				<input class="gain" type="range" min="-24" max="12" step="0.5" value={settings.gain_db} style:--at={`${((settings.gain_db + 24) / 36) * 100}%`} oninput={(event) => setLane(layer.key, { gain_db: num(event) })} aria-label={`${layer.label} gain`} />
+				<button type="button" class="tg" aria-pressed={!settings.mute} disabled={!!audition} onclick={() => setLane(layer.key, { mute: !settings.mute })} aria-label={`${layer.label} ${settings.mute ? 'off' : 'on'}`}>{settings.mute ? 'Off' : 'On'}</button>
+				<input class="gain" type="range" min="-24" max="12" step="0.5" value={settings.gain_db} disabled={!!audition} style:--at={`${((settings.gain_db + 24) / 36) * 100}%`} oninput={(event) => setLane(layer.key, { gain_db: num(event) })} aria-label={`${layer.label} gain`} />
 				<span class="code db">{db(settings.gain_db)}</span>
 			</div>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -138,8 +153,9 @@
 						</div>
 					{/each}
 				{:else if layer.key === 'music'}
-					{#if song && songPeaks?.length}
-						{@const pieces = musicFlow({ song_s: song.duration_s, cut_s: lane.total, beats: song.beats, flow }).pieces}
+					{#if heardSong && songPeaks?.length}
+						<!-- A take being listened to plays straight from the cut's start, so it is drawn that way (no loop). -->
+						{@const pieces = audition ? [{ from: 0, to: Math.min(heardSong.duration_s, lane.total), at_s: 0, gain_db: 0 }] : musicFlow({ song_s: heardSong.duration_s, cut_s: lane.total, beats: heardSong.beats, flow }).pieces}
 						{#each [false, true] as played (played)}
 							<div class="layer" class:played style:clip-path={played ? `inset(0 ${100 - (lane.time / Math.max(1e-6, lane.total)) * 100}% 0 0)` : undefined}>
 								{#each pieces as piece, i (i)}
@@ -170,7 +186,8 @@
 				{/if}
 				<b class="head" style:left={pct(lane.time, lane.total)}></b>
 				</div>
-				{#if layer.key === 'music' && !(song && songPeaks?.length)}<span class="cp empty">{song ? 'Reading the song…' : 'No song · attach one in Picture'}</span>{/if}
+				{#if layer.key === 'music' && audition}<span class="cp empty listen">Listening · {audition.music.name}</span>{/if}
+				{#if layer.key === 'music' && !(heardSong && songPeaks?.length)}<span class="cp empty">{heardSong ? 'Reading the song…' : 'No song · attach one in Picture'}</span>{/if}
 				<!-- The bed's cue only while nothing else is drawn in the lane, so it never sits over the placed effects. -->
 				{#if layer.key === 'effects' && !(plan.ambience && bedPeaks?.length) && plan.effects.length === 0}<span class="cp empty">{plan.ambience && bedReading ? 'Reading the bed…' : 'No bed'}</span>{/if}
 			</div>
@@ -240,13 +257,13 @@
 
 <!-- The score line sits where Picture's does, so the viewer under it never moves between the steps (#134). -->
 <div class="scorestrip">
-	<SunoConnect onstatus={(status) => (canScore = status.state === 'connected' && status.can_score !== false)} />
+	<SunoConnect onstatus={(status) => { canScore = status.state === 'connected' && status.can_score !== false; downloadCredits = status.state === 'connected' ? status.account.download_credits ?? null : null; }} />
 	<button type="button" class="key" aria-expanded={scoring} onclick={() => (scoring = !scoring)} title="GHOSTSUNO's prompt from this cut, then two score takes from Suno at the price shown">{project.production.score_request?.status === 'making' ? 'Score takes…' : 'Score takes'}</button>
 </div>
-{#if scoring}<div class="scorepanel"><ScorePanel {project} {cut} {canScore} {onUpdated} onclose={() => (scoring = false)} /></div>{/if}
+{#if scoring}<div class="scorepanel"><ScorePanel {project} {cut} {canScore} {downloadCredits} {onUpdated} listening={audition?.clip_id ?? null} onlisten={(take) => (audition = take)} ondownloadcredits={(left) => (downloadCredits = left)} onclose={() => { audition = null; scoring = false; }} /></div>{/if}
 
 {#key `${cut.cut_id}:${version}:${mixUrl ?? ''}`}
-	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" levels={{ take: plan.layers.take, music: plan.layers.music }} facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} side={settings} lead={listToggle} />
+	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" levels={{ take: plan.layers.take, music: plan.layers.music }} audition={audition?.music ?? null} onauditionend={() => (audition = null)} facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} side={settings} lead={listToggle} />
 {/key}
 
 {#if detailsHost}
@@ -299,6 +316,7 @@
 	.part.bed { opacity: 0.55; }
 	.loop { position: absolute; top: 50%; padding-left: 4px; transform: translateY(-50%); color: var(--color-ink-2); pointer-events: none; }
 	.empty { position: absolute; top: 50%; left: 8px; transform: translateY(-50%); color: var(--color-ink-3); pointer-events: none; }
+	.empty.listen { top: 2px; transform: none; color: var(--color-ink-2); }
 	.fx { position: absolute; inset: 0; pointer-events: none; }
 	.fx i { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -1px; background: var(--color-graphite-500); }
 	.fx i.suggested { background: #6d5bd0; }

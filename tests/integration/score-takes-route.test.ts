@@ -59,7 +59,7 @@ describe('score routes (#131)', () => {
 		const response = await quoteRoute(deps, project.project_id, post({ cut_id: cutId, fields }));
 		const body = await response.json();
 		expect(body.data).toMatchObject({ price_credits: 10, credits: 1000, can_score: true });
-		expect(body.data.sent).toContain('Length 20 s (a target)');
+		expect(body.data.sent).toContain('Length 20 s (exact)');
 		expect(spends).toEqual([]);
 	});
 

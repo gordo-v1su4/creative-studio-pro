@@ -36,7 +36,7 @@ describe('score prompt (V1S-378)', () => {
 		const previous = { title: fields.cue, styles: fields.styles, lyrics: fields.lyrics, exclude: fields.exclude };
 		await scorePrompt(client, trailer, CUT, { note: 'Not a trailer song: no movement, too many stops', previous });
 		expect(asked[0]).toContain('a trailer for a film or series');
-		expect(asked[0]).toContain('may run a few seconds past the cut');
+		expect(asked[0]).toContain("ends on the cut's last second");
 		expect(asked[0]).toContain('THE LAST VERSION:\nTitle: Teaser cue, dread, 7 s');
 		expect(asked[0]).toContain('THE OPERATOR LISTENED TO IT AND SAYS: Not a trailer song: no movement, too many stops');
 		await scorePrompt(client, project, CUT);

@@ -7,7 +7,7 @@
 	 */
 	import { onMount } from 'svelte';
 
-	type Account = { account: string | null; plan: string | null; credits: number | null; monthly_limit: number | null; advanced_controls?: boolean | null };
+	type Account = { account: string | null; plan: string | null; credits: number | null; monthly_limit: number | null; advanced_controls?: boolean | null; download_credits?: number | null };
 	type Status =
 		| { state: 'disconnected' }
 		| { state: 'signed_out'; message: string }
