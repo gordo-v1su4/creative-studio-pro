@@ -1101,7 +1101,8 @@ export class ProjectCommandGateway {
 	async setScoreRequest(raw: unknown): Promise<CommandOutcome<Project>> {
 		const parsed = setScoreRequestCommandSchema.safeParse(raw);
 		if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'invalid payload');
-		return this.updateCuts(parsed.data, (production) => applySetScoreRequest(production, parsed.data.request), 'project.cut_score_request_set.v1');
+		const { request, history, cut_music } = parsed.data;
+		return this.updateCuts(parsed.data, (production, now) => applySetScoreRequest(production, request, { history, cut_music, now }), 'project.cut_score_request_set.v1');
 	}
 
 	async editCut(raw: unknown): Promise<CommandOutcome<Project>> {

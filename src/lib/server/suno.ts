@@ -24,7 +24,7 @@ export const SUNO_SCOPE = 'api:v0 profile:read library:read offline_access credi
 /** What a score request needs on top of the read sign-in; a sign-in made before Score 2 lacks them. */
 export const SUNO_SPEND_SCOPES = ['credits:spend', 'download'] as const;
 /** Tools the app may read with. Anything else is refused before it is sent; the two spends have their own methods. */
-export const SUNO_READ_TOOLS = new Set(['account-me', 'account-usage', 'audio-retrieve', 'library-list']);
+export const SUNO_READ_TOOLS = new Set(['account-me', 'account-usage', 'audio-retrieve', 'audio-stems-retrieve', 'library-list']);
 export const NEEDS_SPEND_SIGN_IN = 'Connect Suno again to allow score requests (the sign-in was made before they existed)';
 export const NEEDS_SIGN_IN = 'Suno needs signing in again';
 /** A sign-in not finished within this long is dropped; Connect starts a new one. */
@@ -289,7 +289,12 @@ export interface SunoSession {
 	/** `audio-create`: SPENDS credits (two songs). Call only from a click on the priced button. */
 	createAudio(args: Record<string, unknown>): Promise<unknown>;
 	/** `audio-download`. Without `confirm` it spends nothing and may answer `requires_credit`; with it, a download credit. */
-	downloadAudio(id: string, confirm: boolean): Promise<unknown>;
+	downloadAudio(id: string, confirm: boolean, format?: 'mp3' | 'wav'): Promise<unknown>;
+	/**
+	 * `audio-stems-create` in `two` mode (vocals and instrumental): SPENDS credits (10, Suno's description). Call only after
+	 * the operator's yes to Use this take; `key` makes a retry return the first split instead of paying again.
+	 */
+	createStems(id: string, key: string): Promise<unknown>;
 	/** The scopes the stored sign-in was granted, when Suno said; null when it did not. */
 	readonly scopes: string[] | null;
 	close(): Promise<void>;
@@ -340,7 +345,8 @@ export async function openSunoSession(store: SunoAuthStore, origin: string, fetc
 			return call(name, args);
 		},
 		createAudio: (args) => call('audio-create', args),
-		downloadAudio: (id, confirm) => call('audio-download', confirm ? { id, format: 'mp3', confirm: true } : { id, format: 'mp3' }),
+		downloadAudio: (id, confirm, format = 'mp3') => call('audio-download', confirm ? { id, format, confirm: true } : { id, format }),
+		createStems: (id, key) => call('audio-stems-create', { id, mode: 'two', idempotency_key: key }),
 		scopes: typeof tokens.scope === 'string' ? tokens.scope.split(/\s+/).filter(Boolean) : null,
 		close: () => client.close()
 	};

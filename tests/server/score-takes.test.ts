@@ -7,12 +7,16 @@ import complete from '../fixtures/suno/score/audio-retrieve-complete.json';
 import failed from '../fixtures/suno/score/audio-retrieve-error.json';
 import downloaded from '../fixtures/suno/score/audio-download.json';
 import requiresCredit from '../fixtures/suno/score/audio-download-requires-credit.json';
+import wav from '../fixtures/suno/score/audio-download-wav.json';
+import stemsCreated from '../fixtures/suno/score/audio-stems-create.json';
+import stemsPending from '../fixtures/suno/score/audio-stems-retrieve-pending.json';
+import stemsComplete from '../fixtures/suno/score/audio-stems-retrieve-complete.json';
 import {
-	advanceScore, clipIdsOf, downloadOf, isSunoFile, mapScoreRequest, quoteScore, SCORE_REQUEST_CREDITS, ScoreRequestError, sendScore,
+	advanceScore, advanceUse, clipIdsOf, downloadOf, isSunoFile, mapScoreRequest, quoteScore, SCORE_REQUEST_CREDITS, ScoreRequestError, sendScore, stemsOf,
 	type ScoreDeps, type ScoreFields
 } from '$lib/server/score-takes';
-import { NEEDS_SPEND_SIGN_IN, SUNO_SCOPE, type SunoSession, type SunoToolInfo } from '$lib/server/suno';
-import type { ScoreRequest } from '$lib/domain/schemas';
+import { NEEDS_SPEND_SIGN_IN, SUNO_SCOPE, SunoError, type SunoSession, type SunoToolInfo } from '$lib/server/suno';
+import type { CutMusic, ScoreRequest, ScoreTake } from '$lib/domain/schemas';
 
 const create = tools.tools.find((tool) => tool.name === 'audio-create') as SunoToolInfo;
 const fields: ScoreFields = { title: 'Teaser cue, dread, 45 s', styles: 'dark cinematic score, D minor, 60 bpm, low strings', lyrics: '[Intro]\nlow strings\n[Drop]\nlow hit', exclude: 'techno, EDM, vocals' };
@@ -20,20 +24,23 @@ const REQUEST = '01a0fda5-0000-7000-8000-0000000000f1';
 const CUT = '01a0fda5-0000-7000-8000-0000000000c1';
 
 /** A Suno session answering with the captured fixtures; records every call, and which of them spent. */
-function fakeSession(options: { scopes?: string[] | null; retrieve?: Record<string, unknown>; download?: Record<string, unknown>; usage?: unknown[] } = {}) {
+function fakeSession(options: { scopes?: string[] | null; retrieve?: Record<string, unknown>; download?: Record<string, unknown>; usage?: unknown[]; stems?: unknown[]; stemsCreate?: () => unknown } = {}) {
 	const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
 	const usage = [...(options.usage ?? [accountUsage])];
+	const stems = [...(options.stems ?? [stemsComplete])];
 	const session: SunoSession = {
 		scopes: options.scopes === undefined ? SUNO_SCOPE.split(' ') : options.scopes,
 		listTools: async () => tools.tools as SunoToolInfo[],
 		async callReadTool(name, args = {}) {
 			calls.push({ name, args });
 			if (name === 'account-usage') return usage.length > 1 ? usage.shift() : usage[0];
-			if (name === 'audio-retrieve') return { ...(options.retrieve?.[String(args.id)] as object ?? complete), id: args.id };
+			if (name === 'audio-retrieve') return { ...(options.retrieve?.[String(args.id)] as object ?? complete), id: args.id, audio_url: `https://cdn1.suno.ai/${String(args.id)}.mp3` };
+			if (name === 'audio-stems-retrieve') return stems.length > 1 ? stems.shift() : stems[0];
 			throw new Error(`unexpected read ${name}`);
 		},
 		async createAudio(args) { calls.push({ name: 'audio-create', args }); return created; },
-		async downloadAudio(id, confirm) { calls.push({ name: 'audio-download', args: { id, confirm } }); return options.download?.[id] ?? downloaded; },
+		async downloadAudio(id, confirm, format = 'mp3') { calls.push({ name: 'audio-download', args: format === 'wav' ? { id, confirm, format } : { id, confirm } }); return format === 'wav' ? wav : options.download?.[id] ?? downloaded; },
+		async createStems(id, key) { calls.push({ name: 'audio-stems-create', args: { id, mode: 'two', key } }); return options.stemsCreate ? options.stemsCreate() : stemsCreated; },
 		close: async () => {}
 	};
 	return { session, calls };
@@ -41,16 +48,18 @@ function fakeSession(options: { scopes?: string[] | null; retrieve?: Record<stri
 
 function deps(session: SunoSession, extra: Partial<ScoreDeps> = {}) {
 	const kept: string[] = [];
+	const types: Array<string | undefined> = [];
 	const fetched: string[] = [];
 	const d: ScoreDeps = {
 		openSession: async () => session,
-		keep: async (name) => { kept.push(name); return { url: `/api/projects/p/stored/${name}` }; },
+		keep: async (name, _bytes, type) => { kept.push(name); types.push(type); return { url: `/api/projects/p/stored/${name}` }; },
+		drop: async () => {},
 		grid: async () => ({ duration_s: 45.5, bpm: 120, beats: [0.5, 1, 1.5] }),
 		fetch: (async (url: string) => { fetched.push(String(url)); return new Response(new Uint8Array([1, 2, 3])); }) as unknown as typeof fetch,
 		now: () => new Date('2026-12-02T12:00:00Z'),
 		...extra
 	};
-	return { deps: d, kept, fetched };
+	return { deps: d, kept, fetched, types };
 }
 
 const making2 = (): ScoreRequest => ({
@@ -155,18 +164,29 @@ describe('one request, two score takes', () => {
 		expect(next.takes[1].error).toBe('Example failure');
 	});
 
-	test('a download credit is never spent on its own: the take waits for the operator, then one confirmed download', async () => {
+	test('a take Suno wants a download credit for is kept from the copy Suno streams to its player; no credit is spent', async () => {
 		const { session, calls } = fakeSession({ download: { 'example-clip-2': requiresCredit } });
-		const next = await advanceScore(deps(session).deps, making2());
-		expect(next.takes.map((take) => take.status)).toEqual(['ready', 'needs_download_credit']);
-		expect(next.status).toBe('done');
+		const { deps: d, fetched } = deps(session);
+		const next = await advanceScore(d, making2());
+		// Take 1 downloaded free, take 2 from Suno's own player copy (#160): both play, both play against the cut.
+		expect(next.takes.map((take) => take.status)).toEqual(['ready', 'ready']);
+		expect(fetched).toEqual([downloaded.url, 'https://cdn1.suno.ai/example-clip-2.mp3']);
 		expect(calls.filter((call) => call.args.confirm === true)).toEqual([]);
+	});
 
-		const approved = fakeSession();
-		const after = await advanceScore(deps(approved.session).deps, next, { confirm_download: 'example-clip-2' });
-		expect(approved.calls.filter((call) => call.name === 'audio-download')).toEqual([{ name: 'audio-download', args: { id: 'example-clip-2', confirm: true } }]);
-		expect(approved.calls.some((call) => call.name === 'audio-retrieve')).toBe(false);
-		expect(after.takes.map((take) => take.status)).toEqual(['ready', 'ready']);
+	test('with no player copy either, the take waits for Use this take', async () => {
+		const { session } = fakeSession({ download: { 'example-clip-2': requiresCredit } });
+		const noStream: SunoSession = { ...session, callReadTool: async (name, args) => { const reply = await session.callReadTool(name, args) as Record<string, unknown>; return name === 'audio-retrieve' ? { ...reply, audio_url: null } : reply; } };
+		const next = await advanceScore(deps(noStream).deps, making2());
+		expect(next.takes.map((take) => take.status)).toEqual(['ready', 'needs_download_credit']);
+	});
+
+	test('the copies are named by their number across every request', async () => {
+		const { session } = fakeSession();
+		const { deps: d, kept } = deps(session);
+		const next = await advanceScore(d, making2(), { first: 3 });
+		expect(kept).toEqual(['example--score-take-3.mp3', 'example--score-take-4.mp3']);
+		expect(next.takes[1].music?.name).toBe('Example title · take 4');
 	});
 
 	test('a download address off Suno is never fetched', async () => {
@@ -202,5 +222,84 @@ describe('reading the replies', () => {
 		expect(isSunoFile('https://other-bucket.s3.amazonaws.com/a.mp3')).toBe(false);
 		expect(isSunoFile('http://suno-data-uploads.s3.amazonaws.com/a.mp3')).toBe(false);
 		expect(isSunoFile('https://suno.ai.example.com/a.mp3')).toBe(false);
+	});
+});
+
+const CUT_ID = '01a0fda5-0000-7000-8000-0000000000c1';
+const readyTake = (use?: ScoreTake['use']): ScoreTake => ({ clip_id: 'example-clip-1', title: 'Example title', status: 'ready', music: { url: '/l.mp3', name: 'x', duration_s: 45, bpm: 120, beats: [] }, ...(use ? { use } : {}) });
+const using = (status: 'wav' | 'stems') => readyTake({ cut_id: CUT_ID, status, at: '2026-12-02T12:00:00.000Z' });
+
+describe('Use this take: the WAV, then the vocals and instrumental stems (#160)', () => {
+	test('the WAV is downloaded with the yes (confirm), kept as a WAV and handed to the Music lane with the stems to come', async () => {
+		const { session, calls } = fakeSession();
+		const { deps: d, kept, types, fetched } = deps(session);
+		const step = await advanceUse(d, { take: using('wav'), request_id: REQUEST, n: 3, music: null });
+		expect(calls).toEqual([{ name: 'audio-download', args: { id: 'example-clip-1', confirm: true, format: 'wav' } }]);
+		expect(fetched).toEqual([wav.url]);
+		expect(kept).toEqual(['example--score-take-3.wav']);
+		expect(types).toEqual(['audio/wav']);
+		expect(step.take.use?.status).toBe('stems');
+		expect(step.music).toMatchObject({ url: '/api/projects/p/stored/example--score-take-3.wav', bpm: 120, suno: { clip_id: 'example-clip-1', request_id: REQUEST, stems: { status: 'pending' } } });
+	});
+
+	test('a WAV still being prepared, or a call past the time limit, waits and spends nothing more', async () => {
+		const { session } = fakeSession();
+		const slow: SunoSession = { ...session, downloadAudio: async () => { throw new SunoError('Suno: The operation was aborted due to timeout'); } };
+		const step = await advanceUse(deps(slow).deps, { take: using('wav'), request_id: REQUEST, n: 1, music: null });
+		expect(step.take.use?.status).toBe('wav');
+		expect(step.music).toBeUndefined();
+		const processing: SunoSession = { ...session, downloadAudio: async () => ({ status: 'processing' }) };
+		expect((await advanceUse(deps(processing).deps, { take: using('wav'), request_id: REQUEST, n: 1, music: null })).take.use?.status).toBe('wav');
+	});
+
+	test('the split is asked once with a key, read until it leaves pending, and take 1\'s vocals and instrumental are kept', async () => {
+		const placed: CutMusic = { url: '/w.wav', name: 'w', duration_s: 45, bpm: 120, beats: [], suno: { clip_id: 'example-clip-1', request_id: REQUEST, stems: { status: 'pending' } } };
+		const { session, calls } = fakeSession({ stems: [stemsPending, stemsComplete] });
+		const { deps: d, kept } = deps(session);
+		const first = await advanceUse(d, { take: using('stems'), request_id: REQUEST, n: 3, music: placed });
+		expect(calls.filter((call) => call.name === 'audio-stems-create')).toEqual([{ name: 'audio-stems-create', args: { id: 'example-clip-1', mode: 'two', key: `${REQUEST}:example-clip-1:stems-two` } }]);
+		expect(first.take.use?.status).toBe('stems');
+		expect(first.music?.suno?.stems).toEqual({ status: 'pending', group_id: 'example-stem-group' });
+
+		const second = await advanceUse(d, { take: first.take, request_id: REQUEST, n: 3, music: first.music! });
+		// The group is known now: no second split (and no second charge).
+		expect(calls.filter((call) => call.name === 'audio-stems-create')).toHaveLength(1);
+		expect(second.take.use?.status).toBe('done');
+		expect(second.music?.suno?.stems).toEqual({
+			status: 'ready', group_id: 'example-stem-group',
+			vocals: { clip_id: 'example-stem-vocals-1', url: '/api/projects/p/stored/example--score-take-3-vocals.mp3' },
+			instrumental: { clip_id: 'example-stem-instrumental-1', url: '/api/projects/p/stored/example--score-take-3-instrumental.mp3' }
+		});
+		expect(kept).toEqual(['example--score-take-3-vocals.mp3', 'example--score-take-3-instrumental.mp3']);
+		// The WAV stays the one song on the Music lane.
+		expect(second.music?.url).toBe('/w.wav');
+	});
+
+	test('a split Suno refuses leaves the WAV in, said plainly', async () => {
+		const placed: CutMusic = { url: '/w.wav', name: 'w', duration_s: 45, bpm: 120, beats: [], suno: { clip_id: 'example-clip-1', request_id: REQUEST } };
+		const { session } = fakeSession({ stemsCreate: () => { throw new SunoError('Suno audio-stems-create: insufficient_credits'); } });
+		const step = await advanceUse(deps(session).deps, { take: using('stems'), request_id: REQUEST, n: 1, music: placed });
+		expect(step.take.use).toMatchObject({ status: 'done', error: 'Suno audio-stems-create: insufficient_credits' });
+		expect(step.music).toMatchObject({ url: '/w.wav', suno: { stems: { status: 'failed' } } });
+	});
+
+	test('when the Music lane holds another song, no split is asked for', async () => {
+		const { session, calls } = fakeSession();
+		const other: CutMusic = { url: '/other.mp3', name: 'o', duration_s: 45, bpm: 90, beats: [] };
+		const step = await advanceUse(deps(session).deps, { take: using('stems'), request_id: REQUEST, n: 1, music: other });
+		expect(step.take.use?.status).toBe('done');
+		expect(calls).toEqual([]);
+	});
+
+	test('a take not being used asks Suno nothing', async () => {
+		const { session, calls } = fakeSession();
+		expect((await advanceUse(deps(session).deps, { take: readyTake(), request_id: REQUEST, n: 1, music: null })).take).toEqual(readyTake());
+		expect(calls).toEqual([]);
+	});
+
+	test('the stem group reply is read loosely: group id, status, each stem\'s clip, take and part', () => {
+		expect(stemsOf(stemsComplete).stems.filter((stem) => stem.take === 1)).toEqual([{ audio_id: 'example-stem-vocals-1', take: 1, part: 'vocals' }, { audio_id: 'example-stem-instrumental-1', take: 1, part: 'instrumental' }]);
+		expect(stemsOf(JSON.stringify(stemsCreated))).toMatchObject({ id: 'example-stem-group', status: 'pending' });
+		expect(stemsOf({ id: 'g', status: 'complete', stems: [{ id: 's', take: '2', type: 'Instrumental' }] }).stems).toEqual([{ audio_id: 's', take: 2, part: 'instrumental' }]);
 	});
 });
