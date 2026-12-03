@@ -7,6 +7,7 @@ import { readScreenState, screenContext } from '$lib/domain/screen-context';
 import { STAGES } from '$lib/domain/stages';
 import { steeringBrief } from '$lib/domain/live-steering';
 import { TALK_LEVEL_BRIEF } from '$lib/domain/heads-up';
+import { SCORE_VOICE_BRIEF } from '$lib/domain/score-voice';
 import { intentCost, type IntentUsage } from '$lib/domain/live-intent';
 import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import type { ConversationStore, Turn } from './conversation-store';
@@ -41,8 +42,8 @@ export const NO_STORY = 'This project is not in a connected series, so you have 
 export function liveInstructions(promptFile: string, fields: LiveFields): string {
 	const at = promptFile.indexOf('\n---\n');
 	const body = at >= 0 ? promptFile.slice(at + 5) : promptFile;
-	// Heads-up (#145): the talk level is a move too, handled by the app before the others.
-	const filled: Required<LiveFields> = { steering: `${steeringBrief()}\n${TALK_LEVEL_BRIEF}`, ...fields, story: fields.story || NO_STORY };
+	// Heads-up (#145) and Score by voice (#147): the talk level and the score moves are moves too, handled by the app before the others.
+	const filled: Required<LiveFields> = { steering: `${steeringBrief()}\n${TALK_LEVEL_BRIEF}\n${SCORE_VOICE_BRIEF}`, ...fields, story: fields.story || NO_STORY };
 	return body.replace(/\{\{(show|project|stage|screen_context|steering|story)\}\}/g, (_, key: keyof LiveFields) => filled[key]).trim() + '\n';
 }
 
