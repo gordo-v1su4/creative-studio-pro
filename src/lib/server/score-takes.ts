@@ -32,12 +32,17 @@ export class ScoreRequestError extends Error {}
  */
 export function instrumentalLyrics(text: string): string {
 	const out: string[] = [];
+	const bracket = (words: string) => { const clean = words.replace(/[\[\]]/g, '').replace(/^[\s:–—-]+|[\s:–—-]+$/g, '').trim(); if (clean) out.push(`[${clean}]`); };
 	for (const raw of text.split(/\r?\n/)) {
-		const line = raw.trim();
+		// Markdown the model wraps around the lyrics (code fences, bold, list dashes) never reaches Suno.
+		if (/^\s*(```|~~~)/.test(raw)) continue;
+		const line = raw.replace(/\*\*|__/g, '').replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim();
 		if (!line) { if (out.length && out.at(-1) !== '') out.push(''); continue; }
 		if (/^\[[^\[\]]*\]$/.test(line)) { out.push(line); continue; }
-		const words = line.replace(/[\[\]]/g, '').trim();
-		if (words) out.push(`[${words}]`);
+		// A tag with its direction on the same line ("[Drop] full hit", "[Outro]: [tail]"): tag, then direction under it.
+		const tagged = line.match(/^(\[[^\[\]]+\])\s*(.+)$/);
+		if (tagged) { out.push(tagged[1]); bracket(tagged[2]); continue; }
+		bracket(line);
 	}
 	while (out.at(-1) === '') out.pop();
 	return out.join('\n');
