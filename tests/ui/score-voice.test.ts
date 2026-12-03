@@ -87,7 +87,8 @@ test('a yes long after the question spends nothing', async () => {
 });
 
 test('revising by voice (#159): a note about the takes is a free rewrite; she says the change, then the price; only a yes sends', async () => {
-	const said = await scoreVoice.said("it's not trailer enough");
+	// The fast reader turns the note into a rewrite (2026-12-03); the panel's own run does the rest.
+	const said = await scoreVoice.run({ type: 'rewrite', note: "it's not trailer enough" });
 	expect(calls).toEqual(["rewrite:it's not trailer enough"]);
 	expect(said).toContain('were "dark synth, slow pulse" and are now "trailer percussion, braams, big build"');
 	expect(said).toContain('Say what changed in one plain sentence');
