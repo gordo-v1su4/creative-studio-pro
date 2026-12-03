@@ -246,7 +246,7 @@
 {#if scoring}<div class="scorepanel"><ScorePanel {project} {cut} {canScore} {onUpdated} onclose={() => (scoring = false)} /></div>{/if}
 
 {#key `${cut.cut_id}:${version}:${mixUrl ?? ''}`}
-	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} side={settings} lead={listToggle} />
+	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" levels={{ take: plan.layers.take, music: plan.layers.music }} facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} side={settings} lead={listToggle} />
 {/key}
 
 {#if detailsHost}

@@ -58,8 +58,13 @@
 	 * Keys: space pause · ←/→ one frame (shift: 10) · ↑/↓ previous/next clip ·
 	 * I / O set in / out · Esc close.
 	 */
-	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, side, lead, detailsHost = null, entry = $bindable(0), time = $bindable(0), startAt = null, onstarted }: {
+	let { project, onUpdated, source = { kind: 'selection' }, onclose, inline = false, lanes = 'edit', facts = '', actions, below, side, lead, detailsHost = null, entry = $bindable(0), time = $bindable(0), startAt = null, onstarted, levels }: {
 		project: Project; onUpdated: (project: Project) => void; source?: PlayerSource; onclose?: () => void;
+		/**
+		 * Sound's lane switches and faders, heard while playing (not only in the built mix): the takes' own sound and the
+		 * song. A level above 0 dB plays at full volume here; the built mix applies it. Ignored while a built mix plays.
+		 */
+		levels?: { take?: LaneLevel; music?: LaneLevel };
 		/**
 		 * Drawn in the work area as a step of the Cut stage rather than over the page (slice 7): it opens paused,
 		 * Esc does not close it, and the selected entry's details go to the dock (detailsHost).
@@ -100,6 +105,7 @@
 	let previewObjectUrl = '';
 	const LOOK_AHEAD = 3;
 	type Voice = { audio: HTMLAudioElement; src: string; target: number; objectUrl: string };
+	type LaneLevel = { mute: boolean; gain_db: number };
 	const voices = new Map<string, Voice>();
 	/** id is the beat for a selection, the cut entry for a cut. */
 	type Clip = TimelineClip & {
@@ -168,14 +174,25 @@
 	let songOn = $state(true);
 	/** Live chat 14: all sound off (the takes' own and the song or mix), on screen as the Mute key; kept per player. */
 	let muted = $state(false);
-	$effect(() => { const off = muted; for (const voice of voices.values()) voice.audio.muted = off; if (song) song.muted = off; });
+	/** A lane's On and fader as a volume: 0 when off, else its level (capped at full: an element can't play louder). */
+	const laneVolume = (level: LaneLevel | undefined) => (!level ? 1 : level.mute ? 0 : Math.min(1, 10 ** (level.gain_db / 20)));
 	const mixUrl = $derived(source.kind === 'cut' ? source.mixUrl : undefined);
+	const takeVolume = $derived(mixUrl ? 1 : laneVolume(levels?.take));
+	const songVolume = $derived(mixUrl ? 1 : laneVolume(levels?.music));
+	/** A take's voice at the take lane's level (and the Mute key). */
+	function voiceLevel(audio: HTMLAudioElement) { untrack(() => { audio.muted = muted || takeVolume === 0; audio.volume = takeVolume; }); }
+	$effect(() => {
+		const off = muted, take = takeVolume, music = songVolume;
+		for (const voice of voices.values()) { voice.audio.muted = off || take === 0; voice.audio.volume = take; }
+		if (song) { song.muted = off || music === 0; song.volume = music; }
+	});
 	$effect(() => {
 		const url = mixUrl ?? cut?.music?.url;
 		if (!url) return;
 		const audio = new Audio(url);
 		audio.preload = 'auto';
-		audio.muted = untrack(() => muted);
+		audio.muted = untrack(() => muted || songVolume === 0);
+		audio.volume = untrack(() => songVolume);
 		song = audio;
 		untrack(() => syncSong(!paused && !scrubbing && !buffering));
 		return () => { audio.pause(); audio.removeAttribute('src'); audio.load(); if (song === audio) song = null; };
@@ -235,7 +252,7 @@
 			if (voice) releaseVoice(voice);
 			const audio = new Audio();
 			audio.preload = 'auto';
-			audio.muted = muted;
+			voiceLevel(audio);
 			const staged: Voice = { audio, src: clip.src, target: NaN, objectUrl: '' };
 			audio.addEventListener('loadedmetadata', () => {
 				if (Number.isFinite(staged.target)) seekVoice(staged);

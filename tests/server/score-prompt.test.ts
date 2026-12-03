@@ -28,4 +28,19 @@ describe('score prompt (V1S-378)', () => {
 		expect(asked[0]).toContain('GHOSTSUNO');
 		expect(asked[3]).toContain('names in a Suno field: Kai');
 	});
+
+	test('a trailer is scored as a trailer, and Write again carries the note and the last version', async () => {
+		const asked: string[] = [];
+		const client: AgentModelClient = { choice: { provider: 'kimi', model: 'k3' } as never, generate: async ({ prompt }) => { asked.push(prompt); return JSON.stringify(fields); } };
+		const trailer = { ...project, title: 'TR120 — One-Minute Trailer (music video)' } as Project;
+		const previous = { title: fields.cue, styles: fields.styles, lyrics: fields.lyrics, exclude: fields.exclude };
+		await scorePrompt(client, trailer, CUT, { note: 'Not a trailer song: no movement, too many stops', previous });
+		expect(asked[0]).toContain('a trailer for a film or series');
+		expect(asked[0]).toContain('may run a few seconds past the cut');
+		expect(asked[0]).toContain('THE LAST VERSION:\nTitle: Teaser cue, dread, 7 s');
+		expect(asked[0]).toContain('THE OPERATOR LISTENED TO IT AND SAYS: Not a trailer song: no movement, too many stops');
+		await scorePrompt(client, project, CUT);
+		expect(asked[1]).not.toContain('a trailer for a film or series');
+		expect(asked[1]).not.toContain('THE LAST VERSION');
+	});
 });
