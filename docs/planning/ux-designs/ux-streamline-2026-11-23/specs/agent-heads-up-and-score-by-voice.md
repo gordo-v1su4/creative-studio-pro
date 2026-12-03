@@ -20,9 +20,20 @@ Grilled with the operator on 2026-12-01/02 (Q1–Q17), after Score 2 went live o
 **Heads-up.** When a fixed rule fires, the Agent mark in the bar comes on (lit, no pulse, no glow), the word
 "Agent" gets one soft shimmer sweep (about 1.5 s; one more if it is still unopened a few minutes later), and the hint
 next to it becomes the heads-up's short line ("Agent · Both score takes are ready"); with more than one waiting it
-reads "Agent · 2 heads-ups". Clicking the bar opens the chat, where each heads-up is an Agent message with one action
-button and **Not now**. Opening it marks it seen. A heads-up whose reason is gone (the takes were heard, the score was
-written) drops away by itself. When live chat is on, the voice says the line at the next quiet moment: never during
+reads "Agent · 2 heads-ups". **Nothing opens by itself: no pop-ups, no toasts, no panel unfolding** (Q18). The bar line
+carries the answer itself (Q19): the one action ("Hear them"), **I'll do it** (clears it, and that kind of offer is not
+made again this session; Q21) and **×**. Clicking the bar opens the chat, where the same heads-up is an Agent message
+with the same three choices. Opening it marks it seen. A heads-up whose reason is gone (the takes were heard, the score
+was written) drops away by itself.
+
+**How much it talks** (Q20), from a small menu on the Agent mark or by voice ("be quiet", "only when I ask"), kept until
+changed:
+- **On**: heads-ups show, and are spoken when live chat is on.
+- **Quiet**: heads-ups collect (the mark comes on, the count shows), but no line, no shimmer, no voice.
+- **Only when I ask**: no heads-ups; it answers only when spoken to.
+
+**Detached chat** (Q22): the chat docks as a collapsible side panel that never covers the picture, with a **Pop out**
+button that moves it to its own small browser window (for a second monitor). Voice works either way. When live chat is on, the voice says the line at the next quiet moment: never during
 playback, recording, or while the operator is talking. Rules decide when; the Agent model only words the line.
 The Agent only suggests: anything that spends credits or changes real data still waits for a yes.
 
@@ -61,19 +72,24 @@ for take 2" instead of pretending.
 12. As the operator, I want to open, rewrite, play and choose score takes by voice, so that I can keep my eyes on the cut.
 13. As the operator, I want every paid voice move to say its price and wait for my yes.
 14. As the operator, I want each UI change to work at 375 px as well as 1440 px.
+15. As the operator, I want nothing to pop up or unfold on its own, so that my work area stays mine.
+16. As the operator, I want to act on or dismiss a heads-up from the bar line, so that I rarely need the chat.
+17. As the operator, I want On, Quiet and Only when I ask, by menu or by voice, so that I decide how much it talks.
+18. As the operator, I want "I'll do it" to stop that kind of offer for the session, so that it learns I prefer to do it myself.
+19. As the operator, I want the chat docked beside the picture and able to pop out to its own window, so that it never covers the cut.
 
 ## Tickets (in order)
 
-1. **Heads-up** (#145, V1S-615): the mark, shimmer, line, chat message with one action and Not now, stale drop-away, spoken line when
+1. **Heads-up** (#145, V1S-615): the mark, shimmer, line with action, I'll do it and × in the bar (no pop-ups), On / Quiet / Only when I ask, stale drop-away, spoken line when
    live chat is on; rules 1–4.
 2. **Score listening** (#146, V1S-616): Play / Play against the cut, download credits left on Use this take, exact-length request
    (ADR 0018 amended).
 3. **Score by voice** (#147, V1S-617): the spoken moves above, building on 2. Blocked by 2.
+4. **Detached chat** (#150, V1S-618): docked collapsible side panel and a Pop out window (Q22).
 
 ## Out of Scope
 
 - Heads-ups that watch behaviour (repeated rewrites, stuck on a step) or inspect takes for defects.
-- A per-project switch for heads-ups.
 - Playing an undownloaded take from the app (Suno's player only).
 
 ## Already done in this thread (not tickets)
