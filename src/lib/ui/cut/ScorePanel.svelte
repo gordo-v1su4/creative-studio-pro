@@ -323,7 +323,9 @@
 	.warn { color: #ffb86b; }
 	.hint { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font-size: 11.5px; }
 	.said { margin: 0; color: #ff7a6b; font: 10.5px var(--font-mono); overflow-wrap: anywhere; }
-	.takes { display: flex; flex-direction: column; gap: 4px; }
+	/* About the newest two takes show; the rest scroll inside the list, so Ask again and the fields stay in reach
+	   (operator, 2026-12-03). */
+	.takes { display: flex; flex-direction: column; gap: 4px; max-height: 330px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 	.newreq { margin: 6px 0 0; overflow: hidden; text-overflow: ellipsis; }
 	/* A request's line over its takes; it wraps at 375 px instead of running off the panel (#146 note). */
 	.req { margin: 2px 0 0; overflow-wrap: anywhere; white-space: normal; font-size: 11px; }
