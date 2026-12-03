@@ -361,7 +361,7 @@
 					<i class={['tick', tick.label && 'major']} style:left={`${x}px`}></i>
 					{#if tick.label}<span class="fr" style:left={`${x + 3}px`}>{tick.frame}</span>{/if}
 				{/each}
-				<!-- Held inside the ruler at either end, so the whole tab shows at 0 and at the last frame. -->
+				<!-- Held inside the ruler at either end, so the whole tab shows at 0 and at the last frame; the line below is held the same way, so the tab never slides off it (operator, 2026-12-02). -->
 				<b class="tab" style:left={`clamp(4.5px, ${headTime * scale}px, calc(100% - 4.5px))`}></b>
 			</div>
 			{#if markerLane}{@render markerLane({ scale, total, scrollX })}{/if}
@@ -441,7 +441,7 @@
 				<div class="wav" aria-label="Sound effects lane"><span class="say" style:left={`${scrollX + 6}px`}>Sound effects · none yet</span></div>
 			{/if}
 			<!-- Playhead -->
-			<b class="head" style:left={`${headTime * scale}px`}></b>
+			<b class="head" style:left={`clamp(4.5px, ${headTime * scale}px, calc(100% - 4.5px))`}></b>
 		</div>
 
 		</div>
@@ -500,7 +500,7 @@
 	.tick.major { height: 8px; background: oklch(.46 .004 70); }
 	.fr { position: absolute; top: 1px; color: var(--color-ink-3); font: 9px/1.2 var(--font-mono); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; }
 	/* The playhead's handle in the ruler: an amber tab, pointed at the bottom, over the 2px line. */
-	.tab { position: absolute; top: 0; z-index: 6; width: 9px; height: 12px; margin-left: -4.5px; border-radius: 2px 2px 0 0; background: var(--color-amber); opacity: 0.7; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); pointer-events: none; }
+	.tab { position: absolute; top: 0; z-index: 6; width: 9px; height: 12px; margin-left: -4.5px; border-radius: 2px 2px 0 0; background: var(--color-amber); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); pointer-events: none; }
 	/* Alt held: every lane scrubs, so every lane shows the scrub cursor. */
 	.lanes.alt, .lanes.alt :global(*) { cursor: ew-resize !important; }
 	.wav { position: relative; height: 80px; overflow: hidden; border-radius: 2px; background: oklch(.155 .002 70); pointer-events: none; }
