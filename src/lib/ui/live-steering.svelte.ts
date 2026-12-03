@@ -257,6 +257,13 @@ class LiveSteering {
 		}
 	}
 
+	/** Opens a work area (Score by voice, #147: Sound); false when the project page is not on screen. */
+	openView(tab: WorkspaceTab): boolean {
+		if (!this.handlers.view) return false;
+		this.handlers.view(tab);
+		return true;
+	}
+
 	/** Opens the shot in the viewer (a heads-up's Show it, #145); false when the Shots grid did not open. */
 	showShot(cardId: string): Promise<boolean> { return this.openShot(cardId); }
 

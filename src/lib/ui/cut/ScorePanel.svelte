@@ -12,6 +12,7 @@
 	import { cutLength } from '$lib/domain/cuts';
 	import { SCORE_REQUEST_CREDITS } from '$lib/domain/score';
 	import AudioPlayer from '$lib/ui/controls/AudioPlayer.svelte';
+	import { scoreVoice } from './score-voice.svelte';
 
 	let { project, cut, canScore, downloadCredits = null, listening = null, onlisten, ondownloadcredits, onUpdated, onclose }: {
 		project: Project; cut: Cut;
@@ -90,14 +91,15 @@
 
 	const making = $derived(request?.status === 'making');
 	/** Spends credits: only from this click, at the price on the button. */
-	async function send() {
-		if (!quote?.can_score || making) return;
+	async function send(): Promise<true | string> {
+		if (!quote?.can_score || making || sending) return 'Suno cannot take a request right now.';
 		sending = true; error = null;
 		try {
 			const body = await answer(await post(`/api/projects/${project.project_id}/score/takes`, { cut_id: cut.cut_id, request_id: requestId, fields, price_credits: quote.price_credits }), 'Suno did not take the request');
 			requestId = newId();
 			onUpdated(body.data as Project);
-		} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+			return true;
+		} catch (cause) { return (error = cause instanceof Error ? cause.message : String(cause)); }
 		finally { sending = false; }
 	}
 
@@ -120,13 +122,16 @@
 
 	let approving = $state<string | null>(null);
 	/** Spends one download credit: only from this click. */
-	async function approveDownload(clipId: string) {
+	async function approveDownload(clipId: string): Promise<true | string> {
+		if (approving !== null) return 'A take is already downloading.';
+		if (downloadCredits === 0) return 'No download credits are left this month.';
 		approving = clipId; error = null;
 		try {
 			const body = await answer(await post(`/api/projects/${project.project_id}/score/takes/download`, { clip_id: clipId }), 'Suno did not download the take');
 			if (body.data) onUpdated(body.data as Project);
 			void recount();
-		} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+			return true;
+		} catch (cause) { return (error = cause instanceof Error ? cause.message : String(cause)); }
 		finally { approving = null; }
 	}
 	/** Reads Suno's download credits again (read only), so the next Use this take shows what is left. */
@@ -137,6 +142,25 @@
 			ondownloadcredits?.(data?.state === 'connected' ? data.account?.download_credits ?? null : null);
 		} catch { /* the count stays as it was; the Suno line reads it again on its next load */ }
 	}
+	/**
+	 * Score by voice (#147): the voice runs these same functions, the ones the buttons call. Ask Suno and Use this take
+	 * reach them only after the spoken yes to their price (ui/cut/score-voice).
+	 */
+	let players = $state<Record<string, { play: () => void } | undefined>>({});
+	const takeAt = (n: number) => request?.takes[n - 1] ?? null;
+	$effect(() => scoreVoice.provide({
+		screen: () => ({
+			filled, making,
+			ask: !canScore ? { price_credits: SCORE_REQUEST_CREDITS, credits_left: null, can: false, reason: 'Suno is not connected with score requests allowed. Connect it on the Score line first.' } : quote ? { price_credits: quote.price_credits, credits_left: quote.credits, can: quote.can_score, reason: quote.reason } : null,
+			download_credits: downloadCredits,
+			takes: (request?.takes ?? []).map((take) => ({ status: take.status === 'ready' && !take.music ? 'failed' : take.status }))
+		}),
+		rewrite: async (text) => { note = text; await write(); return error ?? true; },
+		play: (n) => { const take = takeAt(n); if (take) players[take.clip_id]?.play(); },
+		listen: (n) => { const take = takeAt(n); if (take?.music) onlisten?.({ clip_id: take.clip_id, music: take.music }); },
+		ask: () => send(),
+		use: (n) => { const take = takeAt(n); return take ? approveDownload(take.clip_id) : Promise.resolve(`There is no take ${n}.`); }
+	}));
 	const creditLine = $derived(downloadCredits === null ? '1 download credit · Suno did not say how many are left' : `1 download credit · ${credits(downloadCredits)} left this month`);
 
 	const sentCut = $derived(request ? project.production.cuts?.find((entry) => entry.cut_id === request.cut_id)?.name ?? 'a cut no longer here' : '');
@@ -188,7 +212,7 @@
 					<p class="tname"><span>Take {i + 1}</span>{#if take.title}<span class="dim" title={take.title}>{take.title}</span>{/if}</p>
 					{#if take.status === 'ready' && take.music}
 						{@const music = take.music}
-						<AudioPlayer src={music.url} label={`Score take ${i + 1}`} />
+						<AudioPlayer bind:this={players[take.clip_id]} src={music.url} label={`Score take ${i + 1}`} />
 						<div class="row">
 							{#if listening === take.clip_id}
 								<button type="button" class="key on" onclick={() => onlisten?.(null)} title="Stop the listen: the cut's own song and lanes are back as they were">Stop</button>

@@ -1,0 +1,137 @@
+/**
+ * Score by voice (#147 / V1S-617): the spoken score moves, what each one does with the Score panel as it stands, and
+ * the spoken yes a paid move waits for. Pure: the browser end (`ui/cut/score-voice.svelte.ts`) runs the panel's own
+ * functions, the ones its buttons call.
+ *
+ * "open the score", "rewrite the score: <note>" (free), "play take 1" (just the music), "play take 1 against the cut",
+ * and the two that spend: "ask Suno" (Suno credits) and "use take 2" (a download credit). Those say the price and run
+ * only on a spoken yes to that same question. "Play take N" and "use take N" are score moves only while the Score panel
+ * is open (or said as "score take N"); otherwise they stay the viewer's takes.
+ */
+
+export type ScoreMove =
+	| { type: 'open' }
+	| { type: 'rewrite'; note: string }
+	| { type: 'play'; take: number; against_cut: boolean }
+	| { type: 'ask_suno' }
+	| { type: 'use'; take: number };
+
+/** What the Score panel shows, read when a move is checked. */
+export type ScoreScreen = {
+	/** Suno's fields are written (styles and lyrics), so a request can go. */
+	filled: boolean;
+	/** Suno is making the latest request's takes. */
+	making: boolean;
+	/** The priced request, once the panel has the quote; null while it is being checked. */
+	ask: { price_credits: number; credits_left: number | null; can: boolean; reason: string | null } | null;
+	/** Download credits left this month; null when Suno did not say. */
+	download_credits: number | null;
+	/** The latest request's takes, in order (take 1 first). */
+	takes: { status: 'ready' | 'making' | 'needs_download_credit' | 'failed' }[];
+};
+
+export type ScorePlan =
+	| { kind: 'do' }
+	| { kind: 'ask'; question: string }
+	| { kind: 'refuse'; say: string };
+
+/** A paid move waiting for its yes. */
+export type ScorePending = { move: Extract<ScoreMove, { type: 'ask_suno' | 'use' }>; question: string; at: number };
+
+/** How long a price question waits for its answer. */
+export const SCORE_YES_WAIT_MS = 120_000;
+
+const NUMBER: Record<string, number> = { '1': 1, one: 1, first: 1, '2': 2, two: 2, second: 2, to: 2, too: 2 };
+const TAKE = String.raw`(?:the )?(?:(?:score )?take (1|2|one|two|to|too)|(first|second) (?:score )?take)`;
+
+function said(text: string): string {
+	return ` ${text.toLowerCase()} `.replace(/[‘’]/g, "'").replace(/[^a-z0-9': ]+/g, ' ').replace(/\s+/g, ' ').trim()
+		.replace(/^(?:(?:ok(?:ay)?|hey|agent|please|so|now|alright|right|can you|could you|let's|lets|let me) )+/, '')
+		.replace(/ please$/, '');
+}
+
+/** The score move in the words, or null. `panel`: the Score panel is open, so "take 2" means a score take. */
+export function scoreMoveSaid(text: string, context: { panel: boolean }): ScoreMove | null {
+	const words = said(text);
+	if (!words) return null;
+	if (/^(?:open|show(?: me)?|pull up|bring up|go to|get)(?: up)? (?:the )?score(?: (?:panel|takes))?$|^(?:the )?score (?:panel|takes)$/.test(words)) return { type: 'open' };
+	// The note keeps its own words (the punctuation too), so it is read from the original text after the opener.
+	const rewrite = /^\s*(?:(?:ok(?:ay)?|hey|agent|please|so|now)[,\s]+)*(?:re-?write|write) (?:the )?score(?: again)?(?:\s*(?:[:,\-–—]|with|and make it|so (?:that )?it)\s*(.*))?$/is.exec(text.trim());
+	if (rewrite) return { type: 'rewrite', note: (rewrite[1] ?? '').trim() };
+	if (/^(?:ask|send it to|send (?:the score |it )?to|go to) suno$|^ask suno (?:for (?:the )?(?:takes|two takes|a score))$/.test(words)) return { type: 'ask_suno' };
+	const scoreSaid = /\bscore take\b|\btake \w+ of the score\b/.test(words);
+	let m: RegExpExecArray | null;
+	if ((m = new RegExp(`^(?:play|hear|let me hear|listen to) ${TAKE}(?: of the score)? (?:against|with|over|under|on) (?:the )?(?:cut|picture|pictures|edit)$`).exec(words))) return { type: 'play', take: NUMBER[m[1] ?? m[2]], against_cut: true };
+	if (!context.panel && !scoreSaid) return null;
+	if ((m = new RegExp(`^(?:play|hear|let me hear|listen to) ${TAKE}(?: of the score)?(?: on its own| alone| by itself)?$`).exec(words))) return { type: 'play', take: NUMBER[m[1] ?? m[2]], against_cut: false };
+	if ((m = new RegExp(`^(?:use|download|bring in|keep) ${TAKE}(?: of the score)?$`).exec(words))) return { type: 'use', take: NUMBER[m[1] ?? m[2]] };
+	return null;
+}
+
+const left = (n: number) => n.toLocaleString('en-US');
+
+/** What the move does with the panel as it is: done at once, asked first (it spends), or refused with why. */
+export function planScoreMove(move: ScoreMove, screen: ScoreScreen): ScorePlan {
+	switch (move.type) {
+		case 'open': case 'rewrite':
+			return { kind: 'do' };
+		case 'play': {
+			const take = screen.takes[move.take - 1];
+			if (!take) return { kind: 'refuse', say: `There is no take ${move.take} yet.` };
+			if (take.status === 'making') return { kind: 'refuse', say: `Take ${move.take} is still being made.` };
+			if (take.status === 'failed') return { kind: 'refuse', say: `Suno could not make take ${move.take}.` };
+			if (take.status === 'needs_download_credit') return { kind: 'refuse', say: `Click play on Suno's player for take ${move.take}.${move.against_cut ? ' To hear it against the cut, use it first.' : ''}` };
+			return { kind: 'do' };
+		}
+		case 'use': {
+			const take = screen.takes[move.take - 1];
+			if (!take) return { kind: 'refuse', say: `There is no take ${move.take} yet.` };
+			if (take.status === 'ready') return { kind: 'refuse', say: `Take ${move.take} is already in the studio.` };
+			if (take.status === 'making') return { kind: 'refuse', say: `Take ${move.take} is still being made.` };
+			if (take.status === 'failed') return { kind: 'refuse', say: `Suno could not make take ${move.take}.` };
+			if (screen.download_credits === 0) return { kind: 'refuse', say: 'No download credits are left this month.' };
+			const price = screen.download_credits === null ? "That's 1 of your download credits; Suno didn't say how many are left." : `That's 1 of your download credits, ${left(screen.download_credits)} left this month.`;
+			return { kind: 'ask', question: `${price} Use take ${move.take}?` };
+		}
+		case 'ask_suno': {
+			if (screen.making) return { kind: 'refuse', say: 'Suno is still making the last two takes.' };
+			if (!screen.filled) return { kind: 'refuse', say: "The score isn't written yet. Say rewrite the score first." };
+			if (!screen.ask) return { kind: 'refuse', say: "The price isn't in yet. Ask again in a moment." };
+			if (!screen.ask.can) return { kind: 'refuse', say: screen.ask.reason ?? 'Suno cannot take a request right now.' };
+			const credits = screen.ask.credits_left === null ? '' : `, ${left(screen.ask.credits_left)} left`;
+			return { kind: 'ask', question: `That's ${screen.ask.price_credits} credits for two takes${credits}. Ask Suno?` };
+		}
+	}
+}
+
+/** A yes or a no to a price question, or null (other words: the question is dropped and they are read as usual). */
+export function confirmSaid(text: string): 'yes' | 'no' | null {
+	const words = said(text).replace(/ (?:thanks|thank you)$/, '');
+	if (/^(?:yes|yeah|yep|yup|yes yes|sure|ok|okay|do it|go ahead|go for it|confirm|confirmed|please do|that's fine|fine|use it|send it|ask them|spend it)(?: (?:do it|go ahead|use it|send it|please))*$/.test(words)) return 'yes';
+	if (/^(?:no|nope|nah|cancel|cancel that|not now|not yet|don't|do not|never mind|nevermind|forget it|stop|wait|hold on|leave it)(?: (?:thanks|for now|don't))*$/.test(words)) return 'no';
+	return null;
+}
+
+/**
+ * The yes, checked against the panel as it is now: the move runs only if asking again would put the same question
+ * (same take, same price, same count). Otherwise the new question is asked, or why it can't run is said.
+ */
+export function scoreYes(pending: ScorePending, screen: ScoreScreen, now: number): ScorePlan | { kind: 'run' } | { kind: 'stale' } {
+	if (now - pending.at > SCORE_YES_WAIT_MS) return { kind: 'stale' };
+	const plan = planScoreMove(pending.move, screen);
+	if (plan.kind === 'ask' && plan.question === pending.question) return { kind: 'run' };
+	return plan;
+}
+
+/** The voice's instructions for a price question: say it word for word, then wait. */
+export function scoreAskCommentary(question: string): string {
+	return `Ask the operator exactly this, word for word, and wait: "${question}" Nothing is spent until they say yes; hand their yes or no over like any move.`;
+}
+
+/** The voice's words once a score move is done or refused. */
+export function scoreDoneCommentary(said: string, ok: boolean): string {
+	return ok ? `The app did it: ${said} Say so in a few words.` : `The app did not do it: ${said} Say that in a few words.`;
+}
+
+/** The score moves, listed with the voice's other moves (`{{steering}}` in `prompts/live-chat.md`). */
+export const SCORE_VOICE_BRIEF = '- score: The Score panel on Cut → Sound: "open the score", "rewrite the score: <note>" (free), "play take 1" (just the music), "play take 1 against the cut", "ask Suno" and "use take 2". Hand each over like any move. Ask Suno and Use take spend credits: the app gives you a price question to say word for word; then hand over the operator\'s yes or no too. Never say anything was spent unless the app says so.';

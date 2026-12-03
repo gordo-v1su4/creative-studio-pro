@@ -24,6 +24,11 @@
 		else audio.pause();
 	}
 
+	/** Plays from where it is (Score by voice, #147: "play take 1"). */
+	export function play() {
+		if (audio?.paused) void audio.play().catch(() => (paused = true));
+	}
+
 	function commit() {
 		if (audio) audio.currentTime = seekTo;
 		seeking = false;
