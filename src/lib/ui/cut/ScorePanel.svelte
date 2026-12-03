@@ -268,7 +268,7 @@
 					{#if take.status !== 'failed' && take.status !== 'making'}
 						<!-- Suno's own preview card on every take (#160): Take 1 used to show only our plain player because it had
 						     downloaded free. Sandboxed without pop-ups: its title, cover and logo would open suno.com in a new window. -->
-						<iframe class="card" src={`https://suno.com/embed/${encodeURIComponent(take.clip_id)}`} title={`Take ${entry.n} on Suno`} loading="lazy" allow="autoplay; encrypted-media" sandbox="allow-scripts allow-same-origin"></iframe>
+						<div class="cardbox"><iframe class="card" src={`https://suno.com/embed/${encodeURIComponent(take.clip_id)}`} title={`Take ${entry.n} on Suno`} loading="lazy" allow="autoplay; encrypted-media" sandbox="allow-scripts allow-same-origin"></iframe></div>
 					{/if}
 				</div>
 			{/each}
@@ -346,7 +346,9 @@
 	.yes .said { flex-basis: 100%; }
 	.yes, .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-radius: 5px; background: rgb(255 255 255 / 0.06); padding: 6px 8px; }
 	.offer { color: var(--color-ink-2); font-size: 11.5px; }
-	/* Suno's card is a fixed 132px layout: it never shrinks in a long list (squeezed to ~70px it crops its play button,
-	   seen 2026-12-03), and its bright blue and pink are muted into the studio's dark. */
-	.card { display: block; flex: none; width: 100%; height: 132px; border: 0; border-radius: 5px; background: rgb(0 0 0 / 0.3); filter: saturate(.3) brightness(.85) contrast(1.05); }
+	/* Suno's card is a fixed 132px layout that crops when shorter, so it is laid out at twice the width and drawn at half
+	   scale: a 66px card with everything in it (operator, 2026-12-03: half as big). It never shrinks in a long list,
+	   and its bright blue and pink are muted into the studio's dark. */
+	.cardbox { flex: none; height: 66px; overflow: hidden; border-radius: 5px; }
+	.card { display: block; width: 200%; height: 132px; border: 0; background: rgb(0 0 0 / 0.3); transform: scale(.5); transform-origin: 0 0; filter: saturate(.3) brightness(.85) contrast(1.05); }
 </style>
