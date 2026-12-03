@@ -184,7 +184,7 @@
 						{/each}
 					</div>
 				{/if}
-				<b class="head" style:left={pct(lane.time, lane.total)}></b>
+				<b class="head" style:left={pct(lane.time, lane.total)} style:--hue={HUES[layer.key][0]}></b>
 				</div>
 				{#if layer.key === 'music' && audition}<span class="cp empty listen">Listening · {audition.music.name}</span>{/if}
 				{#if layer.key === 'music' && !(heardSong && songPeaks?.length)}<span class="cp empty">{heardSong ? 'Reading the song…' : 'No song · attach one in Picture'}</span>{/if}
@@ -322,7 +322,8 @@
 	.fx { position: absolute; inset: 0; pointer-events: none; }
 	.fx i { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -1px; background: var(--color-graphite-500); }
 	.fx i.suggested { background: #6d5bd0; }
-	.head { position: absolute; top: -2px; bottom: -2px; z-index: 2; width: 3px; margin-left: -1px; background: oklch(.952 .004 70); pointer-events: none; }
+	/* The playhead in each lane is the lane's own colour at half strength, screened over the wave: it reads strongly over sound and faintly over silence, like a scan (operator, 2026-12-02; was a white bar). */
+	.head { position: absolute; top: -2px; bottom: -2px; z-index: 2; width: 3px; margin-left: -1px; background: oklch(.8 .13 var(--hue) / .5); mix-blend-mode: screen; pointer-events: none; }
 	/* A slider is a tall rectangle on a fine groove (DESIGN.md rule 8). */
 	.gain { width: 100%; min-width: 36px; height: 22px; margin: 0; appearance: none; -webkit-appearance: none; background: linear-gradient(var(--color-graphite-400), var(--color-graphite-400)) 0 50% / var(--at) 3px no-repeat, linear-gradient(oklch(.274 .004 70), oklch(.274 .004 70)) 0 50% / 100% 3px no-repeat; cursor: ew-resize; }
 	.gain::-webkit-slider-thumb { width: 2px; height: 13px; appearance: none; -webkit-appearance: none; border-radius: 0; background: oklch(.952 .004 70); }
