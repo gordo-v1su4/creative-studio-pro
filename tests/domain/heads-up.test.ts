@@ -147,6 +147,12 @@ describe('the voice', () => {
 		expect(text).toContain('in one short sentence of your own');
 		expect(text).toContain('unless they say yes');
 	});
+	test('score takes back (#159): offer to play them, then ask how they feel; a note is a free rewrite, the price comes after', () => {
+		const text = headsUpCommentary({ id: 'a', kind: 'score_takes', line: 'Both score takes are ready', action: { label: 'Hear them', move: { type: 'score', cut_id: 'c1', version: null } }, at: T0 });
+		expect(text).toContain('ask how they feel');
+		expect(text).toContain('for free');
+		expect(text.indexOf('say the change in a sentence')).toBeLessThan(text.indexOf('price question'));
+	});
 	test('the spoken levels', () => {
 		expect(talkLevelSaid('Be quiet.')).toBe('quiet');
 		expect(talkLevelSaid('okay, keep quiet')).toBe('quiet');

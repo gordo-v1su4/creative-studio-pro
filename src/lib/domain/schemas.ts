@@ -482,6 +482,9 @@ export const cutVersionSchema = z.object({
 });
 export type CutVersion = z.infer<typeof cutVersionSchema>;
 
+/** One Suno stem kept with a used score take (#160): the stem's own clip, and its file in the studio store once fetched. */
+export const scoreStemSchema = z.object({ clip_id: z.string().min(1).max(200), url: z.string().min(1).max(2000).optional() });
+
 /** A song attached to a cut: it plays from the cut's start, with its beat grid computed on attach. */
 export const cutMusicSchema = z.object({
 	url: z.string().min(1).max(2000),
@@ -501,6 +504,21 @@ export const cutMusicSchema = z.object({
 		job_id: z.string().max(200).optional(),
 		error: z.string().max(500).optional(),
 		at: rfc3339Schema
+	}).optional(),
+	/**
+	 * A score take used from Suno (#160): its clip, and Suno's vocals and instrumental stems ("two" mode) kept with the
+	 * song. The Music lane still plays one file (the WAV); the stems are never lanes, the Music clip's mark plays them.
+	 */
+	suno: z.object({
+		clip_id: z.string().min(1).max(200),
+		request_id: idSchema,
+		stems: z.object({
+			status: z.enum(['pending', 'ready', 'partial', 'failed']),
+			group_id: z.string().max(200).optional(),
+			vocals: scoreStemSchema.optional(),
+			instrumental: scoreStemSchema.optional(),
+			error: z.string().max(500).optional()
+		}).optional()
 	}).optional()
 });
 export type CutMusic = z.infer<typeof cutMusicSchema>;
@@ -514,8 +532,21 @@ export const scoreTakeSchema = z.object({
 	clip_id: z.string().min(1).max(200),
 	title: z.string().max(300).default(''),
 	status: z.enum(['making', 'ready', 'failed', 'needs_download_credit']),
+	/** The listening copy (Play, Play against the cut): an MP3 kept in the studio store, with its beat grid. */
 	music: cutMusicSchema.optional(),
-	error: z.string().max(500).optional()
+	error: z.string().max(500).optional(),
+	/**
+	 * Use this take (#160), after the operator's yes: `wav` while Suno's WAV is fetched, `stems` while the vocals and
+	 * instrumental split runs, then `done` (the WAV on the cut's Music lane) or `failed`. `clear_asked` once the
+	 * operator has answered the one offer to clear the other takes.
+	 */
+	use: z.object({
+		cut_id: idSchema,
+		status: z.enum(['wav', 'stems', 'done', 'failed']),
+		at: rfc3339Schema,
+		error: z.string().max(500).optional(),
+		clear_asked: z.boolean().optional()
+	}).optional()
 });
 export type ScoreTake = z.infer<typeof scoreTakeSchema>;
 
@@ -691,6 +722,8 @@ export const productionStateSchema = z.object({
 	score: cutMusicSchema.optional(),
 	/** The latest score request to Suno and its score takes (#131); set only by set_score_request. */
 	score_request: scoreRequestSchema.optional(),
+	/** Every earlier score request, oldest first, kept until the operator clears them (#160); set only by set_score_request. */
+	score_history: z.array(scoreRequestSchema).max(200).optional(),
 	/** Generations sent from beats; a completed one points at the take it became. */
 	generations: z.array(generationSchema).max(1000).optional(),
 	/** Stills sent after approval (V1S-373), newest last. */
@@ -1405,7 +1438,11 @@ export const setScoreRequestCommandSchema = z.object({
 	command: z.literal('set_score_request'),
 	project_id: idSchema,
 	expected_version: z.number().int().nonnegative(),
-	request: scoreRequestSchema.nullable()
+	request: scoreRequestSchema.nullable(),
+	/** The earlier requests as they now stand (clearing takes, a used take's progress); kept as they are when absent. */
+	history: z.array(scoreRequestSchema).max(200).optional(),
+	/** A used take's song placed on (or updated on) a cut's Music lane in the same change (#160). */
+	cut_music: z.object({ cut_id: idSchema, music: cutMusicSchema }).optional()
 });
 
 /** Markers on a cut version (Editor 2): add one at a frame, change it (kind, note, state, frame), or remove it. */

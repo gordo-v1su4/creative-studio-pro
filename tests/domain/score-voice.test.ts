@@ -44,7 +44,7 @@ describe('the words', () => {
 		expect(scoreMoveSaid('use take 2', closed)).toBeNull();
 	});
 	test('other words are not score moves', () => {
-		for (const said of ['play', 'pause', 'open DRP_0040', 'what does the score sound like to you', 'play take 3', 'use take 9']) expect(scoreMoveSaid(said, open)).toBeNull();
+		for (const said of ['play', 'pause', 'open DRP_0040', 'what does the score sound like to you']) expect(scoreMoveSaid(said, open)).toBeNull();
 	});
 });
 
@@ -68,7 +68,9 @@ describe('what each move does', () => {
 		expect(planScoreMove({ type: 'use', take: 2 }, screen())).toEqual({ kind: 'ask', question: "That's 1 of your download credits, 59 left this month. Use take 2?" });
 		expect(planScoreMove({ type: 'use', take: 2 }, screen({ download_credits: null }))).toEqual({ kind: 'ask', question: "That's 1 of your download credits; Suno didn't say how many are left. Use take 2?" });
 		expect(planScoreMove({ type: 'use', take: 2 }, screen({ download_credits: 0 }))).toMatchObject({ kind: 'refuse' });
-		expect(planScoreMove({ type: 'use', take: 1 }, screen())).toEqual({ kind: 'refuse', say: 'Take 1 is already in the studio.' });
+		expect(planScoreMove({ type: 'use', take: 1 }, screen({ takes: [{ status: 'ready', used: true }] }))).toEqual({ kind: 'refuse', say: 'Take 1 is already on the Music lane.' });
+		// A take with only its listening copy can still be used (#160), and the stems' price is said with the download credit.
+		expect(planScoreMove({ type: 'use', take: 1 }, screen({ stem_credits: 10 }))).toEqual({ kind: 'ask', question: "That's 1 of your download credits, 59 left this month and 10 credits for the vocals and instrumental stems. Use take 1?" });
 	});
 	test('ask Suno says the price and waits; refuses when it cannot be sent', () => {
 		expect(planScoreMove({ type: 'ask_suno' }, screen())).toEqual({ kind: 'ask', question: "That's 10 credits for two takes, 1,240 left. Ask Suno?" });
@@ -92,8 +94,38 @@ describe('the spoken yes', () => {
 		// The count moved (another device used one): ask again with the new count, nothing spent.
 		expect(scoreYes(pending, screen({ download_credits: 58 }), 2000)).toEqual({ kind: 'ask', question: "That's 1 of your download credits, 58 left this month. Use take 2?" });
 		// The take came in some other way: nothing to spend.
-		expect(scoreYes(pending, screen({ takes: [{ status: 'ready' }, { status: 'ready' }] }), 2000)).toMatchObject({ kind: 'refuse' });
+		expect(scoreYes(pending, screen({ takes: [{ status: 'ready' }, { status: 'ready', used: true }] }), 2000)).toMatchObject({ kind: 'refuse' });
 		// Two minutes on, a yes is about something else.
 		expect(scoreYes(pending, screen(), 1000 + 121_000)).toMatchObject({ kind: 'stale' });
+	});
+});
+
+
+describe('the score from anywhere, and notes about the takes (#159)', () => {
+	const closed = { panel: false };
+	const open = { panel: true };
+	test('"let\'s do the music" and asking for Suno open Score takes', () => {
+		for (const said of ["Let's do the music.", 'where is Suno?', "Where's the score?", 'can Suno make us a track?', 'have Suno make a song', 'work on the score', 'open Suno']) expect(scoreMoveSaid(said, closed)).toEqual({ type: 'open' });
+	});
+	test('a note about the takes is a rewrite with their words, only while the score is on screen', () => {
+		expect(scoreMoveSaid("It's not trailer enough.", open)).toEqual({ type: 'rewrite', note: "It's not trailer enough." });
+		expect(scoreMoveSaid('make it darker and slower', open)).toEqual({ type: 'rewrite', note: 'make it darker and slower' });
+		expect(scoreMoveSaid('too many words in the chorus', open)).toEqual({ type: 'rewrite', note: 'too many words in the chorus' });
+		expect(scoreMoveSaid("It's not trailer enough.", closed)).toBeNull();
+		// On Sound with Score takes closed, a complaint is about the mix: no rewrite, but "take 2" is still a score take.
+		expect(scoreMoveSaid("it's too loud", { panel: true, notes: false })).toBeNull();
+		expect(scoreMoveSaid('use take 2', { panel: true, notes: false })).toEqual({ type: 'use', take: 2 });
+	});
+	test('praise, a yes or no, and moves are not notes', () => {
+		for (const said of ["it's great", 'love it', 'not now', 'no', 'that\'s the pick', 'go to the latest cut', 'more']) expect(scoreMoveSaid(said, open)).toBeNull();
+		expect(scoreMoveSaid("it's good but too slow", open)).toEqual({ type: 'rewrite', note: "it's good but too slow" });
+	});
+});
+
+describe('takes past two (#160)', () => {
+	test('take numbers across requests are heard', () => {
+		expect(scoreMoveSaid('use take 5', { panel: true })).toEqual({ type: 'use', take: 5 });
+		expect(scoreMoveSaid('play take three against the cut', { panel: false })).toEqual({ type: 'play', take: 3, against_cut: true });
+		expect(scoreMoveSaid('play the fourth take', { panel: true })).toEqual({ type: 'play', take: 4, against_cut: false });
 	});
 });

@@ -44,6 +44,11 @@ describe('the line', () => {
 		expect(screenLine(project(), { stage: 'cut', cut: { cut_id: 'cut1', version: null, time_s: 6.4 } })).toBe('On screen now: Cut, cut "Main" v2 at 0:06, in PCK_0040 "Shot b", shot 2 of 2.');
 		expect(screenLine(project(), null)).toBeNull();
 	});
+	test("Cut's step and the open panels come first (#159), so \"here\" resolves", () => {
+		expect(screenLine(project(), { stage: 'cut', step: 'sound', panels: ['score', 'details'], cut: { cut_id: 'cut1', version: null, time_s: 6.4 } })).toBe('On screen now: Cut, Sound step, Score takes open, Details open, cut "Main" v2 at 0:06, in PCK_0040 "Shot b", shot 2 of 2.');
+		// Score takes lives on Cut: off it, only Details is named.
+		expect(screenLine(project(), { stage: 'story', panels: ['score', 'details'], cut: null })).toBe('On screen now: Story, Details open, nothing selected.');
+	});
 	test('kept short: every line stays in the session for the call', () => {
 		expect(screenLine(project(), shots())!.length).toBeLessThan(120);
 	});

@@ -1,6 +1,6 @@
 import type { InstructionsAppendEvent } from 'openai/resources/live/live';
 import type { Project } from './schemas';
-import type { ScreenState } from './screen-context';
+import { panelWords, stepLabel, type ScreenState } from './screen-context';
 import { STAGES } from './stages';
 import { cutsOf } from './cuts';
 import { groupsOf } from './groups';
@@ -46,6 +46,9 @@ function takeWords(project: Project, takeId: string): { card_id: string; words: 
 export function screenLine(project: Project, state: ScreenState | null): string | null {
 	if (!state?.stage) return null;
 	const parts: string[] = [STAGES.find((entry) => entry.id === state.stage)?.label ?? state.stage];
+	// #159: Cut's step and the open panels first, so "here" and "this" resolve and a long line never cuts them off.
+	if (state.stage === 'cut' && state.step) parts.push(`${stepLabel(state.step)} step`);
+	for (const panel of panelWords(state)) parts.push(`${panel} open`);
 	const cardOf = (id: string | null | undefined) => (id ? project.production.cards.find((entry) => entry.card_id === id) ?? null : null);
 
 	if (state.stage === 'cut' && state.cut) {

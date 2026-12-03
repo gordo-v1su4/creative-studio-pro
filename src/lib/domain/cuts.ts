@@ -57,14 +57,32 @@ function withCuts(production: ProductionState, cuts: Cut[]): ProductionState {
 
 /** A whole-production save (board, beats, takes) keeps the stored cuts, whatever the saved copy holds. */
 export function keepStoredCuts(saved: ProductionState, stored: ProductionState): ProductionState {
-	const { cuts: _cuts, score: _score, score_request: _request, ...rest } = saved;
-	return { ...rest, ...(stored.cuts ? { cuts: stored.cuts } : {}), ...(stored.score ? { score: stored.score } : {}), ...(stored.score_request ? { score_request: stored.score_request } : {}) };
+	const { cuts: _cuts, score: _score, score_request: _request, score_history: _history, ...rest } = saved;
+	return {
+		...rest,
+		...(stored.cuts ? { cuts: stored.cuts } : {}),
+		...(stored.score ? { score: stored.score } : {}),
+		...(stored.score_request ? { score_request: stored.score_request } : {}),
+		...(stored.score_history ? { score_history: stored.score_history } : {})
+	};
 }
 
-/** Record or clear the latest score request (#131). */
-export function applySetScoreRequest(production: ProductionState, request: ScoreRequest | null): TakeResult {
-	const { score_request: _old, ...rest } = production;
-	return { ok: true, production: request ? { ...rest, score_request: request } : rest };
+/**
+ * Record or clear the latest score request (#131). A new request (another id) moves the one before it into the
+ * history, so every take stays until the operator clears them (#160). `history`, when given, is the history as it now
+ * stands (clearing, a used take's progress); `cut_music` places a used take's song on a cut's Music lane in the same change.
+ */
+export function applySetScoreRequest(production: ProductionState, request: ScoreRequest | null, change: { history?: ScoreRequest[]; cut_music?: { cut_id: string; music: CutMusic }; now?: string } = {}): TakeResult {
+	const { score_request: old, score_history: oldHistory, ...rest } = production;
+	let history = change.history ?? oldHistory ?? [];
+	if (!change.history && old && request && old.request_id !== request.request_id && !history.some((entry) => entry.request_id === old.request_id)) history = [...history, old];
+	let next: ProductionState = { ...rest, ...(request ? { score_request: request } : {}), ...(history.length ? { score_history: history.slice(-200) } : {}) };
+	if (change.cut_music) {
+		const placed = applySetCutMusic(next, change.cut_music.cut_id, change.cut_music.music, change.now ?? new Date().toISOString());
+		if (!placed.ok) return placed;
+		next = placed.production;
+	}
+	return { ok: true, production: next };
 }
 
 /** Set or clear the project's score. */

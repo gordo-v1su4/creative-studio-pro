@@ -1,5 +1,5 @@
 import type { CutMusic, ScoreRequest, ScoreTake } from '$lib/domain/schemas';
-import { SCORE_REQUEST_CREDITS } from '$lib/domain/score';
+import { SCORE_REQUEST_CREDITS, STEM_SPLIT_CREDITS } from '$lib/domain/score';
 import { readAccount, SunoError, missingSpendScopes, NEEDS_SPEND_SIGN_IN, type SunoSession, type SunoToolInfo } from './suno';
 import type { SongGrid } from './song-grid';
 
@@ -10,7 +10,7 @@ import type { SongGrid } from './song-grid';
  * attached song gets. Nothing here picks a take: that is Score 3 (#132).
  */
 
-export { SCORE_REQUEST_CREDITS };
+export { SCORE_REQUEST_CREDITS, STEM_SPLIT_CREDITS };
 
 /** GHOSTSUNO's fields as the operator edited them; `title` is GHOSTSUNO's cue line. */
 export interface ScoreFields { title: string; styles: string; lyrics: string; exclude: string }
@@ -93,7 +93,7 @@ export function clipIdsOf(reply: unknown): string[] {
 	return typeof record.id === 'string' && record.id ? [record.id] : [];
 }
 
-export interface ClipState { id: string; status: string; title: string; error: string | null }
+export interface ClipState { id: string; status: string; title: string; error: string | null; audio_url: string | null }
 
 /** Each clip a read answered about: every song under `clips` (`audio-wait`), or the one song (`audio-retrieve`). */
 export function clipsOf(reply: unknown): ClipState[] {
@@ -103,7 +103,8 @@ export function clipsOf(reply: unknown): ClipState[] {
 		id: clip.id as string,
 		status: typeof clip.status === 'string' ? clip.status : (clip.error ? 'error' : 'unknown'),
 		title: typeof clip.title === 'string' ? clip.title : '',
-		error: typeof clip.error === 'string' ? clip.error : (typeof asRecord(clip.metadata).error_message === 'string' ? (asRecord(clip.metadata).error_message as string) : null)
+		error: typeof clip.error === 'string' ? clip.error : (typeof asRecord(clip.metadata).error_message === 'string' ? (asRecord(clip.metadata).error_message as string) : null),
+		audio_url: typeof clip.audio_url === 'string' && clip.audio_url ? clip.audio_url : null
 	}));
 }
 
@@ -132,7 +133,9 @@ export function isSunoFile(url: string): boolean {
 /** What the score flow reaches: Suno, the studio store, a beat grid, and the clock. Tests pass stand-ins. */
 export interface ScoreDeps {
 	openSession(): Promise<SunoSession>;
-	keep(fileName: string, bytes: Uint8Array): Promise<{ url: string }>;
+	keep(fileName: string, bytes: Uint8Array, type?: string): Promise<{ url: string }>;
+	/** Takes a kept file out of our storage (clearing the other takes, #160); Suno's library is never touched. */
+	drop(url: string): Promise<void>;
 	grid(bytes: Uint8Array, fileName: string): Promise<SongGrid>;
 	fetch: typeof fetch;
 	now(): Date;
@@ -188,33 +191,31 @@ const SUNO_DONE = new Set(['complete']);
 const SUNO_FAILED = new Set(['error', 'failed']);
 
 /**
- * One step of waiting on a request: reads each song still being made once, stores each finished song with its beat grid, and when every take is settled reads the credits again.
- * `confirm_download` names a take whose download credit the operator approved. Spends nothing else.
+ * One step of waiting on a request: reads each song still being made once, keeps each finished song's listening copy
+ * with its beat grid, and when every take is settled reads the credits again. Spends nothing. `first` is the number of
+ * the request's first take across every request kept (take 3, 4…), for the copies' names.
  */
-export async function advanceScore(deps: ScoreDeps, request: ScoreRequest, options: { confirm_download?: string } = {}): Promise<ScoreRequest> {
-	const waiting = request.takes.filter((take) => take.status === 'making' || (take.status === 'needs_download_credit' && take.clip_id === options.confirm_download));
+export async function advanceScore(deps: ScoreDeps, request: ScoreRequest, options: { first?: number } = {}): Promise<ScoreRequest> {
+	const waiting = request.takes.filter((take) => take.status === 'making');
 	if (!waiting.length) return request;
 	const session = await deps.openSession();
 	try {
 		const takes = new Map(request.takes.map((take) => [take.clip_id, { ...take }]));
-		const making = waiting.filter((take) => take.status === 'making').map((take) => take.clip_id);
-		const finished = new Set(waiting.filter((take) => take.status === 'needs_download_credit').map((take) => take.clip_id));
-		if (making.length) {
-			// One quick read per song (`audio-retrieve`), not `audio-wait`, which holds the request for up to 50 s: the
-			// page asks again every few seconds instead, and no Suno call outlasts the 20 s limit.
-			const read = await Promise.all(making.map((id) => session.callReadTool('audio-retrieve', { id })));
-			for (const clip of read.flatMap(clipsOf)) {
-				const take = takes.get(clip.id);
-				if (!take) continue;
-				if (clip.title) take.title = clip.title.slice(0, 300);
-				if (SUNO_DONE.has(clip.status)) finished.add(clip.id);
-				else if (SUNO_FAILED.has(clip.status)) Object.assign(take, { status: 'failed', error: (clip.error ?? 'Suno could not make this song').slice(0, 500) });
-			}
+		const finished = new Map<string, string | null>();
+		// One quick read per song (`audio-retrieve`), not `audio-wait`, which holds the request for up to 50 s: the
+		// page asks again every few seconds instead, and no Suno call outlasts the 20 s limit.
+		const read = await Promise.all(waiting.map((take) => session.callReadTool('audio-retrieve', { id: take.clip_id })));
+		for (const clip of read.flatMap(clipsOf)) {
+			const take = takes.get(clip.id);
+			if (!take) continue;
+			if (clip.title) take.title = clip.title.slice(0, 300);
+			if (SUNO_DONE.has(clip.status)) finished.set(clip.id, clip.audio_url);
+			else if (SUNO_FAILED.has(clip.status)) Object.assign(take, { status: 'failed', error: (clip.error ?? 'Suno could not make this song').slice(0, 500) });
 		}
 		for (const [index, take] of request.takes.entries()) {
 			if (!finished.has(take.clip_id)) continue;
 			const current = takes.get(take.clip_id)!;
-			Object.assign(current, await storeTake(deps, session, current, index, current.clip_id === options.confirm_download));
+			Object.assign(current, await storeTake(deps, session, current, (options.first ?? 1) + index, finished.get(take.clip_id) ?? null));
 		}
 		const next = request.takes.map((take) => takes.get(take.clip_id)!);
 		const done = next.every(settled);
@@ -232,20 +233,133 @@ export async function advanceScore(deps: ScoreDeps, request: ScoreRequest, optio
 	}
 }
 
-/** Downloads one finished song, keeps it in the studio store and gives it a beat grid. */
-async function storeTake(deps: ScoreDeps, session: SunoSession, take: ScoreTake, index: number, confirm: boolean): Promise<Partial<ScoreTake>> {
-	const download = downloadOf(await session.downloadAudio(take.clip_id, confirm));
-	if (download.state === 'requires_credit') return { status: 'needs_download_credit' };
-	if (download.state === 'processing') return { status: 'making' };
-	if (download.state === 'refused') return { status: 'failed', error: download.message.slice(0, 500) };
-	if (!isSunoFile(download.url)) return { status: 'failed', error: 'Suno gave a download address that is not on suno.com or suno.ai, so it was not fetched' };
-	const response = await deps.fetch(download.url);
+/** Fetches one file from Suno's own hosts; null when the address is elsewhere or the file did not come. */
+async function fetchSuno(deps: ScoreDeps, url: string): Promise<Uint8Array | null> {
+	if (!isSunoFile(url)) return null;
+	const response = await deps.fetch(url);
+	return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+}
+
+/**
+ * Keeps one finished song's listening copy (an MP3) and gives it a beat grid, so every take plays and plays against
+ * the cut (#160). Suno's free download comes first; when Suno wants a download credit for it, the copy Suno itself
+ * streams to its player (`audio_url`) is kept instead, and only with neither does the take wait for Use this take.
+ */
+async function storeTake(deps: ScoreDeps, session: SunoSession, take: ScoreTake, n: number, streamUrl: string | null): Promise<Partial<ScoreTake>> {
+	const download = downloadOf(await session.downloadAudio(take.clip_id, false));
+	let url: string | null = null;
+	if (download.state === 'url') {
+		if (!isSunoFile(download.url)) return { status: 'failed', error: 'Suno gave a download address that is not on suno.com or suno.ai, so it was not fetched' };
+		url = download.url;
+	} else if (download.state === 'processing') return { status: 'making' };
+	else if (download.state === 'refused') return { status: 'failed', error: download.message.slice(0, 500) };
+	else if (streamUrl && isSunoFile(streamUrl)) url = streamUrl;
+	else return { status: 'needs_download_credit' };
+	const response = await deps.fetch(url);
 	if (!response.ok) return { status: 'making', error: `The song file answered ${response.status}; trying again` };
 	const bytes = new Uint8Array(await response.arrayBuffer());
-	const fileName = `${take.clip_id.slice(0, 8)}-score-take-${index + 1}.mp3`;
+	const fileName = `${take.clip_id.slice(0, 8)}-score-take-${n}.mp3`;
 	const grid = await deps.grid(bytes, fileName);
-	const kept = await deps.keep(fileName, bytes);
-	const name = `${take.title || 'Score'} · take ${index + 1}`.slice(0, 300);
+	const kept = await deps.keep(fileName, bytes, 'audio/mpeg');
+	const name = `${take.title || 'Score'} · take ${n}`.slice(0, 300);
 	const music: CutMusic = { url: kept.url, name, ...grid };
 	return { status: 'ready', music, error: undefined };
+}
+
+/** `audio-stems-create` / `audio-stems-retrieve`'s answer: the group, where it stands, and each stem's clip, take and part. */
+export interface StemGroup { id: string | null; status: string; stems: Array<{ audio_id: string; take: number; part: 'vocals' | 'instrumental' | null }> }
+export function stemsOf(reply: unknown): StemGroup {
+	const record = asRecord(reply);
+	const list = Array.isArray(record.stems) ? record.stems : Array.isArray(record.clips) ? record.clips : [];
+	const partOf = (stem: Record<string, unknown>): 'vocals' | 'instrumental' | null => {
+		const said = ['part', 'stem', 'stem_type', 'type', 'name', 'label', 'kind', 'title'].map((key) => stem[key]).filter((v): v is string => typeof v === 'string').join(' ').toLowerCase();
+		if (/instrument/.test(said)) return 'instrumental';
+		if (/vocal/.test(said)) return 'vocals';
+		return null;
+	};
+	return {
+		id: typeof record.id === 'string' ? record.id : typeof record.group_id === 'string' ? record.group_id : null,
+		status: typeof record.status === 'string' ? record.status : 'pending',
+		stems: list.map(asRecord).map((stem) => ({
+			audio_id: typeof stem.audio_id === 'string' ? stem.audio_id : typeof stem.id === 'string' ? stem.id : '',
+			take: typeof stem.take === 'number' ? stem.take : Number(stem.take) || 1,
+			part: partOf(stem)
+		})).filter((stem) => stem.audio_id)
+	};
+}
+
+/** One used take, one step: what changed on the take and on the song it put on the Music lane. */
+export interface UseStep { take: ScoreTake; music?: CutMusic }
+
+/**
+ * Use this take (#160), one step at a time, after the operator's yes to the price (one download credit, and the stem
+ * split's credits). SPENDS: `audio-download` as `wav` with `confirm` (Suno spends the download credit only if the song
+ * needs one), then `audio-stems-create` in `two` mode once, keyed so a retry never pays twice.
+ *
+ * - `wav`: the WAV is fetched, given its beat grid and kept; it is the song returned for the Music lane, carrying
+ *   the clip and the stems still to come. Suno still preparing it (or a call that ran past the time limit) waits.
+ * - `stems`: the split is asked for once, then read until it leaves `pending`; take 1's vocals and instrumental are
+ *   fetched from Suno's own player copy and kept with the song (never lanes). A split that fails leaves the WAV in.
+ */
+export async function advanceUse(deps: ScoreDeps, input: { take: ScoreTake; request_id: string; n: number; music: CutMusic | null }): Promise<UseStep> {
+	const { take } = input;
+	const use = take.use;
+	if (!use || (use.status !== 'wav' && use.status !== 'stems')) return { take };
+	const session = await deps.openSession();
+	const failed = (error: string): UseStep => ({ take: { ...take, use: { ...use, status: 'failed', error: error.slice(0, 500) } } });
+	try {
+		if (use.status === 'wav') {
+			let reply: unknown;
+			try { reply = await session.downloadAudio(take.clip_id, true, 'wav'); }
+			catch (cause) {
+				if (cause instanceof SunoError && !cause.needsSignIn) return { take: { ...take, use: { ...use, error: 'Suno is still preparing the WAV; asking again' } } };
+				throw cause;
+			}
+			const download = downloadOf(reply);
+			if (download.state === 'processing') return { take: { ...take, use: { ...use, error: 'Suno is preparing the WAV' } } };
+			if (download.state === 'requires_credit') return failed('Suno still asks a download credit for the WAV after the yes; nothing more was spent');
+			if (download.state === 'refused') return failed(download.message);
+			const bytes = await fetchSuno(deps, download.url);
+			if (!bytes) return isSunoFile(download.url) ? { take: { ...take, use: { ...use, error: 'The WAV did not come; asking again' } } } : failed('Suno gave a WAV address that is not on suno.com or suno.ai, so it was not fetched');
+			const fileName = `${take.clip_id.slice(0, 8)}-score-take-${input.n}.wav`;
+			const grid = await deps.grid(bytes, fileName);
+			const kept = await deps.keep(fileName, bytes, 'audio/wav');
+			const music: CutMusic = { url: kept.url, name: `${take.title || 'Score'} · take ${input.n}`.slice(0, 300), ...grid, suno: { clip_id: take.clip_id, request_id: input.request_id, stems: { status: 'pending' } } };
+			return { take: { ...take, use: { cut_id: use.cut_id, status: 'stems', at: use.at } }, music };
+		}
+
+		const music = input.music;
+		if (!music || music.suno?.clip_id !== take.clip_id) return { take: { ...take, use: { ...use, status: 'done', error: 'The Music lane holds another song now, so the stems were not asked for' } } };
+		const stems = music.suno.stems ?? { status: 'pending' as const };
+		const withStems = (next: NonNullable<CutMusic['suno']>['stems']): CutMusic => ({ ...music, suno: { ...music.suno!, stems: next } });
+		let group = stems.group_id ?? null;
+		const stemsFailed = (error: string): UseStep => ({ take: { ...take, use: { ...use, status: 'done', error: error.slice(0, 500) } }, music: withStems({ status: 'failed', ...(group ? { group_id: group } : {}), error: error.slice(0, 500) }) });
+		if (!group) {
+			let reply: unknown;
+			// A refusal (no credits, not on the plan) ends the split; the WAV stays on the Music lane.
+			try { reply = await session.createStems(take.clip_id, `${input.request_id}:${take.clip_id}:stems-two`); }
+			catch (cause) { if (cause instanceof SunoError && !cause.needsSignIn) return stemsFailed(cause.message); throw cause; }
+			const created = stemsOf(reply);
+			if (!created.id) return stemsFailed('Suno answered the stem split without a group');
+			group = created.id;
+		}
+		let read: StemGroup;
+		try { read = stemsOf(await session.callReadTool('audio-stems-retrieve', { id: take.clip_id, group_id: group })); }
+		catch (cause) { if (cause instanceof SunoError && !cause.needsSignIn) return { take, music: withStems({ status: 'pending', group_id: group }) }; throw cause; }
+		if (read.status === 'pending' || read.status === 'processing') return { take, music: withStems({ status: 'pending', group_id: group }) };
+		if (read.status === 'error' || read.status === 'failed') return stemsFailed('Suno could not split the stems');
+		const kept: { vocals?: { clip_id: string; url?: string }; instrumental?: { clip_id: string; url?: string } } = {};
+		for (const part of ['vocals', 'instrumental'] as const) {
+			const stem = read.stems.filter((entry) => entry.part === part).sort((a, b) => a.take - b.take)[0];
+			if (!stem) continue;
+			const clip = clipsOf(await session.callReadTool('audio-retrieve', { id: stem.audio_id }))[0];
+			const bytes = clip?.audio_url ? await fetchSuno(deps, clip.audio_url) : null;
+			const file = bytes ? await deps.keep(`${take.clip_id.slice(0, 8)}-score-take-${input.n}-${part}.mp3`, bytes, 'audio/mpeg') : null;
+			kept[part] = { clip_id: stem.audio_id, ...(file ? { url: file.url } : {}) };
+		}
+		const complete = !!kept.vocals?.url && !!kept.instrumental?.url;
+		return { take: { ...take, use: { cut_id: use.cut_id, status: 'done', at: use.at } }, music: withStems({ status: complete ? 'ready' : 'partial', group_id: group, ...kept }) };
+	} finally {
+		await session.close().catch(() => {});
+	}
 }

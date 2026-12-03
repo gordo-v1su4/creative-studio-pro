@@ -141,6 +141,15 @@ describe('the delegation route', () => {
 		expect(typed.system).not.toContain('said aloud');
 	});
 
+	test('the typed Agent reads the same app map as the voice (#159)', async () => {
+		const { project, deps } = await setup({ series: true });
+		const chat = { ...deps(new MockLanguageModelV4({ doStream: [says('x')] })).chat, map: '# The app\n\n## Cut\n- **Score takes** `control:score_takes` `move:open_score`' };
+		const typed = await agentChatTurn(project, null, chat);
+		const spoken = await agentChatTurn(project, null, chat, { delegated: true });
+		for (const turn of [typed, spoken]) expect(turn.system).toContain('**Score takes** `control:score_takes` `move:open_score`');
+		expect(typed.system).toContain('never send them hunting');
+	});
+
 	test('the voice gets a commentary.append in the captured shape, under 500 tokens, and "up" only once landed', async () => {
 		const { project, deps, transcript } = await setup();
 		const model = new MockLanguageModelV4({ doStream: [toolCall('pitch_loglines', PITCHES), says('x'.repeat(5000))] });

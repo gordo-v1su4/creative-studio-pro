@@ -3,18 +3,21 @@
 	 * Score 2 (#131, ADR 0018): GHOSTSUNO writes Suno's fields from the current cut (it need not be locked), the operator
 	 * edits them, and the button shows the price before anything is sent. One click is one request to Suno, which makes
 	 * two score takes; the page follows them until both are stored and plays each with its beat grid. Asking again is
-	 * the same priced button. A take Suno wants a download credit for waits for its own priced click, which says how many
-	 * download credits are left this month. A downloaded take plays on its own (Play) or against the cut (#146): the
-	 * Sound step puts it on the Music lane for the listen and silences the Take audio lane; nothing is placed or saved.
+	 * the same priced button.
+	 *
+	 * Score takes, reworked (#160): every request's takes stay (take 3, 4, 5…), newest on top in compact rows. Each shows
+	 * Suno's own preview card, plays on its own (Play) or against the cut (#146; nothing placed or saved) and shows its
+	 * BPM and length. Use this take says its price (one download credit, and the stem split's credits), waits for the
+	 * yes, then brings the WAV onto the Music lane with the vocals and instrumental stems kept beside it, and the panel
+	 * folds into its button. Once a take is used, the panel offers once to clear the others.
 	 */
 	import { untrack } from 'svelte';
 	import type { Cut, CutMusic, Project, ScoreRequest } from '$lib/domain/schemas';
 	import { cutLength } from '$lib/domain/cuts';
-	import { SCORE_REQUEST_CREDITS } from '$lib/domain/score';
-	import AudioPlayer from '$lib/ui/controls/AudioPlayer.svelte';
+	import { clearOffer, SCORE_REQUEST_CREDITS, scoreTakesOf, STEM_SPLIT_CREDITS, type NumberedTake } from '$lib/domain/score';
 	import { scoreVoice } from './score-voice.svelte';
 
-	let { project, cut, canScore, downloadCredits = null, listening = null, onlisten, ondownloadcredits, onUpdated, onclose }: {
+	let { project, cut, canScore, downloadCredits = null, listening = null, onlisten, ondownloadcredits, onUpdated, onused, onclose }: {
 		project: Project; cut: Cut;
 		/** From the Suno line: connected with the score scopes. */
 		canScore: boolean;
@@ -26,7 +29,10 @@
 		onlisten?: (take: { clip_id: string; music: CutMusic } | null) => void;
 		/** Download credits read again after Use this take spent one. */
 		ondownloadcredits?: (left: number | null) => void;
-		onUpdated: (project: Project) => void; onclose: () => void;
+		onUpdated: (project: Project) => void;
+		/** Use this take started: the panel folds back into its button (the Sound step follows the WAV and stems in). */
+		onused?: () => void;
+		onclose: () => void;
 	} = $props();
 
 	type Fields = { title: string; styles: string; lyrics: string; exclude: string };
@@ -103,36 +109,38 @@
 		finally { sending = false; }
 	}
 
-	// While Suno is making the takes, ask after them every few seconds.
-	let following = false;
-	async function follow() {
-		if (following) return;
-		following = true;
-		try {
-			const body = await answer(await fetch(`/api/projects/${project.project_id}/score/takes`), 'Could not follow the takes');
-			if (body.data) onUpdated(body.data as Project);
-		} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-		finally { following = false; }
-	}
-	$effect(() => {
-		if (!making) return;
-		const timer = setInterval(() => void follow(), 5000);
-		return () => clearInterval(timer);
-	});
+	/** Every take kept, across requests (take 1 first); shown newest first. */
+	const takes = $derived(scoreTakesOf(project.production));
+	const shown = $derived([...takes].reverse());
+	const offer = $derived(clearOffer(project.production));
+	const coming = $derived(takes.find(({ take }) => take.use?.status === 'wav' || take.use?.status === 'stems') ?? null);
+	const onLane = (clipId: string) => cut.music?.suno?.clip_id === clipId;
 
-	let approving = $state<string | null>(null);
-	/** Spends one download credit: only from this click. */
-	async function approveDownload(clipId: string): Promise<true | string> {
-		if (approving !== null) return 'A take is already downloading.';
+	/** The take asked about: Use this take waits here for the yes to its price. */
+	let confirming = $state<string | null>(null);
+	let using = $state<string | null>(null);
+	/** Why the last Use did not go, said in that take's own row. */
+	let useError = $state<{ clip_id: string; message: string } | null>(null);
+	/** Spends one download credit (only if Suno asks one) and the stem split's credits: only after the yes. */
+	async function useTake(clipId: string): Promise<true | string> {
+		if (using !== null || coming) return 'A take is already coming in.';
 		if (downloadCredits === 0) return 'No download credits are left this month.';
-		approving = clipId; error = null;
+		using = clipId; error = null; useError = null;
 		try {
-			const body = await answer(await post(`/api/projects/${project.project_id}/score/takes/download`, { clip_id: clipId }), 'Suno did not download the take');
+			const body = await answer(await post(`/api/projects/${project.project_id}/score/takes/use`, { cut_id: cut.cut_id, clip_id: clipId, stem_credits: STEM_SPLIT_CREDITS }), 'Suno did not bring the take in');
 			if (body.data) onUpdated(body.data as Project);
+			confirming = null;
 			void recount();
+			onused?.();
 			return true;
-		} catch (cause) { return (error = cause instanceof Error ? cause.message : String(cause)); }
-		finally { approving = null; }
+		} catch (cause) {
+			const message = cause instanceof Error ? cause.message : String(cause);
+			useError = { clip_id: clipId, message };
+			// The take may now say why on the server too (a sign-in Use cannot go on without): read the takes again.
+			try { const body = await answer(await fetch(`/api/projects/${project.project_id}/score/takes`), 'Could not read the takes'); if (body.data) onUpdated(body.data as Project); } catch { /* the row already says why */ }
+			return message;
+		}
+		finally { using = null; }
 	}
 	/** Reads Suno's download credits again (read only), so the next Use this take shows what is left. */
 	async function recount() {
@@ -142,29 +150,55 @@
 			ondownloadcredits?.(data?.state === 'connected' ? data.account?.download_credits ?? null : null);
 		} catch { /* the count stays as it was; the Suno line reads it again on its next load */ }
 	}
+
+	let clearing = $state(false);
+	/** The one offer after Use: yes takes the others' files out of our storage (never Suno's library); no keeps them. */
+	async function answerClear(clear: boolean) {
+		if (!offer) return;
+		clearing = true; error = null;
+		try {
+			const body = await answer(await post(`/api/projects/${project.project_id}/score/takes/clear`, { keep_clip_id: offer.keep.take.clip_id, clear }), clear ? 'Could not clear the other takes' : 'Could not keep the other takes');
+			if (body.data) onUpdated(body.data as Project);
+		} catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+		finally { clearing = false; }
+	}
+
+	/** Play: one take's listening copy on its own, through one player, so two takes never play over each other. */
+	let audio = $state<HTMLAudioElement>();
+	let playing = $state<string | null>(null);
+	function play(entry: NumberedTake, toggle = true) {
+		const url = entry.take.music?.url;
+		if (!audio || !url) return;
+		if (playing === entry.take.clip_id && toggle) { audio.pause(); return; }
+		if (playing !== entry.take.clip_id) { audio.src = url; audio.currentTime = 0; }
+		playing = entry.take.clip_id;
+		void audio.play().catch(() => (playing = null));
+	}
+
 	/**
 	 * Score by voice (#147): the voice runs these same functions, the ones the buttons call. Ask Suno and Use this take
-	 * reach them only after the spoken yes to their price (ui/cut/score-voice).
+	 * reach them only after the spoken yes to their price (ui/cut/score-voice). Take numbers run across requests (#160).
 	 */
-	let players = $state<Record<string, { play: () => void } | undefined>>({});
-	const takeAt = (n: number) => request?.takes[n - 1] ?? null;
+	const takeAt = (n: number) => takes[n - 1] ?? null;
 	$effect(() => scoreVoice.provide({
 		screen: () => ({
-			filled, making,
+			filled, making, styles: fields.styles,
 			ask: !canScore ? { price_credits: SCORE_REQUEST_CREDITS, credits_left: null, can: false, reason: 'Suno is not connected with score requests allowed. Connect it on the Score line first.' } : quote ? { price_credits: quote.price_credits, credits_left: quote.credits, can: quote.can_score, reason: quote.reason } : null,
 			download_credits: downloadCredits,
-			takes: (request?.takes ?? []).map((take) => ({ status: take.status === 'ready' && !take.music ? 'failed' : take.status }))
+			stem_credits: STEM_SPLIT_CREDITS,
+			takes: takes.map(({ take }) => ({ status: take.status === 'ready' && !take.music ? 'failed' : take.status, used: onLane(take.clip_id) }))
 		}),
 		rewrite: async (text) => { note = text; await write(); return error ?? true; },
-		play: (n) => { const take = takeAt(n); if (take) players[take.clip_id]?.play(); },
-		listen: (n) => { const take = takeAt(n); if (take?.music) onlisten?.({ clip_id: take.clip_id, music: take.music }); },
+		play: (n) => { const entry = takeAt(n); if (entry) play(entry, false); },
+		listen: (n) => { const entry = takeAt(n); if (entry?.take.music) onlisten?.({ clip_id: entry.take.clip_id, music: entry.take.music }); },
 		ask: () => send(),
-		use: (n) => { const take = takeAt(n); return take ? approveDownload(take.clip_id) : Promise.resolve(`There is no take ${n}.`); }
+		use: (n) => { const entry = takeAt(n); return entry ? useTake(entry.take.clip_id) : Promise.resolve(`There is no take ${n}.`); }
 	}));
-	const creditLine = $derived(downloadCredits === null ? '1 download credit · Suno did not say how many are left' : `1 download credit · ${credits(downloadCredits)} left this month`);
+	const creditLine = $derived(`${downloadCredits === null ? '1 download credit · Suno did not say how many are left' : `1 download credit · ${credits(downloadCredits)} left`} · stems ${STEM_SPLIT_CREDITS} credits`);
 
-	const sentCut = $derived(request ? project.production.cuts?.find((entry) => entry.cut_id === request.cut_id)?.name ?? 'a cut no longer here' : '');
+	const cutName = (r: ScoreRequest) => project.production.cuts?.find((entry) => entry.cut_id === r.cut_id)?.name ?? 'a cut no longer here';
 	const charged = (r: ScoreRequest) => (r.credits_before !== null && typeof r.credits_after === 'number' ? r.credits_before - r.credits_after : null);
+	const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 	const length = $derived(cutLength(cut));
 	const buttonLabel = $derived.by(() => {
 		if (sending) return 'Sending…';
@@ -176,6 +210,73 @@
 <div class="panel" role="dialog" aria-label={`Score for ${cut.name}`}>
 	<div class="head"><span class="cp">Score · {cut.name} · {length.toFixed(1)} s</span><span class="grow"></span><button type="button" class="key" onclick={onclose}>Close</button></div>
 
+	{#if takes.length}
+		<section class="takes" aria-label="Score takes">
+			{#if offer}
+				<div class="offer" role="group" aria-label="Clear the other takes">
+					<span>Take {offer.keep.n} is on the Music lane. Clear the other {offer.others === 1 ? 'take' : `${offer.others} takes`}? Their files leave the studio; Suno's library keeps them.</span>
+					<span class="row">
+						<button type="button" class="key" disabled={clearing} onclick={() => void answerClear(true)}>{clearing ? 'Clearing…' : 'Clear them'}</button>
+						<button type="button" class="key" disabled={clearing} onclick={() => void answerClear(false)}>Keep them</button>
+					</span>
+				</div>
+			{/if}
+			{#each shown as entry, i (entry.take.clip_id)}
+				{@const take = entry.take}
+				{@const music = take.music}
+				{#if i === 0 || shown[i - 1].request.request_id !== entry.request.request_id}
+					<p class="req cp">{when(entry.request.sent_at)} · {cutName(entry.request)}{#if charged(entry.request) !== null}{' · '}Suno charged {charged(entry.request)} credits{/if}{#if entry.request.not_sent.length}{' · '}not sent: {entry.request.not_sent.join(' · ')}{/if}</p>
+					{#if entry.request.error}<p class="said">{entry.request.error}</p>{/if}
+				{/if}
+				<div class={['take', onLane(take.clip_id) && 'used']}>
+					<div class="trow">
+						<span class="tn">Take {entry.n}</span>
+						{#if take.title}<span class="tt" title={take.title}>{take.title}</span>{/if}
+						<span class="grow"></span>
+						{#if music}
+							<button type="button" class={['key', playing === take.clip_id && 'on']} onclick={() => play(entry)} title="This take on its own">{playing === take.clip_id ? 'Pause' : 'Play'}</button>
+							{#if listening === take.clip_id}
+								<button type="button" class="key on" onclick={() => onlisten?.(null)} title="Stop the listen: the cut's own song and lanes are back as they were">Stop</button>
+							{:else}
+								<button type="button" class="key" disabled={!onlisten} onclick={() => onlisten?.({ clip_id: take.clip_id, music })} title="Play the picture from the start with this take on the Music lane and the Take audio lane muted, just for this listen. Nothing is placed, saved or spent.">Play against the cut</button>
+							{/if}
+						{/if}
+						{#if take.status === 'ready' || take.status === 'needs_download_credit'}
+							{#if onLane(take.clip_id) && take.use?.status !== 'failed'}
+								<span class="state">{take.use?.status === 'wav' ? 'Bringing in the WAV…' : take.use?.status === 'stems' || cut.music?.suno?.stems?.status === 'pending' ? 'On the Music lane · stems coming' : 'On the Music lane'}</span>
+							{:else if coming?.take.clip_id === take.clip_id}
+								<span class="state">Bringing in the WAV…</span>
+							{:else}
+								<button type="button" class="key go" disabled={using !== null || !!coming || downloadCredits === 0} aria-expanded={confirming === take.clip_id} onclick={() => (confirming = confirming === take.clip_id ? null : take.clip_id)} title="Bring this take onto the Music lane as a WAV, with its vocals and instrumental stems kept beside it. Asks first: it spends a download credit and the stems' credits.">Use this take</button>
+							{/if}
+						{/if}
+					</div>
+					{#if music}<p class="code">{music.bpm} BPM · {music.duration_s.toFixed(1)} s · {music.beats.length} beats</p>{/if}
+					{#if take.status === 'making'}<p class="hint">Suno is making it…{take.error ? ` (${take.error})` : ''}</p>{/if}
+					{#if take.status === 'failed'}<p class="said">{take.error ?? 'Suno could not make it'}</p>{/if}
+					{#if take.use?.error && !(confirming === take.clip_id && useError?.clip_id === take.clip_id)}<p class={take.use.status === 'failed' ? 'said' : 'hint'}>{take.use.error}</p>{/if}
+					{#if confirming === take.clip_id}
+						<div class="yes" role="group" aria-label={`Use take ${entry.n}?`}>
+							<span class="credit">{creditLine}</span>
+							<span class="row">
+								<button type="button" class="key go" disabled={using !== null} onclick={() => void useTake(take.clip_id)}>{using === take.clip_id ? 'Bringing it in…' : 'Yes, use it'}</button>
+								<button type="button" class="key" disabled={using !== null} onclick={() => { confirming = null; useError = null; }}>Not now</button>
+							</span>
+							{#if useError?.clip_id === take.clip_id}<p class="said" role="alert">{useError.message}</p>{/if}
+						</div>
+					{/if}
+					{#if take.status !== 'failed' && take.status !== 'making'}
+						<!-- Suno's own preview card on every take (#160): Take 1 used to show only our plain player because it had
+						     downloaded free. Sandboxed without pop-ups: its title, cover and logo would open suno.com in a new window. -->
+						<iframe class="card" src={`https://suno.com/embed/${encodeURIComponent(take.clip_id)}`} title={`Take ${entry.n} on Suno`} loading="lazy" allow="autoplay; encrypted-media" sandbox="allow-scripts allow-same-origin"></iframe>
+					{/if}
+				</div>
+			{/each}
+			<audio bind:this={audio} preload="none" onpause={() => (playing = null)} onended={() => (playing = null)}></audio>
+		</section>
+	{/if}
+
+	<p class="cp newreq">{takes.length ? 'Ask again' : 'Ask Suno'} · GHOSTSUNO writes Suno's fields from this cut</p>
 	{#if filled}
 		<label class="field"><span class="cp">Your note · what to change</span><textarea rows="2" bind:value={note} maxlength="2000" placeholder="What you heard and what you want instead, e.g. doesn't feel like a trailer; needs a pulse from the start and fewer stops"></textarea></label>
 	{/if}
@@ -202,67 +303,41 @@
 		<span class="hint">{quoting ? 'Checking the price with Suno…' : quote?.credits !== null && quote?.credits !== undefined ? `${credits(quote.credits)} left · ` : ''}Suno's standard price; its tools give no quote</span>
 	</div>
 
-	{#if request}
-		<section class="takes" aria-label="Score takes">
-			<p class="cp">Latest request · {sentCut} · {new Date(request.sent_at).toLocaleString()}{#if charged(request) !== null} · Suno charged {charged(request)} credits{/if}</p>
-			{#if request.not_sent.length}<p class="note warn">Not sent then: {request.not_sent.join(' · ')}</p>{/if}
-			{#if request.error}<p class="said">{request.error}</p>{/if}
-			{#each request.takes as take, i (take.clip_id)}
-				<div class="take">
-					<p class="tname"><span>Take {i + 1}</span>{#if take.title}<span class="dim" title={take.title}>{take.title}</span>{/if}</p>
-					{#if take.status === 'ready' && take.music}
-						{@const music = take.music}
-						<AudioPlayer bind:this={players[take.clip_id]} src={music.url} label={`Score take ${i + 1}`} />
-						<div class="row">
-							{#if listening === take.clip_id}
-								<button type="button" class="key on" onclick={() => onlisten?.(null)} title="Stop the listen: the cut's own song and lanes are back as they were">Stop</button>
-								<span class="hint">Playing against the cut · Take audio muted · nothing saved</span>
-							{:else}
-								<button type="button" class="key" disabled={!onlisten} onclick={() => onlisten?.({ clip_id: take.clip_id, music })} title="Play the picture from the start with this take on the Music lane and the Take audio lane muted, just for this listen. Nothing is placed, saved or spent.">Play against the cut</button>
-							{/if}
-						</div>
-						<p class="code">{music.bpm} BPM · {music.duration_s.toFixed(1)} s · {music.beats.length} beats</p>
-					{:else if take.status === 'making'}
-						<p class="hint">Suno is making it…{take.error ? ` (${take.error})` : ''}</p>
-					{:else if take.status === 'needs_download_credit'}
-						<!-- Listen first, on Suno's own player (free while signed in to suno.com); only the take picked is paid for. Sandboxed
-						     without pop-ups: its title, cover and logo open suno.com in a new window, which the browser blocked (operator). -->
-						<iframe class="listen" src={`https://suno.com/embed/${encodeURIComponent(take.clip_id)}`} title={`Listen to score take ${i + 1} on Suno`} loading="lazy" allow="autoplay; encrypted-media" sandbox="allow-scripts allow-same-origin"></iframe>
-						<div class="row">
-							<button type="button" class="key go" disabled={approving !== null || downloadCredits === 0} onclick={() => void approveDownload(take.clip_id)} title="Bring this take into the studio: spends one of Suno's monthly download credits, only on this click. Listen above first; the other take costs nothing unless you use it too.">{approving === take.clip_id ? 'Downloading…' : 'Use this take'}</button>
-							<span class="hint credit" title={creditLine}>{creditLine}</span>
-						</div>
-					{:else}
-						<p class="said">{take.error ?? 'Suno could not make it'}</p>
-					{/if}
-				</div>
-			{/each}
-		</section>
-	{/if}
 	{#if error}<p class="said" role="alert">{error}</p>{/if}
 </div>
 
 <style>
-	.panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
+	/* Glass (#160): the joined drop blurs what is behind; this is the Agent drop's own tone, dark at the top, clearing. */
+	.panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--agent-drop-tone) 0 0 / 100% var(--joined-fade, 560px) no-repeat; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
 	.head, .row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 	.grow { flex: 1; }
 	.cp { color: var(--color-ink-3); white-space: nowrap; }
+	.head .cp { overflow: hidden; text-overflow: ellipsis; }
 	.field { display: flex; flex-direction: column; gap: 3px; }
-	.field input, .field textarea { box-sizing: border-box; width: 100%; border: 0; border-radius: 5px; background: var(--color-raised); padding: 6px 8px; color: var(--color-ink); font: 11px/1.5 var(--font-mono); outline: none; resize: vertical; }
-	.field input:focus, .field textarea:focus { background: var(--color-control); }
+	.field input, .field textarea { box-sizing: border-box; width: 100%; border: 0; border-radius: 5px; background: rgb(255 255 255 / 0.05); padding: 6px 8px; color: var(--color-ink); font: 11px/1.5 var(--font-mono); outline: none; resize: vertical; }
+	.field input:focus, .field textarea:focus { background: rgb(255 255 255 / 0.09); }
 	.note { margin: 0; overflow-wrap: anywhere; color: var(--color-ink-2); font-size: 11.5px; }
 	.note .cp { margin-right: 6px; }
 	.warn { color: #ffb86b; }
-	.hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font-size: 11.5px; }
+	.hint { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font-size: 11.5px; }
 	.said { margin: 0; color: #ff7a6b; font: 10.5px var(--font-mono); overflow-wrap: anywhere; }
-	.takes { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
-	.takes > p { margin: 0; overflow-wrap: anywhere; }
-	.take { display: flex; flex-direction: column; gap: 4px; border-radius: 5px; background: var(--color-panel); padding: 6px 8px; }
-	.tname { display: flex; min-width: 0; gap: 8px; margin: 0; color: var(--color-ink); white-space: nowrap; }
-	.tname .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-3); }
+	.takes { display: flex; flex-direction: column; gap: 4px; }
+	.newreq { margin: 6px 0 0; overflow: hidden; text-overflow: ellipsis; }
+	/* A request's line over its takes; it wraps at 375 px instead of running off the panel (#146 note). */
+	.req { margin: 2px 0 0; overflow-wrap: anywhere; white-space: normal; font-size: 11px; }
+	/* Compact rows, like Suno's own list. */
+	.take { display: flex; flex-direction: column; gap: 4px; border-radius: 6px; background: rgb(255 255 255 / 0.04); padding: 6px 8px; }
+	.take.used { background: rgb(255 255 255 / 0.08); }
+	.trow { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+	.tn { flex: none; color: var(--color-ink); white-space: nowrap; }
+	.tt { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); }
+	.state { color: var(--color-ink-2); font-size: 11.5px; white-space: nowrap; }
 	.code { margin: 0; color: var(--color-ink-3); font: 10.5px var(--font-mono); white-space: nowrap; }
 	.key { white-space: nowrap; }
 	.key.on { color: var(--color-ink); background: var(--color-control); }
-	.credit { color: var(--color-ink-2); }
-	.listen { display: block; width: 100%; height: 132px; border: 0; border-radius: 5px; background: var(--color-raised); }
+	.credit { min-width: 0; color: var(--color-ink-2); font-size: 11.5px; }
+	.yes .said { flex-basis: 100%; }
+	.yes, .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-radius: 5px; background: rgb(255 255 255 / 0.06); padding: 6px 8px; }
+	.offer { color: var(--color-ink-2); font-size: 11.5px; }
+	.card { display: block; width: 100%; height: 132px; border: 0; border-radius: 5px; background: rgb(0 0 0 / 0.3); }
 </style>

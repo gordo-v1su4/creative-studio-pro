@@ -1,8 +1,7 @@
-import { tick } from 'svelte';
-import { confirmSaid, planScoreMove, scoreAskCommentary, scoreDoneCommentary, scoreMoveSaid, scoreYes, type ScoreMove, type ScorePending, type ScoreScreen } from '$lib/domain/score-voice';
+import { confirmSaid, planScoreMove, scoreAskCommentary, scoreDoneCommentary, scoreMoveSaid, scoreRewriteCommentary, scoreYes, SCORE_YES_WAIT_MS, type ScoreMove, type ScorePending, type ScoreScreen } from '$lib/domain/score-voice';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 import { liveSteering } from '$lib/ui/live-steering.svelte';
-import { cutView } from './cut-view.svelte';
+import { soundDesk } from './sound-desk.svelte';
 
 /**
  * Score by voice (#147 / V1S-617), the browser end. The Score panel registers its own functions here while it is open
@@ -23,23 +22,26 @@ export type ScoreHandlers = {
 	use: (take: number) => Promise<true | string>;
 };
 
-/** How long "open the score" waits for the panel to come up. */
-const OPEN_WAIT_TICKS = 20;
-
 class ScoreVoice {
 	private handlers: ScoreHandlers | null = null;
 	private pending: ScorePending | null = null;
+	/** Build mix is on screen and its question was asked (#159): when, so a late yes builds nothing. */
+	private building: number | null = null;
 
 	provide(handlers: ScoreHandlers): () => void {
 		this.handlers = handlers;
-		return () => { if (this.handlers === handlers) this.handlers = null; };
+		screenNow.scoreOpen = true;
+		return () => { if (this.handlers === handlers) { this.handlers = null; screenNow.scoreOpen = false; } };
 	}
 
 	/** The panel is open. */
 	get open() { return this.handlers !== null; }
 
 	/** A new call: no question is waiting. */
-	reset() { this.pending = null; }
+	reset() { this.pending = null; this.building = null; }
+
+	/** The steering move put Build mix on screen and asked "Want me to build it?": the next yes builds the mix. */
+	offerBuild(now = Date.now()) { this.pending = null; this.building = now; }
 
 	/**
 	 * The voice's commentary for the words, or null when they are not a score move (nor the answer to a price
@@ -48,6 +50,13 @@ class ScoreVoice {
 	async said(text: string, now = Date.now()): Promise<string | null> {
 		const pending = this.pending;
 		this.pending = null;
+		const building = this.building;
+		this.building = null;
+		if (building !== null && now - building <= SCORE_YES_WAIT_MS) {
+			const answer = confirmSaid(text);
+			if (answer === 'no') return scoreDoneCommentary('Nothing was built.', true);
+			if (answer === 'yes') return this.buildMix();
+		}
 		if (pending) {
 			const answer = confirmSaid(text);
 			if (answer === 'no') return scoreDoneCommentary('Nothing was spent.', true);
@@ -60,11 +69,16 @@ class ScoreVoice {
 				if (check.kind === 'run') return this.spend(pending.move);
 			}
 		}
-		const move = scoreMoveSaid(text, { panel: this.open });
+		// #159: on Sound, "take 2" is a score take, panel open or not; a note about the takes is a rewrite while it's open.
+		const move = scoreMoveSaid(text, { panel: this.open || (screenNow.stage === 'cut' && screenNow.tab === 'sound'), notes: this.open });
 		if (!move) return null;
-		if (!this.handlers && !(await this.openPanel())) return scoreDoneCommentary(this.whyClosed(), false);
+		// Opening is the steering move (its undo, its words); every other move opens the panel first, from anywhere.
+		if (move.type === 'open') return liveSteering.run([{ name: 'open_score', arguments: {} }]);
+		if (!this.handlers) {
+			const opened = await liveSteering.openScore();
+			if (opened !== true || !this.handlers) return scoreDoneCommentary(opened === true ? "Score takes didn't open." : opened, false);
+		}
 		const handlers = this.handlers!;
-		if (move.type === 'open') return scoreDoneCommentary('The Score panel is open.', true);
 		const plan = planScoreMove(move, handlers.screen());
 		if (plan.kind === 'refuse') return scoreDoneCommentary(plan.say, false);
 		if (plan.kind === 'ask' && (move.type === 'ask_suno' || move.type === 'use')) return this.ask(move, plan.question, now);
@@ -79,8 +93,16 @@ class ScoreVoice {
 	private async free(move: ScoreMove, handlers: ScoreHandlers): Promise<string> {
 		switch (move.type) {
 			case 'rewrite': {
+				const before = handlers.screen().styles ?? '';
 				const done = await handlers.rewrite(move.note);
-				return done === true ? scoreDoneCommentary(move.note ? 'GHOSTSUNO rewrote the score with your note. No credits spent.' : 'GHOSTSUNO wrote the score again. No credits spent.', true) : scoreDoneCommentary(done, false);
+				if (done !== true) return scoreDoneCommentary(done, false);
+				if (!move.note) return scoreDoneCommentary('GHOSTSUNO wrote the score again. No credits spent.', true);
+				// Revising by voice (#159): the change in a sentence, then the price question; only a yes to it sends.
+				const screen = handlers.screen();
+				const plan = planScoreMove({ type: 'ask_suno' }, screen);
+				const styles = { before, after: screen.styles ?? '' };
+				if (plan.kind === 'ask') { this.pending = { move: { type: 'ask_suno' }, question: plan.question, at: Date.now() }; return scoreRewriteCommentary(styles, plan.question, null); }
+				return scoreRewriteCommentary(styles, null, plan.kind === 'refuse' ? plan.say : null);
 			}
 			case 'play':
 				if (move.against_cut) { handlers.listen(move.take); return scoreDoneCommentary(`Take ${move.take} is playing against the cut from the start, Take audio muted. Nothing is saved.`, true); }
@@ -100,22 +122,12 @@ class ScoreVoice {
 		return scoreDoneCommentary(move.type === 'ask_suno' ? 'Suno is making two takes; I\'ll say when they are back.' : `Take ${move.take} is downloading into the studio.`, true);
 	}
 
-	/** The Sound step with its Score panel, for the cut on screen; true once the panel is up. */
-	private async openPanel(): Promise<boolean> {
-		const cutId = cutView.cutId ?? screenNow.cut?.cut_id ?? null;
-		if (!cutId) return false;
-		if (cutView.cutId !== cutId) cutView.open(cutId, screenNow.cut?.version ?? null);
-		cutView.scoreAsked = true;
-		if (!liveSteering.openView('sound')) return false;
-		for (let i = 0; i < OPEN_WAIT_TICKS && !this.handlers; i++) {
-			await tick();
-			await new Promise((resolve) => setTimeout(resolve, 25));
-		}
-		return this.handlers !== null;
-	}
-
-	private whyClosed(): string {
-		return cutView.cutId ?? screenNow.cut?.cut_id ? "The Score panel didn't open. Sound needs a locked version of the cut." : 'No cut is open. Open a cut first; the score is on Cut, Sound.';
+	/** Build mix after the spoken yes: the Sound step's own Build mix (no credits; it renders on the studio's server). */
+	private buildMix(): string {
+		if (!soundDesk.open) return scoreDoneCommentary('Sound is no longer on screen, so nothing was built.', false);
+		if (soundDesk.building) return scoreDoneCommentary('The mix is already building.', true);
+		void soundDesk.build();
+		return scoreDoneCommentary("Building the mix of this version. It takes a moment; I'll say when it's done.", true);
 	}
 }
 

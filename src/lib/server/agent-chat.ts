@@ -14,7 +14,8 @@ import { createStoryWriter, notionUrl } from './story-writer';
 import { episodeOutlineInput, sceneInput, storyBeatInput } from './story-cards';
 import { findExistingSeries, seriesInput } from './series-create';
 import { seriesCard } from '$lib/domain/story-card';
-import { readAgentVoice, readStoryCraft } from './agent-voice';
+import { readAgentVoice, readAppMap, readStoryCraft } from './agent-voice';
+import { mapBrief } from '$lib/domain/app-map';
 import { NOTE_KINDS, REVIEW_OFFER, reviewOffered, storyIsDown, type ReviewNote, type StoryReview } from '$lib/domain/story-review';
 import { storyCardRequest } from './story-cards';
 import { steeringBrief } from '$lib/domain/live-steering';
@@ -44,6 +45,8 @@ export type AgentChatDeps = {
 	voice?: string;
 	/** Live chat 12 (V1S-577): the story craft (`prompts/story-craft.md`, '' when missing), read with the skill. */
 	craft?: string;
+	/** #159: the app map (`prompts/app-map.md`, '' when missing), the same one the Live chat voice reads. */
+	map?: string;
 };
 
 /**
@@ -62,7 +65,7 @@ export function liveAbilities(): string {
 
 /** The deps both routes give a turn: the skill file, the series store, and Notion when a key is set. */
 export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'], notion: NotionApi | null, series?: AgentChatDeps['series']): Promise<AgentChatDeps> {
-	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion, series, voice: await readAgentVoice(), craft: await readStoryCraft() };
+	return { skill: await readFile(AGENT_CHAT_SKILL, 'utf8').catch(() => ''), readSeries, notion, series, voice: await readAgentVoice(), craft: await readStoryCraft(), map: await readAppMap() };
 }
 
 /** The project's model connection as an AI SDK model (any OpenAI-compatible provider). */
@@ -206,6 +209,7 @@ export async function agentChatTurn(project: Project, screen: unknown, deps: Age
 		deps.skill,
 		deps.craft ?? '',
 		deps.voice ?? '',
+		deps.map ? `# The app\n\n${mapBrief(deps.map)}\n\nWhen they ask where something is, say it in a line by these names; never send them hunting.` : '',
 		screenContext(project, readScreenState(screen))
 	].filter(Boolean).join('\n\n');
 

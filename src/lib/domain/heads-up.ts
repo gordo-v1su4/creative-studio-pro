@@ -262,6 +262,8 @@ export const SPEAK_AFTER_QUIET_MS = 3000;
 
 /** What the voice is told: the rule's line, said in its own words, as an offer it doesn't act on. */
 export function headsUpCommentary(item: HeadsUp): string {
+	// Revising by voice (#159): once the takes are heard, the voice asks how they feel; a complaint is a free rewrite.
+	if (item.kind === 'score_takes') return `A heads-up from the app (not something the operator asked): "${item.line}". At this quiet moment, tell the operator in one short sentence of your own and offer to play them. Once they have heard them, ask how they feel. If something is off ("not trailer enough"), hand their words over: the app has GHOSTSUNO rewrite Suno's styles and lyrics for free. Then say the change in a sentence, and only then the price question the app gives you. Do nothing about it unless they say yes; nothing goes to Suno without their yes after the price.`;
 	return `A heads-up from the app (not something the operator asked): "${item.line}". At this quiet moment, tell the operator in one short sentence of your own and offer "${item.action.label.toLowerCase()}". Do nothing about it unless they say yes; anything that spends or changes real data still needs their yes on screen.`;
 }
 
@@ -282,4 +284,7 @@ export function talkLevelSay(level: TalkLevel): string {
 }
 
 /** The talk level as one of the voice's moves, listed with the others (`{{steering}}` in `prompts/live-chat.md`). */
+/** The talk level's name among the voice's moves (the app map's `move:talk_level`). */
+export const TALK_LEVEL_MOVE = 'talk_level';
+
 export const TALK_LEVEL_BRIEF = '- talk level: How much you speak up with heads-ups, as the operator says it: "be quiet" (they collect on the mark, unspoken), "only when I ask" (none at all), or "speak up" (on). Hand it over like any move.';

@@ -102,8 +102,9 @@
 			case 'signed_out': return status.message;
 			case 'error': return status.message;
 			case 'connected': {
+				// "Suno" itself is drawn first, in its orange (#160); this is the rest of the line.
 				const a = status.account;
-				const parts = [a.account ?? 'Suno', a.plan, a.credits !== null ? `${credits(a.credits)} credits left` : 'credits unknown'].filter(Boolean);
+				const parts = [a.account, a.plan, a.credits !== null ? `${credits(a.credits)} credits left` : 'credits unknown'].filter(Boolean);
 				return status.can_score === false ? `${parts.join(' · ')} · connect again to allow score requests` : parts.join(' · ');
 			}
 		}
@@ -113,7 +114,8 @@
 
 <div class="ln">
 	<span class="cp lab">Score</span>
-	<span class="t" class:dim={!connected} class:warn={status?.state === 'signed_out' || status?.state === 'error'} title={line}>{line}</span>
+	<!-- Signed in, the Suno part of the line is Suno's orange gradient (#160); signed out it stays grey like the rest. -->
+	<span class="t" class:dim={!connected} class:warn={status?.state === 'signed_out' || status?.state === 'error'} title={connected ? `Suno · ${line}` : line}>{#if connected}<span class="suno">Suno</span> · {/if}{line}</span>
 	{#if connected && status?.state === 'connected' && status.can_score === false}
 		<button type="button" class="key go" onclick={() => void connect()} disabled={busy} title="The sign-in was made before score requests: sign in once more to allow them (credits:spend, download)">Connect again</button>
 	{:else if connected}
@@ -130,6 +132,7 @@
 	.ln .lab { width: var(--head, 78px); flex: none; white-space: nowrap; color: var(--color-ink-3); }
 	.ln .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
 	.ln .t.dim { color: var(--color-ink-3); }
+	.suno { background: linear-gradient(90deg, #ff9f43, #ff6a1f); -webkit-background-clip: text; background-clip: text; color: transparent; }
 	.ln .t.warn { color: #ffb86b; }
 	.said { margin: 4px 0 0; color: #ff7a6b; font: 10.5px var(--font-mono); }
 </style>
