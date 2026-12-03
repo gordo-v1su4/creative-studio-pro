@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { LIVE_PRICE_TEXT, formatUsd } from '$lib/domain/live-chat';
+	import { LIVE_PRICE_TEXT, formatUsd, usdTier } from '$lib/domain/live-chat';
 	import { liveChat } from './live-chat.svelte';
 	import { liveSteering } from '$lib/ui/live-steering.svelte';
 
@@ -22,7 +22,8 @@
 	}
 </script>
 
-{#snippet today()}<span class={[liveChat.warning && 'warn']}>today {formatUsd(liveChat.todayUsd)}{liveChat.warning ? ` over ${formatUsd(liveChat.warnUsd)}` : ''}</span>{/snippet}
+{#snippet usd(value: number)}<span class={['usd', usdTier(value)]}>{formatUsd(value)}</span>{/snippet}
+{#snippet today()}<span class={[liveChat.warning && 'warn']}>today {@render usd(liveChat.todayUsd)}{liveChat.warning ? ` over ${formatUsd(liveChat.warnUsd)}` : ''}</span>{/snippet}
 
 {#if liveChat.available}
 	<div class="live" aria-live="polite">
@@ -36,7 +37,7 @@
 		{:else if live && liveSteering.last}
 			<span class="meta move" title={liveSteering.last}>{liveSteering.last}</span>
 		{:else if live}
-			<span class="meta" title={`${liveChat.working ? 'The Agent is working on what you asked. ' : ''}This chat ${formatUsd(liveChat.chatUsd)}. ${LIVE_PRICE_TEXT}.`}>{#if liveChat.working}<span class="work">Agent working · </span>{/if}<span class="words">this chat&nbsp;</span>{formatUsd(liveChat.chatUsd)} · {@render today()}</span>
+			<span class="meta" title={`${liveChat.working ? 'The Agent is working on what you asked. ' : ''}This chat ${formatUsd(liveChat.chatUsd)}: this call's voice time. Today: every call today plus the fast reader. The Agent's own work is billed apart. ${LIVE_PRICE_TEXT}.`}>{#if liveChat.working}<span class="work">Agent working · </span>{/if}<span class="words">this chat&nbsp;</span>{@render usd(liveChat.chatUsd)} · {@render today()}</span>
 		{:else if liveChat.error}
 			<span class="meta warn" role="alert" title={liveChat.error}>{liveChat.error}</span>
 		{:else if liveChat.ended && liveChat.projectId === projectId}
@@ -59,6 +60,10 @@
 	.meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font: 10px var(--font-mono); letter-spacing: 0.04em; }
 	.warn { color: #ffb36b; }
 	.work { color: #b9a8f5; }
+	/* Money: green, yellow from $5, red from $10 (operator, 2026-12-03). */
+	.usd.green { color: oklch(.78 .14 150); }
+	.usd.yellow { color: oklch(.86 .15 95); }
+	.usd.red { color: oklch(.68 .19 25); }
 	.move { color: var(--color-ink-2); }
 	/* On a phone the words "this chat" go (both amounts and the warning stay); the title still says it. */
 	@media (max-width: 480px) { .words { display: none; } }

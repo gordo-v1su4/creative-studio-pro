@@ -72,6 +72,11 @@ class ScoreVoice {
 		// #159: on Sound, "take 2" is a score take, panel open or not; a note about the takes is a rewrite while it's open.
 		const move = scoreMoveSaid(text, { panel: this.open || (screenNow.stage === 'cut' && screenNow.tab === 'sound'), notes: this.open });
 		if (!move) return null;
+		return this.run(move, now);
+	}
+
+	/** Runs a score move, from the words above or from the intent model (#159): opens the panel first, from anywhere. */
+	async run(move: ScoreMove, now = Date.now()): Promise<string> {
 		// Opening is the steering move (its undo, its words); every other move opens the panel first, from anywhere.
 		if (move.type === 'open') return liveSteering.run([{ name: 'open_score', arguments: {} }]);
 		if (!this.handlers) {

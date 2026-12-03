@@ -1,6 +1,7 @@
 import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
 import { parseSteering, type SteeringCall } from '$lib/domain/live-steering';
+import type { ScoreMove } from '$lib/domain/score-voice';
 import { isWatchAsk, watchRefusal } from '$lib/domain/live-watch';
 import { cutSpoken, isCutAsk, isLookAsk, lookRefusal, type CutCard } from '$lib/domain/live-look';
 import { followScreen, followStart, screenAppend, screenLine, type FollowState } from '$lib/domain/live-screen';
@@ -380,7 +381,8 @@ class LiveChat {
 			if (route === 'delegate') {
 				const intended = await this.intent(projectId, task);
 				if (attempt !== this.attempt) return;
-				if (intended && liveSteering.knows(intended)) return answer(await this.steer(intended));
+				if (intended?.score) return answer(await scoreVoice.run(intended.score));
+				if (intended?.moves.length && liveSteering.knows(intended.moves)) return answer(await this.steer(intended.moves));
 			}
 			const response = await fetch(`/api/projects/${projectId}/live-chat/${route}`, {
 				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(route === 'delegate' ? DELEGATION_WAIT_MS : WATCH_WAIT_MS),
@@ -430,15 +432,17 @@ class LiveChat {
 		}
 	}
 
-	/** The fast model's moves for the words, or null (no project open, the Agent's, or no answer in time). */
-	private async intent(projectId: string, task: string): Promise<SteeringCall[] | null> {
+	/** The fast model's moves (or score move, #159) for the words, or null (no project open, the Agent's, or no answer in time). */
+	private async intent(projectId: string, task: string): Promise<{ moves: SteeringCall[]; score: ScoreMove | null } | null> {
 		const catalog = liveSteering.catalog();
 		if (!catalog) return null;
 		const result = await fetch(`/api/projects/${projectId}/live-chat/intent`, {
 			method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(INTENT_WAIT_MS),
 			body: JSON.stringify({ task, catalog })
-		}).then((response) => response.json()).catch(() => null) as { ok: boolean; data?: { agent: boolean; moves: SteeringCall[] } } | null;
-		return result?.ok && result.data && !result.data.agent && result.data.moves.length ? result.data.moves : null;
+		}).then((response) => response.json()).catch(() => null) as { ok: boolean; data?: { agent: boolean; moves: SteeringCall[]; score?: ScoreMove | null } } | null;
+		if (!result?.ok || !result.data || result.data.agent) return null;
+		const score = result.data.score ?? null;
+		return score || result.data.moves.length ? { moves: result.data.moves, score } : null;
 	}
 
 	/**
