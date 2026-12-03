@@ -259,11 +259,13 @@
 <div class="scorestrip">
 	<SunoConnect onstatus={(status) => { canScore = status.state === 'connected' && status.can_score !== false; downloadCredits = status.state === 'connected' ? status.account.download_credits ?? null : null; }} />
 	<button type="button" class="key" aria-expanded={scoring} onclick={() => (scoring = !scoring)} title="GHOSTSUNO's prompt from this cut, then two score takes from Suno at the price shown">{project.production.score_request?.status === 'making' ? 'Score takes…' : 'Score takes'}</button>
+	<!-- Build mix sits beside Score takes (operator, 2026-12-02), not in the player's top-right corner by the side buttons. -->
+	{@render build()}
 </div>
 {#if scoring}<div class="scorepanel"><ScorePanel {project} {cut} {canScore} {downloadCredits} {onUpdated} listening={audition?.clip_id ?? null} onlisten={(take) => (audition = take)} ondownloadcredits={(left) => (downloadCredits = left)} onclose={() => { audition = null; scoring = false; }} /></div>{/if}
 
 {#key `${cut.cut_id}:${version}:${mixUrl ?? ''}`}
-	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" levels={{ take: plan.layers.take, music: plan.layers.music }} audition={audition?.music ?? null} onauditionend={() => (audition = null)} facts={`${facts}${desk.saving ? ' · saving…' : ''}`} actions={build} below={layers} side={settings} lead={listToggle} />
+	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" levels={{ take: plan.layers.take, music: plan.layers.music }} audition={audition?.music ?? null} onauditionend={() => (audition = null)} facts={`${facts}${desk.saving ? ' · saving…' : ''}`} below={layers} side={settings} lead={listToggle} />
 {/key}
 
 {#if detailsHost}
