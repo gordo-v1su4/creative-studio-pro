@@ -242,10 +242,10 @@ describe('Suno tools, as captured live (tests/fixtures/suno)', () => {
 	});
 
 	test('the account line reads handle, plan and credits from the captured answers', () => {
-		expect(readAccount(accountMe, accountUsage)).toEqual({ account: '@example-handle', plan: 'Example Plan', credits: 1000, monthly_limit: 2000, advanced_controls: true });
+		expect(readAccount(accountMe, accountUsage)).toEqual({ account: '@example-handle', plan: 'Example Plan', credits: 1000, monthly_limit: 2000, download_credits: 50, advanced_controls: true });
 	});
 
 	test('an answer without those fields gives an empty line, not a guess', () => {
-		expect(readAccount({}, 'text')).toEqual({ account: null, plan: null, credits: null, monthly_limit: null, advanced_controls: null });
+		expect(readAccount({}, 'text')).toEqual({ account: null, plan: null, credits: null, monthly_limit: null, download_credits: null, advanced_controls: null });
 	});
 });

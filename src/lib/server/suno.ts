@@ -376,6 +376,8 @@ export interface SunoAccount {
 	credits: number | null;
 	/** Credits a month on the plan, when Suno says. */
 	monthly_limit: number | null;
+	/** Download credits left this month (a take brought into the studio spends one), when Suno says. */
+	download_credits: number | null;
 	/** Whether the plan has advanced controls, which Exclude (`negative_style`) needs; null when Suno did not say. */
 	advanced_controls: boolean | null;
 }
@@ -385,7 +387,7 @@ const asNumber = (value: unknown): number | null => (typeof value === 'number' &
 
 /**
  * The account line from `account-me` (`{ handle, display_name, ... }`) and `account-usage`
- * (`{ suno_account: { credits_remaining, monthly_limit, plan: { name } } }`), as captured on 2026-12-02.
+ * (`{ suno_account: { credits_remaining, download_credits_remaining, monthly_limit, plan: { name } } }`), as captured on 2026-12-02.
  */
 export function readAccount(me: unknown, usage: unknown): SunoAccount {
 	const profile = asRecord(me);
@@ -399,6 +401,7 @@ export function readAccount(me: unknown, usage: unknown): SunoAccount {
 		plan: typeof plan === 'string' ? plan : null,
 		credits: asNumber(account.credits_remaining),
 		monthly_limit: asNumber(account.monthly_limit),
+		download_credits: asNumber(account.download_credits_remaining),
 		advanced_controls: Array.isArray(asRecord(usage).features) ? (asRecord(usage).features as unknown[]).includes('controls.advanced') : null
 	};
 }
