@@ -273,7 +273,9 @@
 		agentTalk = true;
 		// V starts Live chat, the spoken Agent (operator, 2026-12-02): typing-dictation only ever answered the brief
 		// interview, so in the Story chat V listened to nothing. The call stays open (it ends after two quiet minutes).
-		if (liveChat.available && liveChat.state === "off" && activeProject) liveChat.toggle(activeProject.project_id);
+		// Whether it is offered is read first: the chat's Live button that reads it is not mounted until the chat opens.
+		const projectId = activeProject?.project_id;
+		if (projectId) void liveChat.load().then(() => { if (liveChat.available && liveChat.state === "off") liveChat.toggle(projectId); });
 	}
 	/** The icon rail's keys: / opens Search (the palette), I shows or hides the details column. */
 	function onRailKeydown(event: KeyboardEvent) {
