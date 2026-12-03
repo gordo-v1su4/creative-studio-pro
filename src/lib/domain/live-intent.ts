@@ -16,10 +16,10 @@ const STEP_IDS = viewsOfStage('cut').map((view) => view.label.toLowerCase());
  * same calls the regex gives, checked by `steer` the same way, so nothing it answers can spend or write outside.
  */
 
-/** The fast reader: gpt-5.1 with no reasoning reads rambling speech right in about a second (tried on the operator's own words, 2026-12-03). */
-export const INTENT_MODEL = 'gpt-5.1';
-/** gpt-5.1's price, USD per million tokens (OpenAI pricing): input, cached input, output. nano read speech into junk moves (operator's call, 2026-12-03). */
-export const INTENT_PRICE = { input: 1.25, cached: 0.125, output: 10 } as const;
+/** The fast reader: gpt-6-luna, no reasoning. On the operator's own words from the live call (2026-12-03) it read 19 of 19 right twice, in about a second; gpt-6.1-terra also 19/19 but slower, 5.1 and 5.5 18/19, nano junk. */
+export const INTENT_MODEL = 'gpt-6-luna';
+/** gpt-6-luna's price, USD per million tokens (OpenAI pricing, 2026-12-03): input, cached input, output. */
+export const INTENT_PRICE = { input: 0.1, cached: 0.01, output: 0.5 } as const;
 /** The longest list sent: about 10k tokens, so a big board still fits and the call stays a fraction of a cent. */
 export const CATALOG_MAX = 40_000;
 

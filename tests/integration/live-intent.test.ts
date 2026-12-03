@@ -122,7 +122,7 @@ describe('cost and time', () => {
 		expect(data.ms).toBe(700);
 		const usd = intentCost({ input_tokens: 4644, cached_tokens: 4480, output_tokens: 118 });
 		expect(data.usd).toBeCloseTo(usd, 10);
-		expect(usd).toBeLessThan(0.005); // gpt-5.1 (2026-12-03): about a fifth of a cent a call
+		expect(usd).toBeLessThan(0.001); // gpt-6-luna (2026-12-03): a twentieth of a cent a call
 		const file = JSON.parse(await readFile(join(root, 'ledger.json'), 'utf8'));
 		expect(file.intents['2026-11-30']).toEqual({ 'gpt-5-nano-2025-08-07': { calls: 1, input_tokens: 4644, cached_tokens: 4480, output_tokens: 118 } });
 		expect(file.days).toEqual({});
