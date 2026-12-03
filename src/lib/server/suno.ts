@@ -367,11 +367,26 @@ type ToolResult = { content?: unknown; structuredContent?: unknown };
 const toolText = (result: ToolResult): string =>
 	Array.isArray(result.content) ? result.content.filter((part): part is { type: 'text'; text: string } => part?.type === 'text').map((part) => part.text).join('\n') : '';
 
-/** A tool's answer: its structured content, else its text parsed as JSON, else the text. */
+const json = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
+
+/**
+ * A tool's answer: its structured content, else its text parsed as JSON, else the first text part (or the leading
+ * `{…}` of the text) that is JSON, else the text. 2026-12-03: audio-create answered its clip ids as JSON with a note
+ * after it, so the whole text didn't parse and a paid request read as "no song".
+ */
 export function toolPayload(result: ToolResult): unknown {
 	if (result.structuredContent !== undefined) return result.structuredContent;
 	const text = toolText(result);
-	try { return JSON.parse(text); } catch { return text; }
+	const whole = json(text);
+	if (whole !== undefined) return whole;
+	const parts = Array.isArray(result.content) ? result.content.filter((part): part is { type: 'text'; text: string } => part?.type === 'text').map((part) => part.text) : [];
+	for (const part of parts) { const value = json(part.trim()); if (value && typeof value === 'object') return value; }
+	const start = text.indexOf('{');
+	for (let end = text.lastIndexOf('}'); start >= 0 && end > start; end = text.lastIndexOf('}', end - 1)) {
+		const value = json(text.slice(start, end + 1));
+		if (value && typeof value === 'object') return value;
+	}
+	return text;
 }
 
 export interface SunoAccount {

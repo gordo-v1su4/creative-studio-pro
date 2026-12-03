@@ -148,7 +148,7 @@ describe('the Agent knows what the app does by voice', () => {
 		expect(spoken).toContain(liveAbilities());
 		expect(spoken).toContain('- latest cut: Open the latest cut on the Cut stage.');
 		expect(spoken).toContain('- select entries: Select a run of the open cut\'s entries by their numbers');
-		expect(spoken).toContain('never say you, the voice or the app can\'t do it');
+		expect(spoken).toContain('Never tell them which words to say, never script a command for them');
 		expect(spoken).toContain('Never say you can\'t see the screen.');
 		expect((await agentChatTurn(p, null, deps)).system).not.toContain('What the app does by voice');
 	});

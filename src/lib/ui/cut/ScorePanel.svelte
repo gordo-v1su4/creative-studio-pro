@@ -344,5 +344,5 @@
 	.yes .said { flex-basis: 100%; }
 	.yes, .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-radius: 5px; background: rgb(255 255 255 / 0.06); padding: 6px 8px; }
 	.offer { color: var(--color-ink-2); font-size: 11.5px; }
-	.card { display: block; width: 100%; height: 72px; border: 0; border-radius: 5px; background: rgb(0 0 0 / 0.3); }
+	.card { display: block; width: 100%; height: 132px; border: 0; border-radius: 5px; background: rgb(0 0 0 / 0.3); }
 </style>

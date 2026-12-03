@@ -1,3 +1,5 @@
+import { toolPayload } from '$lib/server/suno';
+import { clipIdsOf } from '$lib/server/score-takes';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -248,4 +250,14 @@ describe('Suno tools, as captured live (tests/fixtures/suno)', () => {
 	test('an answer without those fields gives an empty line, not a guess', () => {
 		expect(readAccount({}, 'text')).toEqual({ account: null, plan: null, credits: null, monthly_limit: null, download_credits: null, advanced_controls: null });
 	});
+});
+
+test('audio-create answered as JSON with a note after it still gives its clip ids (2026-12-03: a paid request read as "no song")', () => {
+	const reply = '{"clip_ids":["3ed2c25d-d9e1-4568-9a54-0288eb17518e","f5d3e57d-92f2-4dc2-b8f9-eac5ee9de580"],"created_at":"2026-12-03T06:56:36Z","id":"3ed2c25d-d9e1-4568-9a54-0288eb17518e","status":"submitted"}';
+	const ids = ['3ed2c25d-d9e1-4568-9a54-0288eb17518e', 'f5d3e57d-92f2-4dc2-b8f9-eac5ee9de580'];
+	// Two text parts: the JSON, then a note.
+	expect(clipIdsOf(toolPayload({ content: [{ type: 'text', text: reply }, { type: 'text', text: 'Use audio-wait to follow these clips.' }] }))).toEqual(ids);
+	// One text part with the note after the JSON.
+	expect(clipIdsOf(toolPayload({ content: [{ type: 'text', text: `${reply}\n\nNext: call audio-wait.` }] }))).toEqual(ids);
+	expect(toolPayload({ content: [{ type: 'text', text: 'not json at all' }] })).toBe('not json at all');
 });
