@@ -246,7 +246,13 @@ async function fetchSuno(deps: ScoreDeps, url: string): Promise<Uint8Array | nul
  * streams to its player (`audio_url`) is kept instead, and only with neither does the take wait for Use this take.
  */
 async function storeTake(deps: ScoreDeps, session: SunoSession, take: ScoreTake, n: number, streamUrl: string | null): Promise<Partial<ScoreTake>> {
-	const download = downloadOf(await session.downloadAudio(take.clip_id, false));
+	// Suno's "too many downloads at once" (seen live 2026-12-03, for minutes on end) is not a failure: the copy Suno
+	// streams to its player is kept instead, as for a take that wants a credit; with none, the take waits for the next look.
+	let answer: unknown;
+	try { answer = await session.downloadAudio(take.clip_id, false); }
+	catch (cause) { if (/rate.?limit|too many downloads/i.test(cause instanceof Error ? cause.message : String(cause))) answer = { rate_limited: true }; else throw cause; }
+	const limited = (answer as { rate_limited?: boolean } | null)?.rate_limited === true;
+	const download: DownloadState = limited ? { state: 'requires_credit' } : downloadOf(answer);
 	let url: string | null = null;
 	if (download.state === 'url') {
 		if (!isSunoFile(download.url)) return { status: 'failed', error: 'Suno gave a download address that is not on suno.com or suno.ai, so it was not fetched' };
@@ -254,6 +260,7 @@ async function storeTake(deps: ScoreDeps, session: SunoSession, take: ScoreTake,
 	} else if (download.state === 'processing') return { status: 'making' };
 	else if (download.state === 'refused') return { status: 'failed', error: download.message.slice(0, 500) };
 	else if (streamUrl && isSunoFile(streamUrl)) url = streamUrl;
+	else if (limited) return { status: 'making' };
 	else return { status: 'needs_download_credit' };
 	const response = await deps.fetch(url);
 	if (!response.ok) return { status: 'making', error: `The song file answered ${response.status}; trying again` };

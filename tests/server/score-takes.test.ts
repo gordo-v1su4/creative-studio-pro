@@ -156,6 +156,18 @@ describe('one request, two score takes', () => {
 		expect(next.takes[0].music).toEqual({ url: '/api/projects/p/stored/example--score-take-1.mp3', name: 'Example title · take 1', duration_s: 45.5, bpm: 120, beats: [0.5, 1, 1.5] });
 	});
 
+	test('Suno\'s "too many downloads at once" keeps the player copy instead; with none, the takes wait, not a failed read (2026-12-03)', async () => {
+		const { session } = fakeSession({});
+		const limited: SunoSession = { ...session, downloadAudio: async () => { throw new SunoError('Suno audio-download: {"code":"rate_limited","error":"Woah, too many downloads at once. Take a beat and try again."}'); } };
+		const { deps: d, fetched } = deps(limited);
+		const next = await advanceScore(d, making2());
+		expect(next.takes.map((take) => take.status)).toEqual(['ready', 'ready']);
+		expect(fetched).toEqual(['https://cdn1.suno.ai/example-clip-1.mp3', 'https://cdn1.suno.ai/example-clip-2.mp3']);
+		const noStream: SunoSession = { ...limited, callReadTool: async (name, args) => { const reply = await session.callReadTool(name, args) as Record<string, unknown>; return name === 'audio-retrieve' ? { ...reply, audio_url: null } : reply; } };
+		const waiting = await advanceScore(deps(noStream).deps, making2());
+		expect(waiting.takes.map((take) => take.status)).toEqual(['making', 'making']);
+	});
+
 	test('a song Suno could not make is failed with why; the other is kept', async () => {
 		const { session } = fakeSession({ retrieve: { 'example-clip-2': failed } });
 		const next = await advanceScore(deps(session).deps, making2());
