@@ -308,7 +308,9 @@
 
 <style>
 	/* Glass (#160): the joined drop blurs what is behind; this is the Agent drop's own tone, dark at the top, clearing. */
-	.panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--agent-drop-tone) 0 0 / 100% var(--joined-fade, 560px) no-repeat; color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
+	/* The joined drop's glass (its blur, its tone over the same fade): past the fade a long list of takes would
+	   otherwise show the timeline through it, sharp (seen 2026-12-03). */
+	.panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--agent-drop-tone) 0 0 / 100% var(--joined-fade, 560px) no-repeat, oklch(.1 .003 70 / .08); backdrop-filter: blur(22px) saturate(1.25); -webkit-backdrop-filter: blur(22px) saturate(1.25); color: var(--color-ink-2); font: 12.5px/1.35 var(--font-sans); }
 	.head, .row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 	.grow { flex: 1; }
 	.cp { color: var(--color-ink-3); white-space: nowrap; }
@@ -344,5 +346,7 @@
 	.yes .said { flex-basis: 100%; }
 	.yes, .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-radius: 5px; background: rgb(255 255 255 / 0.06); padding: 6px 8px; }
 	.offer { color: var(--color-ink-2); font-size: 11.5px; }
-	.card { display: block; width: 100%; height: 132px; border: 0; border-radius: 5px; background: rgb(0 0 0 / 0.3); }
+	/* Suno's card is a fixed 132px layout: it never shrinks in a long list (squeezed to ~70px it crops its play button,
+	   seen 2026-12-03), and its bright blue and pink are muted into the studio's dark. */
+	.card { display: block; flex: none; width: 100%; height: 132px; border: 0; border-radius: 5px; background: rgb(0 0 0 / 0.3); filter: saturate(.3) brightness(.85) contrast(1.05); }
 </style>
