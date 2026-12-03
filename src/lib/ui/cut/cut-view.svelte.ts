@@ -16,6 +16,8 @@ class CutView {
 	startAt = $state<number | null>(null);
 	/** The Editor's copy the A/B flip last left, so flipping back from the operator's cut returns to it. */
 	abCopy = $state<string | null>(null);
+	/** A heads-up's Hear them / Write a score (#145): the Sound step opens its Score panel for this cut, then clears it. */
+	scoreAsked = $state(false);
 
 	open(cutId: string, version: number | null = null) {
 		if (cutId !== this.cutId || version !== this.version) this.entry = 0;

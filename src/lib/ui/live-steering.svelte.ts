@@ -257,6 +257,9 @@ class LiveSteering {
 		}
 	}
 
+	/** Opens the shot in the viewer (a heads-up's Show it, #145); false when the Shots grid did not open. */
+	showShot(cardId: string): Promise<boolean> { return this.openShot(cardId); }
+
 	/** The Shots grid, with the shot in the viewer. */
 	private async openShot(cardId: string): Promise<boolean> {
 		if (this.handlers.viewer?.() && screenNow.shotId === cardId) return true;

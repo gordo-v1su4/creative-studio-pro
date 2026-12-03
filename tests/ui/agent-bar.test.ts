@@ -10,7 +10,9 @@ const bar = page.slice(page.indexOf('<div class="topbar'), page.indexOf('<!-- Wo
 
 test('the top bar holds a glass Agent bar that reads "Agent · Ask, or hold V to talk"', () => {
 	expect(bar).toContain('class={[\'agentbar\'');
-	expect(bar).toContain('<span class="cp who">Agent</span><span class="hint">Ask, or hold V to talk</span>');
+	// Heads-up (#145): the hint gives way to a heads-up's line; "Agent" can sweep once.
+	expect(bar).toContain("<span class={['cp', 'who', headsUps.shimmer > 0 && headsUpBar.shimmer && 'shimmer']}>Agent</span>");
+	expect(bar).toContain('{:else}Ask, or hold V to talk{/if}');
 	expect(page).toMatch(/\.agentbar \{[^}]*background: var\(--agent-glass\);[^}]*backdrop-filter: blur\(/);
 	// Plain text at rest, like the stages; a box only on hover (Look fix 1).
 	expect(css).toContain('--agent-glass: transparent;');

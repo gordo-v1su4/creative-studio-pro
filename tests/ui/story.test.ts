@@ -165,7 +165,7 @@ test('the Agent shows it is working: in the Story chat and on the pitch (V1S-570
 	// The top bar stays clean, only its square lights while the Agent works; the words live in the page.
 	const page = read('src/routes/+page.svelte');
 	expect(page).not.toContain('agentDoing');
-	expect(page).toContain("(agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'working'");
+	expect(page).toContain("(headsUpBar.mark || agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'working'");
 	const line = read('src/lib/ui/chat/ThinkingLine.svelte');
 	expect(line).not.toMatch(/border(-(top|bottom|left|right|width|style|color))?\s*:|outline|dashed/);
 	expect(line).toContain('var(--color-agent-purple)');
