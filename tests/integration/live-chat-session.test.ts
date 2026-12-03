@@ -193,7 +193,20 @@ test('the voice is given only the steering moves, each handed to the app (Live c
 	const text = liveInstructions(PROMPT, { show: 'BLR', project: 'TR130', stage: 'Cut', screen_context: '' });
 	expect(text).not.toContain('{{steering}}');
 	const moves = text.split('These are the moves:\n\n')[1].split('\n\n')[0].split('\n');
-	expect(moves.map((line) => line.split(':')[0])).toEqual(['- play', '- pause', '- seek', '- go to stage', '- open shot', '- open scene', '- select take', '- next take', '- previous take', '- next shot', '- previous shot', '- mark pick', '- find shot', '- select entries', '- loop', '- mute', '- latest cut', '- put marker', '- answer note', '- undo', '- talk level', '- score']);
+	expect(moves.map((line) => line.split(':')[0])).toEqual(['- play', '- pause', '- seek', '- go to stage', '- open shot', '- open scene', '- select take', '- next take', '- previous take', '- next shot', '- previous shot', '- mark pick', '- find shot', '- select entries', '- loop', '- mute', '- latest cut', '- put marker', '- answer note', '- go to step', '- open score', '- open build mix', '- open details', '- undo', '- talk level', '- score']);
 	// Live chat 14: never "do it yourself" about a move.
 	expect(text).toContain('never say you can\'t move the app');
+});
+
+test('the app map is in the voice\'s instructions, with her rule: move first, then say it; never "click" (#159)', () => {
+	const map = readFileSync(join(import.meta.dir, '../../prompts/app-map.md'), 'utf8');
+	const body = map.replace(/\r\n/g, '\n').split('\n---\n')[1].trim();
+	const text = liveInstructions(PROMPT, { show: 'BLR', project: 'TR130', stage: 'Cut', screen_context: '', app_map: body });
+	expect(text).not.toContain('{{app_map}}');
+	expect(text).toContain('**Score takes** `control:score_takes` `move:open_score`');
+	expect(text).toContain('Take them there first, then say it in a line.');
+	expect(text).toContain('never "you can click…"');
+	expect(text).toContain('ask how they feel');
+	// Without the map the call still opens, and the voice is told so.
+	expect(liveInstructions(PROMPT, { show: 'BLR', project: 'TR130', stage: 'Cut', screen_context: '' })).toContain('The app map could not be read.');
 });

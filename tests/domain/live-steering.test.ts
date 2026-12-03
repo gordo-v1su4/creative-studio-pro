@@ -32,11 +32,11 @@ const call = (name: SteeringCall['name'], args: Record<string, unknown> = {}): S
 const reason = (result: ReturnType<typeof steer>) => (result.ok ? null : result.reason);
 
 describe('the tool list holds only the moves', () => {
-	test('twenty moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
-		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'find_shot', 'select_entries', 'loop', 'mute', 'latest_cut', 'put_marker', 'answer_note', 'undo']);
+	test('twenty-four moves, each a function tool, nothing that renders, writes to Notion or Review Room, or spends', () => {
+		expect(STEERING_TOOLS.map((tool) => tool.name)).toEqual(['play', 'pause', 'seek', 'go_to_stage', 'open_shot', 'open_scene', 'select_take', 'next_take', 'previous_take', 'next_shot', 'previous_shot', 'mark_pick', 'find_shot', 'select_entries', 'loop', 'mute', 'latest_cut', 'put_marker', 'answer_note', 'go_to_step', 'open_score', 'open_build_mix', 'open_details', 'undo']);
 		for (const tool of STEERING_TOOLS) expect(tool.type).toBe('function');
 		expect(JSON.stringify(STEERING_TOOLS)).not.toMatch(/render|notion|review room|higgsfield|credit/i);
-		expect(steeringBrief().split('\n')).toHaveLength(20);
+		expect(steeringBrief().split('\n')).toHaveLength(24);
 	});
 });
 
@@ -470,4 +470,51 @@ describe('put a marker here (Editor 2)', () => {
 		['markers please', null]
 	];
 	for (const [words, expected] of said) test(JSON.stringify(words), () => expect(parseSteering(words)).toEqual(expected));
+});
+
+describe('the app map moves (#159): Cut\'s steps, Score takes, Build mix, Details', () => {
+	test('read from the words', () => {
+		expect(parseSteering('Go to Sound.')).toEqual([call('go_to_step', { step: 'sound' })]);
+		expect(parseSteering('take me to the deliver step')).toEqual([call('go_to_step', { step: 'deliver' })]);
+		expect(parseSteering('open the editor')).toEqual([call('go_to_step', { step: 'editor' })]);
+		for (const said of ["Let's do a mix.", 'build the mix', 'mix it', 'can we do the mix', 'show me build mix']) expect(parseSteering(said)).toEqual([call('open_build_mix')]);
+		for (const said of ['open details', 'What can I say here?']) expect(parseSteering(said)).toEqual([call('open_details', { open: true })]);
+		expect(parseSteering('close the details')).toEqual([call('open_details', { open: false })]);
+		// Sound as a step is not the sound being turned on.
+		expect(parseSteering('sound on')).toEqual([call('mute', { on: false })]);
+	});
+
+	test('go to a step: the view, undone back to the view before; refused on the step already open', () => {
+		expect(steer(call('go_to_step', { step: 'sound' }), onCut({ tab: 'cuts' }))).toEqual({
+			ok: true, action: [{ type: 'view', tab: 'sound' }], undo: { actions: [{ type: 'view', tab: 'cuts' }], what: 'going to Sound' }, say: 'On Cut, Sound.'
+		});
+		expect(steer(call('go_to_step', { step: 'picture' }), state({ tab: 'beats' }))).toMatchObject({ ok: true, action: [{ type: 'view', tab: 'cuts' }] });
+		expect(reason(steer(call('go_to_step', { step: 'sound' }), onCut({ tab: 'sound' })))).toBe("We're already on Sound.");
+		expect(reason(steer(call('go_to_step', { step: 'mixdown' }), onCut()))).toBe("There's no Cut step called mixdown. Cut's steps are Picture, Editor, Sound and Deliver.");
+	});
+
+	test('open Score takes from anywhere: the latest cut when none is open, then the panel on Sound', () => {
+		expect(steer(call('open_score'), state({ cuts, cut_id: null, tab: 'beats' }))).toEqual({
+			ok: true, action: [{ type: 'cut', cut_id: 'c3' }, { type: 'panel', panel: 'score', open: true }],
+			undo: { actions: [{ type: 'view', tab: 'beats' }], what: 'opening Score takes' }, say: 'Score takes is open, on Cut, Sound.'
+		});
+		expect(steer(call('open_score'), onCut({ tab: 'sound' }))).toMatchObject({ ok: true, action: [{ type: 'panel', panel: 'score', open: true }], undo: null });
+		expect(steer(call('open_score'), onCut({ panels: { score: true } }))).toEqual({ ok: true, action: [], undo: null, say: 'Score takes is already open.' });
+		expect(reason(steer(call('open_score'), state({ cuts: [], cut_id: null })))).toBe('TR130 has no cut yet, and the score is made from a cut. Make one from a selection on Shots.');
+	});
+
+	test('open Build mix: it goes there and asks; the voice is told to ask the question and wait', () => {
+		const result = steer(call('open_build_mix'), onCut({ tab: 'cuts' }));
+		expect(result).toMatchObject({ ok: true, action: [{ type: 'panel', panel: 'build_mix', open: true }], say: "Here's Build mix, on Cut, Sound. Want me to build it?" });
+		expect(steeringCommentary([result])).toContain('ending with the question, and hand over their yes or no');
+		expect(JSON.stringify(result)).not.toMatch(/build_mix_now|"type":"build"/);
+	});
+
+	test('open and close Details, each undone by the other', () => {
+		expect(steer(call('open_details', { open: true }), state())).toEqual({
+			ok: true, action: [{ type: 'panel', panel: 'details', open: true }], undo: { actions: [{ type: 'panel', panel: 'details', open: false }], what: 'opening Details' }, say: 'Details is open on the right, with what you can say on Shots.'
+		});
+		expect(steer(call('open_details', { open: true }), state({ panels: { details: true } }))).toMatchObject({ ok: true, action: [] });
+		expect(steer(call('open_details', { open: false }), state({ panels: { details: true } }))).toMatchObject({ ok: true, action: [{ type: 'panel', panel: 'details', open: false }] });
+	});
 });

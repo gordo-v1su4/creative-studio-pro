@@ -8,6 +8,7 @@ import { STAGES } from '$lib/domain/stages';
 import { steeringBrief } from '$lib/domain/live-steering';
 import { TALK_LEVEL_BRIEF } from '$lib/domain/heads-up';
 import { SCORE_VOICE_BRIEF } from '$lib/domain/score-voice';
+import { mapBrief } from '$lib/domain/app-map';
 import { intentCost, type IntentUsage } from '$lib/domain/live-intent';
 import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
 import type { ConversationStore, Turn } from './conversation-store';
@@ -29,22 +30,25 @@ import { seriesFor, storyBrief } from './story-brief';
 export const LIVE_MODEL = 'gpt-live-1.1';
 export const LIVE_VOICE = 'gleam';
 
-type LiveFields = { show: string; project: string; stage: string; screen_context: string; steering?: string; story?: string };
+type LiveFields = { show: string; project: string; stage: string; screen_context: string; steering?: string; story?: string; app_map?: string };
 
 /** What the voice is told when the project is in no connected series (or the series has no story yet). */
 export const NO_STORY = 'This project is not in a connected series, so you have no story brief. For anything about the story, hand it to the Agent.';
 
+/** What the voice is told when the app map could not be read (#159): it still moves the app by its moves. */
+export const NO_MAP = 'The app map could not be read. Use the moves above; for where anything else is, hand it to the Agent.';
+
 /**
  * The part of `prompts/live-chat.md` below its first `---`, with the `{{…}}` fields filled. `{{steering}}` is the
  * voice's moves (Live chat 8): the only things it may do itself, each handed to the app. `{{story}}` is the story
- * brief (Live chat 14).
+ * brief (Live chat 14). `{{app_map}}` is the app map (#159, `prompts/app-map.md`): where everything is.
  */
 export function liveInstructions(promptFile: string, fields: LiveFields): string {
 	const at = promptFile.indexOf('\n---\n');
 	const body = at >= 0 ? promptFile.slice(at + 5) : promptFile;
 	// Heads-up (#145) and Score by voice (#147): the talk level and the score moves are moves too, handled by the app before the others.
-	const filled: Required<LiveFields> = { steering: `${steeringBrief()}\n${TALK_LEVEL_BRIEF}\n${SCORE_VOICE_BRIEF}`, ...fields, story: fields.story || NO_STORY };
-	return body.replace(/\{\{(show|project|stage|screen_context|steering|story)\}\}/g, (_, key: keyof LiveFields) => filled[key]).trim() + '\n';
+	const filled: Required<LiveFields> = { steering: `${steeringBrief()}\n${TALK_LEVEL_BRIEF}\n${SCORE_VOICE_BRIEF}`, ...fields, story: fields.story || NO_STORY, app_map: mapBrief(fields.app_map ?? '') || NO_MAP };
+	return body.replace(/\{\{(show|project|stage|screen_context|steering|story|app_map)\}\}/g, (_, key: keyof LiveFields) => filled[key]).trim() + '\n';
 }
 
 /** The fields for one project: its show (with code once there is one), its project code or title, and what's on screen. */
@@ -199,6 +203,8 @@ export type LiveSessionDeps = {
 	ledger: LiveChatLedger;
 	readProject: (projectId: string) => Promise<Project | null>;
 	readPrompt: () => Promise<string>;
+	/** The app map's body (#159, `prompts/app-map.md` below its `---`); absent or '': the voice is told it's missing. */
+	readMap?: () => Promise<string>;
 	store: ConversationStore;
 	/** The series store, for the story brief (Live chat 14); absent: no brief. */
 	series?: { read: (id: string) => Promise<SeriesRecord | null>; list: () => Promise<SeriesRecord[]> };
@@ -221,7 +227,8 @@ export async function handleLiveSession(deps: LiveSessionDeps, projectId: string
 	// A series that can't be read leaves the voice without a brief; the call still opens.
 	const series = deps.series ? await seriesFor(project, deps.series).catch(() => null) : null;
 	const story = series ? storyBrief(series, project) : '';
-	const instructions = liveInstructions(await deps.readPrompt(), { ...liveFields(project, body.data.screen), story });
+	const app_map = deps.readMap ? await deps.readMap().catch(() => '') : '';
+	const instructions = liveInstructions(await deps.readPrompt(), { ...liveFields(project, body.data.screen), story, app_map });
 	let reply: LiveCreateResponse;
 	try {
 		reply = await deps.createSession(liveSessionRequest(instructions, body.data.sdp));

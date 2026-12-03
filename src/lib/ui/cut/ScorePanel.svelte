@@ -150,7 +150,7 @@
 	const takeAt = (n: number) => request?.takes[n - 1] ?? null;
 	$effect(() => scoreVoice.provide({
 		screen: () => ({
-			filled, making,
+			filled, making, styles: fields.styles,
 			ask: !canScore ? { price_credits: SCORE_REQUEST_CREDITS, credits_left: null, can: false, reason: 'Suno is not connected with score requests allowed. Connect it on the Score line first.' } : quote ? { price_credits: quote.price_credits, credits_left: quote.credits, can: quote.can_score, reason: quote.reason } : null,
 			download_credits: downloadCredits,
 			takes: (request?.takes ?? []).map((take) => ({ status: take.status === 'ready' && !take.music ? 'failed' : take.status }))

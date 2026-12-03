@@ -10,6 +10,8 @@ const g = globalThis as unknown as Record<string, unknown>;
 g.$state = (value: unknown) => value;
 
 const { scoreVoice } = await import('../../src/lib/ui/cut/score-voice.svelte');
+const { soundDesk } = await import('../../src/lib/ui/cut/sound-desk.svelte');
+const { screenNow } = await import('../../src/lib/ui/screen-now.svelte');
 
 let calls: string[] = [];
 let shown: ScoreScreen;
@@ -19,13 +21,14 @@ beforeEach(() => {
 	unregister();
 	scoreVoice.reset();
 	calls = [];
+	screenNow.stage = null; screenNow.tab = null;
 	shown = {
-		filled: true, making: false, ask: { price_credits: 10, credits_left: 1240, can: true, reason: null }, download_credits: 59,
+		filled: true, styles: 'dark synth, slow pulse', making: false, ask: { price_credits: 10, credits_left: 1240, can: true, reason: null }, download_credits: 59,
 		takes: [{ status: 'ready' }, { status: 'needs_download_credit' }]
 	};
 	unregister = scoreVoice.provide({
 		screen: () => shown,
-		rewrite: async (note) => { calls.push(`rewrite:${note}`); return true; },
+		rewrite: async (note) => { calls.push(`rewrite:${note}`); shown = { ...shown, styles: 'trailer percussion, braams, big build' }; return true; },
 		play: (n) => calls.push(`play:${n}`),
 		listen: (n) => calls.push(`listen:${n}`),
 		ask: async () => { calls.push('ask'); return true; },
@@ -34,7 +37,8 @@ beforeEach(() => {
 });
 
 test('free moves run the panel functions at once', async () => {
-	expect(await scoreVoice.said('rewrite the score: more pulse')).toContain('The app did it');
+	// A spoken rewrite ends on the price question (#159); other words drop it, so the play below runs as usual.
+	expect(await scoreVoice.said('rewrite the score: more pulse')).toContain('Ask Suno?');
 	expect(await scoreVoice.said('play take 1')).toContain('playing on its own');
 	expect(await scoreVoice.said('play take 1 against the cut')).toContain('against the cut');
 	expect(calls).toEqual(['rewrite:more pulse', 'play:1', 'listen:1']);
@@ -80,4 +84,49 @@ test('a yes long after the question spends nothing', async () => {
 	await scoreVoice.said('use take 2', 1000);
 	expect(await scoreVoice.said('yes', 1000 + 5 * 60_000)).toContain('nothing was spent');
 	expect(calls).toEqual([]);
+});
+
+test('revising by voice (#159): a note about the takes is a free rewrite; she says the change, then the price; only a yes sends', async () => {
+	const said = await scoreVoice.said("it's not trailer enough");
+	expect(calls).toEqual(["rewrite:it's not trailer enough"]);
+	expect(said).toContain('were "dark synth, slow pulse" and are now "trailer percussion, braams, big build"');
+	expect(said).toContain('Say what changed in one plain sentence');
+	expect(said).toContain(`word for word, and wait: "That's 10 credits for two takes, 1,240 left. Ask Suno?"`);
+	expect(said!.indexOf('Say what changed')).toBeLessThan(said!.indexOf('Ask Suno?'));
+	expect(await scoreVoice.said('yes')).toContain('Suno is making two takes');
+	expect(calls).toEqual(["rewrite:it's not trailer enough", 'ask']);
+});
+
+test('praise, a no or a move is not a note: nothing is rewritten', async () => {
+	expect(await scoreVoice.said("it's great")).toBeNull();
+	expect(await scoreVoice.said('not now')).toBeNull();
+	expect(await scoreVoice.said('go to the latest cut')).toBeNull();
+	expect(calls).toEqual([]);
+});
+
+test('on Sound with the panel closed, "take 2" is still a score take (#159)', async () => {
+	unregister();
+	unregister = () => {};
+	screenNow.stage = 'cut'; screenNow.tab = 'sound';
+	// The panel doesn't come up here (no page), so the move says why instead of reaching the viewer's takes.
+	expect(await scoreVoice.said('play take 1')).toContain('The app did not do it');
+});
+
+test('Build mix (#159): offered by the move, built only on the spoken yes', async () => {
+	const builds: string[] = [];
+	soundDesk.open = true;
+	soundDesk.build = async () => { builds.push('build'); };
+	scoreVoice.offerBuild(1000);
+	expect(await scoreVoice.said('no', 2000)).toContain('Nothing was built');
+	expect(builds).toEqual([]);
+	expect(await scoreVoice.said('yes', 3000)).toBeNull();
+	scoreVoice.offerBuild(1000);
+	expect(await scoreVoice.said('yes', 1000 + 5 * 60_000)).toBeNull();
+	scoreVoice.offerBuild(1000);
+	expect(await scoreVoice.said('yes, build it', 2000)).toContain('Building the mix');
+	expect(builds).toEqual(['build']);
+	soundDesk.open = false;
+	scoreVoice.offerBuild(1000);
+	expect(await scoreVoice.said('yes', 2000)).toContain('nothing was built');
+	expect(builds).toEqual(['build']);
 });
