@@ -12,7 +12,7 @@ import stemsCreated from '../fixtures/suno/score/audio-stems-create.json';
 import stemsPending from '../fixtures/suno/score/audio-stems-retrieve-pending.json';
 import stemsComplete from '../fixtures/suno/score/audio-stems-retrieve-complete.json';
 import {
-	advanceScore, advanceUse, clipIdsOf, downloadOf, instrumentalLyrics, isSunoFile, mapScoreRequest, quoteScore, SCORE_REQUEST_CREDITS, ScoreRequestError, sendScore, stemsOf,
+	advanceScore, advanceUse, clipIdsOf, downloadOf, instrumentalLyrics, splitNegatives, isSunoFile, mapScoreRequest, quoteScore, SCORE_REQUEST_CREDITS, ScoreRequestError, sendScore, stemsOf,
 	type ScoreDeps, type ScoreFields
 } from '$lib/server/score-takes';
 import { NEEDS_SPEND_SIGN_IN, SUNO_SCOPE, SunoError, type SunoSession, type SunoToolInfo } from '$lib/server/suno';
@@ -70,15 +70,21 @@ const making2 = (): ScoreRequest => ({
 describe('the request on the live audio-create schema', () => {
 	test('styles, lyrics (instrumental), exclude, the exact length and the title go, with the idempotency key', () => {
 		const mapping = mapScoreRequest(create, fields, { length_s: 44.6, advanced_controls: true, key: REQUEST });
-		expect(mapping.args).toEqual({ style: fields.styles, lyrics: '[Intro: low strings]\n[Drop: low hit]', instrumental: true, negative_style: fields.exclude, duration: 45, duration_strict: true, title: fields.title, idempotency_key: REQUEST });
+		expect(mapping.args).toEqual({ style: fields.styles, lyrics: '[Intro]\n[low strings]\n[Drop]\n[low hit]', instrumental: true, negative_style: fields.exclude, duration: 45, duration_strict: true, title: fields.title, idempotency_key: REQUEST });
 		expect(mapping.sent).toEqual(['Styles', 'Lyrics', 'Exclude', 'Length 45 s (exact)', 'Title']);
 		expect(mapping.not_sent).toEqual([]);
 	});
 
 	test('nothing reaches Suno outside brackets, since Suno sings every loose line (heard 2026-12-03)', () => {
-		expect(instrumentalLyrics('[Intro]\n60 bpm; dry frame-drum pulse\nlow strings\n\n[Silence]\n[Drop: full hit]\nheavy percussion\nloose words')).toBe('[Intro: 60 bpm; dry frame-drum pulse; low strings]\n[Silence]\n[Drop: full hit; heavy percussion; loose words]');
-		expect(instrumentalLyrics('a [bracketed] line\n[Outro: tail]')).toBe('[a bracketed line]\n[Outro: tail]');
-		expect(instrumentalLyrics('[Build: drums]\n[Silence]\n[Drop]')).toBe('[Build: drums]\n[Silence]\n[Drop]');
+		expect(instrumentalLyrics('[Intro]\n60 bpm; dry frame-drum pulse\n\n\n[Silence]\n[Drop]\nheavy percussion\n')).toBe('[Intro]\n[60 bpm; dry frame-drum pulse]\n\n[Silence]\n[Drop]\n[heavy percussion]');
+		expect(instrumentalLyrics('a [bracketed] line\n[Outro]\n[tail]')).toBe('[a bracketed line]\n[Outro]\n[tail]');
+	});
+
+	test('negatives leave Styles for Exclude, once (operator, 2026-12-03)', () => {
+		expect(splitNegatives('dark trailer score, 60 bpm; instrumental only, -techno, no voices, -EDM', 'techno, pop')).toEqual({ styles: 'dark trailer score, 60 bpm, instrumental only', exclude: 'techno, pop, voices, EDM' });
+		expect(splitNegatives('dark trailer score, low strings', 'pop')).toEqual({ styles: 'dark trailer score, low strings', exclude: 'pop' });
+		const mapping = mapScoreRequest(create, { ...fields, styles: 'dark score, -trap' }, { length_s: 44.6, advanced_controls: true, key: REQUEST });
+		expect([mapping.args.style, mapping.args.negative_style]).toEqual(['dark score', 'techno, EDM, vocals, trap']);
 	});
 
 	test('a cut shorter than Suno takes asks for its shortest, and says so', () => {

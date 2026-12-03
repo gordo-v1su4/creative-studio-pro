@@ -26,23 +26,41 @@ export class ScoreRequestError extends Error {}
 
 /**
  * The score is instrumental, and Suno sings every lyrics line that is not in brackets (heard 2026-12-03: a voice
- * reading out "60 bpm; dry frame-drum pulse…"). So nothing reaches Suno outside brackets: a direction under a bare
- * tag goes inside it (`[Intro]` + `low strings` → `[Intro: low strings]`), and any other loose line becomes a tag.
+ * reading out "60 bpm; dry frame-drum pulse…"). So nothing reaches Suno outside brackets: each loose line goes into
+ * its own brackets on its own line, under its tag, the layout Suno reads best (`[Intro]` then `[low strings]`, as in
+ * the operator's own GhostSuno songs). Blank lines between sections are kept, one at a time.
  */
 export function instrumentalLyrics(text: string): string {
 	const out: string[] = [];
 	for (const raw of text.split(/\r?\n/)) {
 		const line = raw.trim();
-		if (!line) continue;
+		if (!line) { if (out.length && out.at(-1) !== '') out.push(''); continue; }
 		if (/^\[[^\[\]]*\]$/.test(line)) { out.push(line); continue; }
 		const words = line.replace(/[\[\]]/g, '').trim();
-		if (!words) continue;
-		const last = out.at(-1);
-		if (last && !last.includes(':') && last !== '[Silence]') out[out.length - 1] = `${last.slice(0, -1)}: ${words}]`;
-		else if (last && last.includes(':') && /^\[[^\[\]]*\]$/.test(last)) out[out.length - 1] = `${last.slice(0, -1)}; ${words}]`;
-		else out.push(`[${words}]`);
+		if (words) out.push(`[${words}]`);
 	}
+	while (out.at(-1) === '') out.pop();
 	return out.join('\n');
+}
+
+/**
+ * Styles are what the music is; what it must not be is Exclude's job (operator, 2026-12-03: "-techno, -vocals…" and
+ * "no voices" had ended up in Styles). Each comma or semicolon part that is a negative (`-x`, `no x`, `without x`,
+ * `not x`) leaves Styles and joins Exclude, once.
+ */
+export function splitNegatives(styles: string, exclude: string): { styles: string; exclude: string } {
+	const keep: string[] = [];
+	const moved: string[] = [];
+	for (const part of styles.split(/[,;]/).map((p) => p.trim()).filter(Boolean)) {
+		const negative = part.match(/^(?:-\s*|(?:no|without|not)\s+)(.+)$/i);
+		if (negative) moved.push(negative[1].trim());
+		else keep.push(part);
+	}
+	if (!moved.length) return { styles: styles.trim(), exclude: exclude.trim() };
+	const have = exclude.split(',').map((p) => p.trim()).filter(Boolean);
+	const lower = new Set(have.map((p) => p.toLowerCase()));
+	for (const item of moved) if (!lower.has(item.toLowerCase())) { have.push(item); lower.add(item.toLowerCase()); }
+	return { styles: keep.join(', '), exclude: have.join(', ') };
 }
 
 /**
@@ -58,7 +76,8 @@ export function mapScoreRequest(tool: SunoToolInfo | undefined, fields: ScoreFie
 	const sent: string[] = [];
 	const notSent: string[] = [];
 	const fits = (name: string, text: string) => props[name] !== undefined && (props[name].maxLength === undefined || text.length <= props[name].maxLength!);
-	for (const [label, name, text] of [['Styles', 'style', fields.styles.trim()], ['Lyrics', 'lyrics', instrumentalLyrics(fields.lyrics)]] as const) {
+	const split = splitNegatives(fields.styles, fields.exclude);
+	for (const [label, name, text] of [['Styles', 'style', split.styles], ['Lyrics', 'lyrics', instrumentalLyrics(fields.lyrics)]] as const) {
 		if (!text) throw new ScoreRequestError(`${label} is empty`);
 		if (!props[name]) throw new ScoreRequestError(`Suno's audio-create no longer takes ${label.toLowerCase()} (\`${name}\`), so the score cannot be asked for`);
 		if (!fits(name, text)) throw new ScoreRequestError(`${label} is ${text.length} characters; Suno takes at most ${props[name].maxLength}. Shorten it.`);
@@ -68,7 +87,7 @@ export function mapScoreRequest(tool: SunoToolInfo | undefined, fields: ScoreFie
 	if (props.instrumental) args.instrumental = true;
 	else notSent.push('Instrumental: the schema has no instrumental switch');
 
-	const exclude = fields.exclude.trim();
+	const exclude = split.exclude;
 	if (exclude) {
 		if (!props.negative_style) notSent.push('Exclude: Suno\'s audio-create has no field for it');
 		else if (options.advanced_controls === false) notSent.push('Exclude: the plan has no advanced controls, which it needs');

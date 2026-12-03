@@ -46,7 +46,7 @@ function purpose(project: Project, seconds: number): string {
 	const trailer = /\b(trailer|teaser|promo|sizzle)\b/i.test(title);
 	const length = `The cue is exactly ${Math.round(seconds)} s: it ends on the cut's last second, with the ending written to land there (no fade-out tail, nothing past the cut).`;
 	return trailer
-		? `WHAT IT IS FOR: "${title}", a trailer for a film or series. Score it as trailer music: momentum from the first seconds (a pulse or ostinato already moving), a build that keeps pushing, at most one full stop before the climax, then the climax and a short button. Risers, hits and braams are allowed. ${length}`
+		? `WHAT IT IS FOR: "${title}", a trailer for a film or series. Score it as trailer music: momentum from the first seconds (a pulse or ostinato already moving), a build that keeps pushing, at most one full stop before the climax, then the climax and a short button. Risers and hits are allowed; never braams (the house sound excludes them). ${length}`
 		: `WHAT IT IS FOR: "${title}". ${length}`;
 }
 
@@ -58,7 +58,7 @@ export async function scorePrompt(client: AgentModelClient, project: Project, cu
 	const rewrite = revision?.note.trim()
 		? `\n\nTHE LAST VERSION:\nTitle: ${revision.previous.title}\nStyles: ${revision.previous.styles}\nLyrics:\n${revision.previous.lyrics}\nExclude: ${revision.previous.exclude}\n\nTHE OPERATOR LISTENED TO IT AND SAYS: ${revision.note.trim()}\nRewrite the prompt to fix exactly that; keep what the note does not complain about.`
 		: '';
-	const ask = `${brief}\n\n${purpose(project, cut ? cutLength(cut) : 60)}${rewrite}\n\nWrite the Suno prompt for this cut, the GhostSuno way. Describe the music only: no film, show, character, artist or song names (never ${names.slice(0, 12).join(', ') || 'any names'}). Answer with only JSON: {"cue":"one line naming the cue (scene, mood, length)","styles":"the STYLES line","lyrics":"the LYRICS: one section tag per line with its short music direction inside the brackets, like [Build: frame drums enter]; nothing outside brackets, since Suno sings any line that is not in brackets","exclude":"the EXCLUDE STYLES comma list","advice":"one line of slider advice, or empty"}`;
+	const ask = `${brief}\n\n${purpose(project, cut ? cutLength(cut) : 60)}${rewrite}\n\nWrite the Suno prompt for this cut, the GhostSuno way. Describe the music only: no film, show, character, artist or song names (never ${names.slice(0, 12).join(', ') || 'any names'}). Answer with only JSON: {"cue":"one line naming the cue (scene, mood, length)","styles":"the STYLES line: short comma tags, 150 to 300 characters, nothing to avoid in it","lyrics":"the LYRICS: each section tag on its own line, then its direction of a few words on the next line in its own brackets, like [Build] then [frame drums enter]; nothing outside brackets, since Suno sings any line that is not in brackets","exclude":"the EXCLUDE STYLES comma list","advice":"one line of slider advice, or empty"}`;
 	return generateStructured(client, { system: await readAgentSkill('ghostsuno'), prompt: ask, maxOutputTokens: 2000, timeoutMs: 120_000 }, (value) => {
 		const out = answer.parse(value);
 		const leaked = names.filter((name) => new RegExp(`\\b${name}\\b`).test(`${out.styles}\n${out.lyrics}\n${out.exclude}`));
