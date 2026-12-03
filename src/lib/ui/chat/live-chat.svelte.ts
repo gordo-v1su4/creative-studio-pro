@@ -359,7 +359,7 @@ class LiveChat {
 			if (scored) return answer(scored);
 			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
 			const moves = parseSteering(task);
-			if (moves && liveSteering.knows(moves)) return answer(await liveSteering.run(moves));
+			if (moves && liveSteering.knows(moves)) return answer(await this.steer(moves));
 			// "The second one" (ticket 10): a pick from the newest loglines card builds the story, as the typed pick does.
 			const choice = loglineChoice(task);
 			const picked = choice === null ? null : await this.pickLogline(projectId, choice);
@@ -380,7 +380,7 @@ class LiveChat {
 			if (route === 'delegate') {
 				const intended = await this.intent(projectId, task);
 				if (attempt !== this.attempt) return;
-				if (intended && liveSteering.knows(intended)) return answer(await liveSteering.run(intended));
+				if (intended && liveSteering.knows(intended)) return answer(await this.steer(intended));
 			}
 			const response = await fetch(`/api/projects/${projectId}/live-chat/${route}`, {
 				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(route === 'delegate' ? DELEGATION_WAIT_MS : WATCH_WAIT_MS),
@@ -404,6 +404,13 @@ class LiveChat {
 			this.working = Math.max(0, this.working - 1);
 			this.lastSpeechAt = Date.now();
 		}
+	}
+
+	/** The moves, done; a question they leave (#159: Build mix's "Want me to build it?") waits for the spoken yes. */
+	private async steer(moves: SteeringCall[]): Promise<string> {
+		const said = await liveSteering.run(moves);
+		if (liveSteering.takeOffer() === 'build_mix') scoreVoice.offerBuild();
+		return said;
 	}
 
 	/** The Editor's answer about its notes, as the voice is told it. */

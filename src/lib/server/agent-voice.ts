@@ -8,6 +8,10 @@ export const AGENT_VOICE_PATH = join(process.cwd(), 'prompts', 'agent-voice.md')
 export const STORY_CRAFT_PATH = join(process.cwd(), 'prompts', 'story-craft.md');
 export const readStoryCraft = (path = STORY_CRAFT_PATH) => readAgentVoice(path);
 
+/** #159: the app map (`prompts/app-map.md`), read by the Live chat voice and the typed Agent alike. */
+export const APP_MAP_PATH = join(process.cwd(), 'prompts', 'app-map.md');
+export const readAppMap = (path = APP_MAP_PATH) => readAgentVoice(path);
+
 /** The part below the file's first `---` line; '' when the file can't be read, so a turn never fails on it. */
 export async function readAgentVoice(path = AGENT_VOICE_PATH): Promise<string> {
 	try {

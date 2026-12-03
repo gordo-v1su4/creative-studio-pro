@@ -6,6 +6,7 @@ import type { RequestHandler } from './$types';
 import { getLiveChatLedger, getOpenAIKey, getProjectRoot, getProjectStore, getSeriesStore } from '$lib/server/config';
 import { ConversationStore } from '$lib/server/conversation-store';
 import { handleLiveSession } from '$lib/server/live-chat';
+import { readAppMap } from '$lib/server/agent-voice';
 
 /**
  * Live chat (ADR 0014, #93): the browser's WebRTC offer in, GPT-Live's answer out. The server opens the session with
@@ -22,6 +23,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		ledger: getLiveChatLedger(),
 		readProject: (id) => getProjectStore().readProject(id),
 		readPrompt: () => readFile(PROMPT, 'utf8'),
+		readMap: () => readAppMap(),
 		store: new ConversationStore(getProjectRoot()),
 		series: { read: (id) => getSeriesStore().read(id), list: () => getSeriesStore().list() }
 	}, params.projectId, await request.json().catch(() => null));

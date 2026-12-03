@@ -9,6 +9,8 @@
  * is open (or said as "score take N"); otherwise they stay the viewer's takes.
  */
 
+import { parseSteering } from './live-steering';
+
 export type ScoreMove =
 	| { type: 'open' }
 	| { type: 'rewrite'; note: string }
@@ -20,6 +22,8 @@ export type ScoreMove =
 export type ScoreScreen = {
 	/** Suno's fields are written (styles and lyrics), so a request can go. */
 	filled: boolean;
+	/** Suno's styles as written now (#159: the voice says what a rewrite changed). */
+	styles?: string;
 	/** Suno is making the latest request's takes. */
 	making: boolean;
 	/** The priced request, once the panel has the quote; null while it is being checked. */
@@ -50,11 +54,29 @@ function said(text: string): string {
 		.replace(/ please$/, '');
 }
 
-/** The score move in the words, or null. `panel`: the Score panel is open, so "take 2" means a score take. */
-export function scoreMoveSaid(text: string, context: { panel: boolean }): ScoreMove | null {
+/** Each score move's name among the voice's moves (the app map's `move:` marks); "open" is the steering move `open_score`. */
+export const SCORE_MOVE_NAMES = { rewrite: 'rewrite_score', play: 'play_score_take', ask_suno: 'ask_suno', use: 'use_score_take' } as const;
+/** Building the mix after a spoken yes (#159): offered by the steering move `open_build_mix`. */
+export const BUILD_MIX_MOVE = 'build_mix';
+
+/** "Let's do the music", "where's Suno?", "can Suno make us a track?": the Score panel, from anywhere (#159). */
+const OPEN_SCORE = /^(?:(?:open|show(?: me)?|pull up|bring up|go to|get)(?: up)? (?:the )?score(?: (?:panel|takes))?|(?:the )?score (?:panel|takes)|(?:do|work on|start on|make|write|get) (?:the |some |a )?(?:music|score|soundtrack)|(?:open|go to|show(?: me)?) suno|where(?:'s| is) (?:suno|the score|the music)|(?:can|could) suno make (?:us |me )?(?:a |some |the )?(?:track|song|score|music)|(?:have|get) suno (?:to )?make (?:us |me )?(?:a |some |the )?(?:track|song|score|music))$/;
+
+/**
+ * A note about the takes, said while the score is on screen ("it's not trailer enough", "make it darker"): revising
+ * by voice (#159) reads it as a free rewrite with their words as the note.
+ */
+const SCORE_NOTE = /^(?:make (?:it|them|the (?:score|music|takes?))|it'?s|its|it is|they'?re|they are|that'?s|those are|both (?:are|feel|sound)|(?:way |a bit |a little )?too|not|needs?|more|less|i want|i'd like|i wish|can (?:it|they|we) be|should be|it needs|they need|sounds?|feels?|try) /;
+
+/**
+ * The score move in the words, or null. `panel`: the Score panel is open or Sound is on screen (#159), so "take 2"
+ * means a score take. `notes` (default: `panel`): Score takes itself is open, so a note about the takes is a rewrite;
+ * on Sound with it closed, "it's too loud" is about the mix, not the score.
+ */
+export function scoreMoveSaid(text: string, context: { panel: boolean; notes?: boolean }): ScoreMove | null {
 	const words = said(text);
 	if (!words) return null;
-	if (/^(?:open|show(?: me)?|pull up|bring up|go to|get)(?: up)? (?:the )?score(?: (?:panel|takes))?$|^(?:the )?score (?:panel|takes)$/.test(words)) return { type: 'open' };
+	if (OPEN_SCORE.test(words)) return { type: 'open' };
 	// The note keeps its own words (the punctuation too), so it is read from the original text after the opener.
 	const rewrite = /^\s*(?:(?:ok(?:ay)?|hey|agent|please|so|now)[,\s]+)*(?:re-?write|write) (?:the )?score(?: again)?(?:\s*(?:[:,\-–—]|with|and make it|so (?:that )?it)\s*(.*))?$/is.exec(text.trim());
 	if (rewrite) return { type: 'rewrite', note: (rewrite[1] ?? '').trim() };
@@ -65,7 +87,18 @@ export function scoreMoveSaid(text: string, context: { panel: boolean }): ScoreM
 	if (!context.panel && !scoreSaid) return null;
 	if ((m = new RegExp(`^(?:play|hear|let me hear|listen to) ${TAKE}(?: of the score)?(?: on its own| alone| by itself)?$`).exec(words))) return { type: 'play', take: NUMBER[m[1] ?? m[2]], against_cut: false };
 	if ((m = new RegExp(`^(?:use|download|bring in|keep) ${TAKE}(?: of the score)?$`).exec(words))) return { type: 'use', take: NUMBER[m[1] ?? m[2]] };
+	if ((context.notes ?? context.panel) && isScoreNote(words, text)) return { type: 'rewrite', note: text.trim() };
 	return null;
+}
+
+/** Praise ("it's great", "love it") is not a note; with a "not", "too", "more" or "less" in it, it is. */
+const PRAISE = /\b(?:great|good|perfect|love|loving|nice|awesome|fine|amazing|cool|works|working|right|brilliant|beautiful)\b/;
+const WANTS_CHANGE = /\b(?:not|n't|too|more|less|needs?|want|wish|should|darker|lighter|faster|slower|bigger|smaller|harder|softer)\b/;
+
+function isScoreNote(words: string, text: string): boolean {
+	if (words.split(' ').length < 2 || !SCORE_NOTE.test(`${words} `)) return false;
+	if (confirmSaid(text) !== null || parseSteering(text)) return false;
+	return !PRAISE.test(words) || WANTS_CHANGE.test(words);
 }
 
 const left = (n: number) => n.toLocaleString('en-US');
@@ -107,7 +140,7 @@ export function planScoreMove(move: ScoreMove, screen: ScoreScreen): ScorePlan {
 /** A yes or a no to a price question, or null (other words: the question is dropped and they are read as usual). */
 export function confirmSaid(text: string): 'yes' | 'no' | null {
 	const words = said(text).replace(/ (?:thanks|thank you)$/, '');
-	if (/^(?:yes|yeah|yep|yup|yes yes|sure|ok|okay|do it|go ahead|go for it|confirm|confirmed|please do|that's fine|fine|use it|send it|ask them|spend it)(?: (?:do it|go ahead|use it|send it|please))*$/.test(words)) return 'yes';
+	if (/^(?:yes|yeah|yep|yup|yes yes|sure|ok|okay|do it|go ahead|go for it|confirm|confirmed|please do|that's fine|fine|use it|send it|ask them|spend it|build it)(?: (?:do it|go ahead|use it|send it|build it|please))*$/.test(words)) return 'yes';
 	if (/^(?:no|nope|nah|cancel|cancel that|not now|not yet|don't|do not|never mind|nevermind|forget it|stop|wait|hold on|leave it)(?: (?:thanks|for now|don't))*$/.test(words)) return 'no';
 	return null;
 }
@@ -128,10 +161,27 @@ export function scoreAskCommentary(question: string): string {
 	return `Ask the operator exactly this, word for word, and wait: "${question}" Nothing is spent until they say yes; hand their yes or no over like any move.`;
 }
 
+/** How much of the new styles the voice is shown after a rewrite. */
+const STYLES_SHOWN = 400;
+
+/**
+ * Revising by voice (#159): after a spoken rewrite, the voice says the change in a sentence, then the price question
+ * (when there is one), and waits. `question` null: no price yet, or Suno can't take it (`why`).
+ */
+export function scoreRewriteCommentary(styles: { before: string; after: string }, question: string | null, why: string | null): string {
+	const after = styles.after.trim();
+	const shown = after.length > STYLES_SHOWN ? `${after.slice(0, STYLES_SHOWN - 1)}…` : after;
+	const change = after && after !== styles.before.trim()
+		? `GHOSTSUNO rewrote Suno's request with their note, free. Suno's styles were "${styles.before.trim().slice(0, STYLES_SHOWN) || 'empty'}" and are now "${shown}". Say what changed in one plain sentence of your own.`
+		: 'GHOSTSUNO rewrote the lyrics with their note, free; the styles are the same. Say so in a sentence.';
+	if (question) return `${change} Then ask exactly this, word for word, and wait: "${question}" Nothing is sent to Suno unless they say yes; hand their yes or no over like any move.`;
+	return `${change}${why ? ` It can't go to Suno yet: ${why}` : ''}`;
+}
+
 /** The voice's words once a score move is done or refused. */
 export function scoreDoneCommentary(said: string, ok: boolean): string {
 	return ok ? `The app did it: ${said} Say so in a few words.` : `The app did not do it: ${said} Say that in a few words.`;
 }
 
 /** The score moves, listed with the voice's other moves (`{{steering}}` in `prompts/live-chat.md`). */
-export const SCORE_VOICE_BRIEF = '- score: The Score panel on Cut → Sound: "open the score", "rewrite the score: <note>" (free), "play take 1" (just the music), "play take 1 against the cut", "ask Suno" and "use take 2". Hand each over like any move. Ask Suno and Use take spend credits: the app gives you a price question to say word for word; then hand over the operator\'s yes or no too. Never say anything was spent unless the app says so.';
+export const SCORE_VOICE_BRIEF = `- score: Score takes on Cut → Sound, from anywhere: the app goes to Sound and opens the panel first. "let's do the music" (opens it), "rewrite the score: <note>" (free), a note about the takes while they are on screen ("it's not trailer enough": a free rewrite with their words), "play take 1" (just the music), "play take 1 against the cut", "ask Suno" and "use take 2". Hand each over like any move. Ask Suno and Use take spend credits: the app gives you a price question to say word for word; then hand over the operator's yes or no too. Never say anything was spent unless the app says so.`;

@@ -1,12 +1,13 @@
 import { tick } from 'svelte';
 import type { Project } from '$lib/domain/schemas';
 import type { StageId, WorkspaceTab } from '$lib/domain/stages';
-import { joinUndos, movesHere, steer, steerStateOf, steeringCommentary, type SteerAction, type SteerEntry, type SteerPlayback, type SteerResult, type SteerUndo, type SteeringCall } from '$lib/domain/live-steering';
+import { joinUndos, movesHere, steer, steerStateOf, steeringCommentary, type SteerAction, type SteerPanel, type SteerEntry, type SteerPlayback, type SteerResult, type SteerUndo, type SteeringCall } from '$lib/domain/live-steering';
 import type { TakeTrim } from '$lib/domain/live-look';
 import { intentCatalog } from '$lib/domain/live-intent';
 import { screenNow } from '$lib/ui/screen-now.svelte';
 import { ui } from '$lib/ui/app-state.svelte';
 import { sendMarker } from '$lib/ui/cut/marker-client';
+import { cutView } from '$lib/ui/cut/cut-view.svelte';
 
 /**
  * Live chat 8 (#95 / V1S-573): the client end of steering. The screens that hold what a move changes register
@@ -54,12 +55,17 @@ type Handlers = {
 	cut: (cutId: string) => void;
 	/** Adds or takes off a marker on the open cut (Editor 2, the cut's marker lane); false when it was not saved. */
 	marker: (action: Extract<SteerAction, { type: 'add_marker' | 'remove_marker' }>) => Promise<boolean>;
+	/** Opens or closes Details (#159); false when the window is too narrow for it. */
+	details: (open: boolean) => boolean;
 };
 
 /** How many moves can be undone in a row. */
 const UNDO_DEPTH = 20;
 /** How long the last move's words stay in the Live chat bar. */
 const SHOWN_MS = 6000;
+/** How long opening Score takes waits for the panel to come up (the Sound step mounts, then the panel). */
+const PANEL_WAIT_TICKS = 20;
+const PANEL_WAIT_MS = 25;
 
 class LiveSteering {
 	private handlers: Partial<Handlers> = {};
@@ -68,6 +74,8 @@ class LiveSteering {
 	/** The last moves' words for the screen ("Paused at 0:42."), for a few seconds. */
 	last = $state<string | null>(null);
 	private lastTimer: ReturnType<typeof setTimeout> | null = null;
+	/** A question a move left for the operator's yes (#159: Build mix), taken once by Live chat. */
+	private offered: SteerPanel | null = null;
 
 	/** Registers one handler while its screen is mounted; the returned function unregisters it (if still its own). */
 	provide<K extends keyof Handlers>(key: K, handler: Handlers[K]): () => void {
@@ -104,7 +112,7 @@ class LiveSteering {
 		const project = this.handlers.project?.() ?? null;
 		if (!project) return null;
 		const viewer = this.handlers.viewer?.() ?? false;
-		return steerStateOf(project, { stage: screenNow.stage, shot_id: screenNow.shotId, scene_id: screenNow.sceneId, take_id: viewer ? screenNow.takeId : null, viewer, cut_id: screenNow.cut?.cut_id ?? null, cut_version: screenNow.cut?.version ?? null }, this.playback(), this.undos.at(-1) ?? null);
+		return steerStateOf(project, { stage: screenNow.stage, tab: screenNow.stage ? screenNow.tab : null, panels: { score: screenNow.scoreOpen, details: screenNow.details }, shot_id: screenNow.shotId, scene_id: screenNow.sceneId, take_id: viewer ? screenNow.takeId : null, viewer, cut_id: screenNow.cut?.cut_id ?? null, cut_version: screenNow.cut?.version ?? null }, this.playback(), this.undos.at(-1) ?? null);
 	}
 
 	/** What can be acted on, for the fast model (Live chat 14), or null with no project open. */
@@ -144,6 +152,7 @@ class LiveSteering {
 	 */
 	async run(calls: SteeringCall[]): Promise<string> {
 		const results: SteerResult[] = [];
+		this.offered = null;
 		const before = this.undos.length;
 		for (const call of calls) {
 			const state = this.state();
@@ -179,6 +188,15 @@ class LiveSteering {
 					if (!h.stage) return 'The stages are not on screen.';
 					h.stage(action.stage);
 					break;
+				case 'view':
+					if (!h.view) return 'The stages are not on screen.';
+					h.view(action.tab);
+					break;
+				case 'panel': {
+					const opened = await this.openPanel(action.panel, action.open);
+					if (opened !== true) return opened;
+					break;
+				}
 				case 'scene':
 					if (!h.scene) return 'The canvas is not on screen.';
 					h.scene(action.group_id);
@@ -255,6 +273,49 @@ class LiveSteering {
 		} catch (cause) {
 			return cause instanceof Error && cause.message ? cause.message : 'The answer to the note did not save.';
 		}
+	}
+
+	/** The question the last moves left for a yes (Build mix), once: Live chat hands it to the score voice. */
+	takeOffer(): SteerPanel | null {
+		const offered = this.offered;
+		this.offered = null;
+		return offered;
+	}
+
+	/** Score takes, Build mix (both on Sound) or Details; true, or why not. */
+	private async openPanel(panel: SteerPanel, open: boolean): Promise<true | string> {
+		if (panel === 'details') {
+			if (!this.handlers.details) return 'The project is not on screen.';
+			return this.handlers.details(open) ? true : 'Details needs a wider window; it shows from 1024 pixels across.';
+		}
+		if (panel === 'score') return this.openScore();
+		if (!this.openView('sound')) return 'The project is not on screen.';
+		await tick();
+		await tick();
+		// Take them there: the Build mix button beside Score takes gets the focus.
+		document.querySelector<HTMLButtonElement>('.scorestrip button.go')?.focus({ preventScroll: false });
+		this.offered = 'build_mix';
+		return true;
+	}
+
+	/**
+	 * Score takes on the cut's Sound step (#159; #147 waited for it the same way): the cut on screen, its Sound step,
+	 * and the panel opened through the heads-up's ask (`cutView.scoreAsked`). True once the panel is up.
+	 */
+	async openScore(): Promise<true | string> {
+		if (screenNow.scoreOpen) return true;
+		const cutId = cutView.cutId ?? screenNow.cut?.cut_id ?? null;
+		if (!cutId) return 'No cut is open. Open a cut first; the score is on Cut, Sound.';
+		if (cutView.cutId !== cutId) cutView.open(cutId, screenNow.cut?.version ?? null);
+		cutView.scoreAsked = true;
+		if (!this.openView('sound')) return 'The project is not on screen.';
+		for (let i = 0; i < PANEL_WAIT_TICKS && !screenNow.scoreOpen; i++) {
+			await tick();
+			await new Promise((resolve) => setTimeout(resolve, PANEL_WAIT_MS));
+		}
+		if (screenNow.scoreOpen) return true;
+		cutView.scoreAsked = false;
+		return "Score takes didn't open. Sound needs a locked version of the cut: lock one on Picture first.";
 	}
 
 	/** Opens a work area (Score by voice, #147: Sound); false when the project page is not on screen. */

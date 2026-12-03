@@ -24,10 +24,21 @@ export const screenStateSchema = z.object({
 	take_id: z.string().max(64).nullable().optional(),
 	/** The viewer's playhead in the take on screen, in seconds into the take (Live chat 13: "look at this"). */
 	take_time_s: z.number().nonnegative().nullable().optional(),
+	/** #159: which of Cut's steps is on screen, and the panels open (Score takes on Sound, Details on the right). */
+	step: z.enum(['picture', 'editor', 'sound', 'deliver']).nullable().optional(),
+	panels: z.array(z.enum(['score', 'details'])).max(4).optional(),
 	/** The cut open on the Cut stage, the version shown, and the playhead in program seconds. */
 	cut: z.object({ cut_id: z.string().max(64), version: z.number().int().positive().nullable().optional(), time_s: z.number().nonnegative() }).nullable().optional()
 });
 export type ScreenState = z.infer<typeof screenStateSchema>;
+
+const STEP_LABELS = { picture: 'Picture', editor: 'Editor', sound: 'Sound', deliver: 'Deliver' } as const;
+/** "Sound", for a step id. */
+export const stepLabel = (step: keyof typeof STEP_LABELS) => STEP_LABELS[step];
+/** The open panels as the app names them: "Score takes", "Details". Score takes only shows on Cut. */
+export function panelWords(state: Pick<ScreenState, 'stage' | 'panels'>): string[] {
+	return (state.panels ?? []).filter((panel) => panel !== 'score' || state.stage === 'cut').map((panel) => (panel === 'score' ? 'Score takes' : 'Details'));
+}
 
 /** Reads the screen state a request carries; anything malformed is treated as nothing on screen. */
 export function readScreenState(raw: unknown): ScreenState | null {
@@ -94,6 +105,10 @@ export function screenContext(project: Project, state: ScreenState | null): stri
 	const lines: string[] = [];
 	const stage = state.stage ? STAGES.find((entry) => entry.id === state.stage) : null;
 	if (stage) lines.push(`Stage: ${stage.label}`);
+	const step = state.stage === 'cut' && state.step ? stepLabel(state.step) : null;
+	if (step) lines.push(`Cut step: ${step}`);
+	const panels = panelWords(state);
+	if (panels.length) lines.push(`Open: ${panels.join(', ')}`);
 
 	const card = state.shot_id ? project.production.cards.find((entry) => entry.card_id === state.shot_id) : null;
 	if (card) {

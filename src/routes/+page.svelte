@@ -11,6 +11,7 @@
 		type Viewport
 	} from '@xyflow/svelte';
 	import SeedNode from '$lib/ui/nodes/SeedNode.svelte';
+	import TalkToAgent from '$lib/ui/chat/TalkToAgent.svelte';
 	import VoiceNode from '$lib/ui/nodes/VoiceNode.svelte';
 	import StoryCardNode from '$lib/ui/nodes/StoryCardNode.svelte';
 	import SceneNode from '$lib/ui/nodes/SceneNode.svelte';
@@ -838,6 +839,9 @@
 	// What's on screen for the Agent (Live chat 3): the stage, and on Canvas the one selected shot or scene,
 	// else the scene group open on the board.
 	$effect(() => { screenNow.stage = activeProject && !doorShown ? currentStage : null; });
+	// #159: which of Cut's steps is on screen, and whether Details is open, so "here" resolves for the voice.
+	$effect(() => { screenNow.tab = currentTab; });
+	$effect(() => { screenNow.details = detailsOpen; });
 	$effect(() => {
 		if (currentTab !== 'canvas' || !activeProject) return;
 		const cards = activeProject.production.cards;
@@ -852,7 +856,13 @@
 		const off = [
 			liveSteering.provide('project', () => (doorShown ? null : activeProject)),
 			liveSteering.provide('stage', (stage) => { viewsOpen = false; openStage(stage); }),
-			liveSteering.provide('view', (tab) => openWorkspace(tab)),
+			liveSteering.provide('view', (tab) => { viewsOpen = false; openWorkspace(tab); }),
+			// #159: "open Details", "what can I say?": the column on the right, only where there is room for it.
+			liveSteering.provide('details', (open) => {
+				if (open && !window.matchMedia('(min-width: 1024px)').matches) return false;
+				detailsOpen = open;
+				return true;
+			}),
 			liveSteering.provide('scene', (groupId) => { openWorkspace('canvas'); showGroup(groupId ?? MAIN_GROUP); }),
 			// Live chat 14: "go to the latest cut" opens it on the Cut stage's Picture step.
 			liveSteering.provide('cut', (cutId) => { viewsOpen = false; cutView.open(cutId, null); openWorkspace('cuts'); }),
@@ -2101,6 +2111,8 @@
 				<div bind:this={detailsHost} class="min-h-0 grow overflow-y-auto">
 					{#if canvasOpen && activeProject}<ShotBrief project={activeProject} card={briefCard} code={briefCard ? (activeProject.review_room?.shots[briefCard.card_id]?.code ?? null) : null} onUpdated={(project) => adoptProject(project, layout)} />{/if}
 				</div>
+				<!-- #159: what can be said to the Agent on this stage, from the app map the voice reads too. -->
+				<div class="max-h-[45%] shrink-0 overflow-y-auto border-t border-white/5"><TalkToAgent stage={activeProject && !doorShown ? currentStage : null} /></div>
 			</aside>
 		{/if}
 		<!-- The icon rail (Shots look 4): plain grey icons on the side tone; the open one takes the graphite fill.

@@ -1,6 +1,6 @@
 import type { FunctionTool } from 'openai/resources/live/live';
 import type { Project } from './schemas';
-import { STAGES, type StageId } from './stages';
+import { STAGES, viewsOfStage, type StageId, type WorkspaceTab } from './stages';
 import { groupsOf } from './groups';
 import { shotCode, shortName } from './shot-card';
 import { projectCodes, sceneCodeOfGroup } from './story-levels';
@@ -25,10 +25,17 @@ import { editorNotesOf, isEditorCopy, noteAt, type NoteAction } from './editor-n
  * ("I can't find DRP_0041 in TR130"). The client applies the action (ui/live-steering).
  */
 
-export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'next_take' | 'previous_take' | 'next_shot' | 'previous_shot' | 'mark_pick' | 'find_shot' | 'select_entries' | 'loop' | 'mute' | 'latest_cut' | 'put_marker' | 'answer_note' | 'undo';
+export type SteeringName = 'play' | 'pause' | 'seek' | 'go_to_stage' | 'open_shot' | 'open_scene' | 'select_take' | 'next_take' | 'previous_take' | 'next_shot' | 'previous_shot' | 'mark_pick' | 'find_shot' | 'select_entries' | 'loop' | 'mute' | 'latest_cut' | 'put_marker' | 'answer_note' | 'go_to_step' | 'open_score' | 'open_build_mix' | 'open_details' | 'undo';
 export type SteeringCall = { name: SteeringName; arguments: Record<string, unknown> };
 
 const stageEnum = STAGES.map((stage) => stage.id);
+/** Cut's steps (#159): Picture, Editor, Sound, Deliver, in the Cut button's menu. */
+const CUT_STEPS = viewsOfStage('cut');
+const stepEnum = CUT_STEPS.map((view) => view.label.toLowerCase());
+/** What the voice asks once Build mix is on screen (#159); the spoken yes builds it (ui/cut/score-voice). */
+export const BUILD_MIX_QUESTION = 'Want me to build it?';
+/** The panels a move opens: Score takes and Build mix on Sound, and Details on the right. */
+export type SteerPanel = 'score' | 'build_mix' | 'details';
 
 /** The voice's only moves. Each can be undone, and none spends or writes outside the app. */
 export const STEERING_TOOLS: (FunctionTool & { name: SteeringName })[] = [
@@ -51,6 +58,10 @@ export const STEERING_TOOLS: (FunctionTool & { name: SteeringName })[] = [
 	{ type: 'function', name: 'latest_cut', description: 'Open the latest cut on the Cut stage.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
 	{ type: 'function', name: 'put_marker', description: 'Put a marker on the open cut at the playhead, with its kind (note, change, technical or continuity) and what it says.', parameters: { type: 'object', properties: { kind: { type: 'string', enum: [...MARKER_KINDS] }, note: { type: 'string' } }, additionalProperties: false } },
 	{ type: 'function', name: 'answer_note', description: 'Answer the Editor\'s note under the playhead, on the Editor\'s copy: keep it (its change goes into the operator\'s cut), revert its change in the copy, or deny it.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['keep', 'revert', 'deny'] } }, required: ['action'], additionalProperties: false } },
+	{ type: 'function', name: 'go_to_step', description: 'Go to a step of the Cut stage: Picture, Editor, Sound or Deliver.', parameters: { type: 'object', properties: { step: { type: 'string', enum: stepEnum } }, required: ['step'], additionalProperties: false } },
+	{ type: 'function', name: 'open_score', description: 'Open Score takes (the score from Suno), on Cut, Sound: from anywhere, it goes to Sound first.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
+	{ type: 'function', name: 'open_build_mix', description: 'Go to Build mix on Cut, Sound (the lanes mixed into one file), ready to build; it builds only on a yes.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
+	{ type: 'function', name: 'open_details', description: 'Open Details, the column on the right with what is selected and what the operator can say; or close it.', parameters: { type: 'object', properties: { open: { type: 'boolean' } }, additionalProperties: false } },
 	{ type: 'function', name: 'undo', description: 'Undo the last move.', parameters: { type: 'object', properties: {}, additionalProperties: false } }
 ];
 
@@ -91,6 +102,9 @@ export type SteerState = {
 	/** The project as it is named aloud: its code (`TR130`) or its title. */
 	where: string;
 	stage: StageId | null;
+	/** The view on screen (#159: which of Cut's steps), and which panels are open. */
+	tab?: WorkspaceTab | null;
+	panels?: Partial<Record<SteerPanel, boolean>>;
 	shots: SteerShot[];
 	scenes: SteerScene[];
 	shot_id: string | null;
@@ -115,6 +129,10 @@ export type SteerAction =
 	| { type: 'pause' }
 	| { type: 'seek'; to_s: number }
 	| { type: 'stage'; stage: StageId }
+	/** A view of a stage (#159: one of Cut's steps). */
+	| { type: 'view'; tab: WorkspaceTab }
+	/** Open (or close) a panel: Score takes and Build mix go to Sound first; Details is the column on the right. */
+	| { type: 'panel'; panel: SteerPanel; open: boolean }
 	/** Open the shot in the viewer; null closes the viewer. */
 	| { type: 'shot'; card_id: string | null }
 	/** Show the scene's group on the canvas; null shows the whole board. */
@@ -143,7 +161,7 @@ export type SteerResult =
 /** The state from the project and what's on screen. Cards in board order; takes numbered as the viewer numbers them. */
 export function steerStateOf(
 	project: Project,
-	screen: { stage: StageId | null; shot_id: string | null; scene_id: string | null; take_id: string | null; viewer: boolean; cut_id?: string | null; cut_version?: number | null },
+	screen: { stage: StageId | null; tab?: WorkspaceTab | null; panels?: Partial<Record<SteerPanel, boolean>>; shot_id: string | null; scene_id: string | null; take_id: string | null; viewer: boolean; cut_id?: string | null; cut_version?: number | null },
 	playback: SteerPlayback | null,
 	undo: SteerUndo | null
 ): SteerState {
@@ -271,6 +289,21 @@ function distance(a: string, b: string): number {
 }
 
 const stageLabel = (stage: StageId) => STAGES.find((entry) => entry.id === stage)!.label;
+
+/** Back to the view (or else the stage) on screen before a move. */
+function backView(state: SteerState, what: string): SteerUndo | null {
+	if (state.tab) return { actions: [{ type: 'view', tab: state.tab }], what };
+	return state.stage ? { actions: [{ type: 'stage', stage: state.stage }], what } : null;
+}
+
+/** A move to a Sound panel (Score takes, Build mix): the cut on screen, else the latest; null with no cut at all. */
+function soundPanel(state: SteerState, panel: 'score' | 'build_mix', what: string): { action: SteerAction[]; undo: SteerUndo | null } | null {
+	const cutId = state.cut_id ?? latestCut(state.cuts)?.cut_id ?? null;
+	if (!cutId) return null;
+	const action: SteerAction[] = [...(state.cut_id ? [] : [{ type: 'cut', cut_id: cutId } as SteerAction]), { type: 'panel', panel, open: true }];
+	// Undo goes back to where they were; on Sound already, the panel stays (closing it is a click away).
+	return { action, undo: state.stage === 'cut' && state.tab === 'sound' ? null : backView(state, what) };
+}
 const short = (shot: SteerShot) => shortName(shot.code);
 
 /** Where the screen goes back to when a move is undone: the shot that was open (or none), and the stage it was on. */
@@ -572,6 +605,29 @@ export function steer(call: SteeringCall, state: SteerState): SteerResult {
 				say
 			);
 		}
+		case 'go_to_step': {
+			const said = String(args.step ?? '').trim().toLowerCase();
+			const view = CUT_STEPS.find((entry) => entry.label.toLowerCase() === said || entry.tab === said);
+			if (!view) return refuse(`There's no Cut step called ${said || 'that'}. Cut's steps are Picture, Editor, Sound and Deliver.`);
+			if (state.stage === 'cut' && state.tab === view.tab) return refuse(`We're already on ${view.label}.`);
+			return done([{ type: 'view', tab: view.tab }], backView(state, `going to ${view.label}`), `On Cut, ${view.label}.`);
+		}
+		case 'open_score': {
+			if (state.panels?.score) return done([], null, 'Score takes is already open.');
+			const move = soundPanel(state, 'score', 'opening Score takes');
+			if (!move) return refuse(`${state.where} has no cut yet, and the score is made from a cut. Make one from a selection on Shots.`);
+			return done(move.action, move.undo, 'Score takes is open, on Cut, Sound.');
+		}
+		case 'open_build_mix': {
+			const move = soundPanel(state, 'build_mix', 'going to Build mix');
+			if (!move) return refuse(`${state.where} has no cut yet to mix. Make one from a selection on Shots.`);
+			return done(move.action, move.undo, `Here's Build mix, on Cut, Sound. ${BUILD_MIX_QUESTION}`);
+		}
+		case 'open_details': {
+			const open = args.open !== false;
+			if (!!state.panels?.details === open) return done([], null, open ? 'Details is already open, on the right.' : 'Details is already closed.');
+			return done([{ type: 'panel', panel: 'details', open }], { actions: [{ type: 'panel', panel: 'details', open: !open }], what: open ? 'opening Details' : 'closing Details' }, open ? `Details is open on the right, with what you can say on ${state.stage ? stageLabel(state.stage) : 'this stage'}.` : 'Details is closed.');
+		}
 		case 'undo': {
 			if (!state.undo) return refuse('There is nothing to undo.');
 			return { ok: true, action: state.undo.actions, undo: null, say: `Undone: ${state.undo.what}.`, undoing: true };
@@ -603,6 +659,8 @@ export function steeringCommentary(results: SteerResult[]): string {
 	const said = results.filter((result) => result.ok).map((result) => (result as { say: string }).say);
 	const refused = results.find((result) => !result.ok) as { reason: string } | undefined;
 	if (refused) return `${said.length ? `The app did: ${said.join(' ')} Then it couldn't do the rest` : "The app couldn't do it"}: ${refused.reason} Tell the operator plainly, in a few words, and offer the nearest thing if there is one.`;
+	// A move that leaves a question (#159: Build mix's "Want me to build it?") is said with it, and waits for the answer.
+	if (said.some((say) => say.endsWith('?'))) return `The app did it: ${said.join(' ')} Say that in a line, ending with the question, and hand over their yes or no like any move.`;
 	return `The app did it: ${said.join(' ')} Say so in a word or two.`;
 }
 
@@ -707,6 +765,13 @@ function clauseCall(clause: string): SteeringCall[] | null {
 	if ((m = new RegExp(`^(?:go(?: back)? to|go over to|open|show(?: me)?|take me to|switch to|jump to|back to|over to)(?: the)? ${STAGE_WORDS}(?: stage| page| view)?$`).exec(clause)) || (m = new RegExp(`^(?:the )?${STAGE_WORDS} stage$`).exec(clause))) {
 		return [{ name: 'go_to_stage', arguments: { stage: m[1] } }];
 	}
+	// #159: Cut's steps, Build mix and Details. (Score takes is read by ui/cut/score-voice first.)
+	if ((m = /^(?:go(?: back)? to|go over to|open|show(?: me)?|take me to|switch to|jump to|back to|over to)(?: the)? (picture|editor|sound|deliver)(?: step| page| view| tab)?$/.exec(clause)) || (m = /^(?:the )?(picture|editor|sound|deliver) step$/.exec(clause))) {
+		return [{ name: 'go_to_step', arguments: { step: m[1] } }];
+	}
+	if (/^(?:(?:do|make|build|render|start|open|show(?: me)?|go to|get(?: me)?|see|bring up|pull up|work on|time for)(?: up)? )?(?:a |the |me a |us a |our )?(?:mix|mixdown|final mix|sound mix|build mix)$|^mix (?:it|this|the sound|the cut)(?: down)?$/.test(clause)) return [{ name: 'open_build_mix', arguments: {} }];
+	if (/^(?:open|show(?: me)?|bring up|pull up)(?: the)? details(?: panel| column)?$|^what (?:can|do) i (?:say|ask)(?: you)?(?: here)?$/.test(clause)) return [{ name: 'open_details', arguments: { open: true } }];
+	if (/^(?:close|hide)(?: the)? details(?: panel| column)?$/.test(clause)) return [{ name: 'open_details', arguments: { open: false } }];
 	if ((m = /^(?:go|jump|skip|seek|move)(?: back| ahead| forward)? to (.+)$/.exec(clause))) {
 		const at = timeOf(m[1]);
 		if (at !== null) return [{ name: 'seek', arguments: { to_s: at } }];
