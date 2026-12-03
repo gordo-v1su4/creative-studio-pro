@@ -9,7 +9,6 @@
  * is open (or said as "score take N"); otherwise they stay the viewer's takes.
  */
 
-import { parseSteering } from './live-steering';
 
 export type ScoreMove =
 	| { type: 'open' }
@@ -73,7 +72,6 @@ const OPEN_SCORE = /^(?:(?:open|show(?: me)?|pull up|bring up|go to|get)(?: up)?
  * A note about the takes, said while the score is on screen ("it's not trailer enough", "make it darker"): revising
  * by voice (#159) reads it as a free rewrite with their words as the note.
  */
-const SCORE_NOTE = /^(?:make (?:it|them|the (?:score|music|takes?))|it'?s|its|it is|they'?re|they are|that'?s|those are|both (?:are|feel|sound)|(?:way |a bit |a little )?too|not|needs?|more|less|i want|i'd like|i wish|can (?:it|they|we) be|should be|it needs|they need|sounds?|feels?|try) /;
 
 /**
  * The score move in the words, or null. `panel`: the Score panel is open or Sound is on screen (#159), so "take 2"
@@ -94,18 +92,9 @@ export function scoreMoveSaid(text: string, context: { panel: boolean; notes?: b
 	if (!context.panel && !scoreSaid) return null;
 	if ((m = new RegExp(`^(?:play|hear|let me hear|listen to) ${TAKE}(?: of the score)?(?: on its own| alone| by itself)?$`).exec(words))) return { type: 'play', take: NUMBER[m[1] ?? m[2]], against_cut: false };
 	if ((m = new RegExp(`^(?:use|download|bring in|keep) ${TAKE}(?: of the score)?$`).exec(words))) return { type: 'use', take: NUMBER[m[1] ?? m[2]] };
-	if ((context.notes ?? context.panel) && isScoreNote(words, text)) return { type: 'rewrite', note: text.trim() };
+	// Notes about the takes are not read here (operator's call, 2026-12-03: "that's not what I wanted, can you play the first one" became a
+	// rewrite): the fast model reads them, with what else was said, into a rewrite with the note (live-intent.ts).
 	return null;
-}
-
-/** Praise ("it's great", "love it") is not a note; with a "not", "too", "more" or "less" in it, it is. */
-const PRAISE = /\b(?:great|good|perfect|love|loving|nice|awesome|fine|amazing|cool|works|working|right|brilliant|beautiful)\b/;
-const WANTS_CHANGE = /\b(?:not|n't|too|more|less|needs?|want|wish|should|darker|lighter|faster|slower|bigger|smaller|harder|softer)\b/;
-
-function isScoreNote(words: string, text: string): boolean {
-	if (words.split(' ').length < 2 || !SCORE_NOTE.test(`${words} `)) return false;
-	if (confirmSaid(text) !== null || parseSteering(text)) return false;
-	return !PRAISE.test(words) || WANTS_CHANGE.test(words);
 }
 
 const left = (n: number) => n.toLocaleString('en-US');

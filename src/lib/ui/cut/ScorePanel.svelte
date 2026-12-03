@@ -281,7 +281,7 @@
 		<label class="field"><span class="cp">Your note · what to change</span><textarea rows="2" bind:value={note} maxlength="2000" placeholder="What you heard and what you want instead, e.g. doesn't feel like a trailer; needs a pulse from the start and fewer stops"></textarea></label>
 	{/if}
 	<div class="row">
-		<button type="button" class="key" disabled={writing} onclick={() => void write()} title={filled && note.trim() ? 'GHOSTSUNO rewrites these fields to fix your note (the Agent model; no Suno credits)' : "GHOSTSUNO writes Suno's fields from this cut's shots and timings (the Agent model; no Suno credits)"}>{writing ? 'Writing…' : filled ? (note.trim() ? 'Write again with my note' : 'Write again') : 'Write with GHOSTSUNO'}</button>
+		<button type="button" class="key write" disabled={writing} onclick={() => void write()} title={filled && note.trim() ? 'GHOSTSUNO rewrites these fields to fix your note (the Agent model; no Suno credits)' : "GHOSTSUNO writes Suno's fields from this cut's shots and timings (the Agent model; no Suno credits)"}>{writing ? 'Writing…' : filled ? (note.trim() ? 'Write again with my note' : 'Write again') : 'Write with GHOSTSUNO'}</button>
 		{#if advice}<span class="hint" title={advice}>{advice}</span>{/if}
 	</div>
 
@@ -299,7 +299,7 @@
 	{/if}
 
 	<div class="row">
-		<button type="button" class="key go" disabled={!quote?.can_score || sending || making || !filled} onclick={() => void send()} title="One request to Suno: two score takes, charged to the account's credits. Sent only on this click.">{buttonLabel}</button>
+		<button type="button" class="key ask" disabled={!quote?.can_score || sending || making || !filled} onclick={() => void send()} title="One request to Suno: two score takes, charged to the account's credits. Sent only on this click.">{buttonLabel}</button>
 		<span class="hint">{quoting ? 'Checking the price with Suno…' : quote?.credits !== null && quote?.credits !== undefined ? `${credits(quote.credits)} left · ` : ''}Suno's standard price; its tools give no quote</span>
 	</div>
 
@@ -335,9 +335,14 @@
 	.code { margin: 0; color: var(--color-ink-3); font: 10.5px var(--font-mono); white-space: nowrap; }
 	.key { white-space: nowrap; }
 	.key.on { color: var(--color-ink); background: var(--color-control); }
+	/* The two actions read apart (operator, 2026-12-03): Write again green, Ask Suno in Suno's darker orange, like Suggest effects' purple. */
+	.key.write { background: oklch(.33 .08 150); color: #c9f5d6; }
+	.key.write:hover:not(:disabled) { background: oklch(.38 .09 150); }
+	.key.ask { background: oklch(.42 .13 45); color: #ffe2cc; }
+	.key.ask:hover:not(:disabled) { background: oklch(.47 .14 45); }
 	.credit { min-width: 0; color: var(--color-ink-2); font-size: 11.5px; }
 	.yes .said { flex-basis: 100%; }
 	.yes, .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-radius: 5px; background: rgb(255 255 255 / 0.06); padding: 6px 8px; }
 	.offer { color: var(--color-ink-2); font-size: 11.5px; }
-	.card { display: block; width: 100%; height: 132px; border: 0; border-radius: 5px; background: rgb(0 0 0 / 0.3); }
+	.card { display: block; width: 100%; height: 72px; border: 0; border-radius: 5px; background: rgb(0 0 0 / 0.3); }
 </style>

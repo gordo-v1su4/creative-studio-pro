@@ -16,10 +16,10 @@ const STEP_IDS = viewsOfStage('cut').map((view) => view.label.toLowerCase());
  * same calls the regex gives, checked by `steer` the same way, so nothing it answers can spend or write outside.
  */
 
-/** The cheapest fast model the key can call (checked against `GET /v1/models`, 2026-11-30). */
-export const INTENT_MODEL = 'gpt-5-nano';
-/** gpt-5-nano's price, USD per million tokens (OpenAI pricing): input, cached input, output. */
-export const INTENT_PRICE = { input: 0.05, cached: 0.005, output: 0.4 } as const;
+/** The fast reader: gpt-5.1 with no reasoning reads rambling speech right in about a second (tried on the operator's own words, 2026-12-03). */
+export const INTENT_MODEL = 'gpt-5.1';
+/** gpt-5.1's price, USD per million tokens (OpenAI pricing): input, cached input, output. nano read speech into junk moves (operator's call, 2026-12-03). */
+export const INTENT_PRICE = { input: 1.25, cached: 0.125, output: 10 } as const;
 /** The longest list sent: about 10k tokens, so a big board still fits and the call stays a fraction of a cent. */
 export const CATALOG_MAX = 40_000;
 
@@ -81,9 +81,9 @@ export function intentSystem(): string {
 			'- The words are transcribed speech, with fillers, repairs and earlier chat. Act on what they ask for now, at the end.',
 			'- Use only codes from the list. Never invent a code.',
 			'- "Go to the cut" is the Cut stage. "The latest cut", "our newest cut" or "the most recent cut" is latest_cut, which also goes to Cut. "This cut", "to this" or "in the cut" as what they are talking about is not a move.',
-			'- Never a move to where they already are: the screen line says the stage, the step and what is open.',
+			'- Answer only what they ask for, usually one move. Never add moves they did not ask for (no open_details, latest_cut or go_to_stage on the side). A move to where they already are is still that move: the app tells them they are there.',
 			'- Cut has four steps, Picture, Editor, Sound and Deliver: go_to_step with step. The music, the score and Suno are on Sound.',
-			'- Anything about music, a score, a song, a track, Suno or the score takes is score (moves empty), never go_to_stage. Opening, looking at or asking where the score, Suno or the takes are is score open. Notes on what is wrong or wanted in the music ("not trailer enough", "more urgency, a build, hits on the action"), with or without asking for new takes, is score rewrite, note = all their words about the music. Asking for new or more takes with no note is score ask_suno. "Play take 2" is score play (against_cut true when with the picture or the cut). Use, pick or bring in take N is score use. The app says any price and waits for their yes.',
+			'- Anything about music, a score, a song, a track, Suno or the score takes is score (moves empty), never go_to_stage. Opening, looking at or asking where the score, Suno or the takes are is score open. Any words on how the music should sound or what is wrong with it ("not trailer enough", "I want it more trailer-like", "I did not like these", "more urgency, a build, hits on the action") is score rewrite, note = all their words about the music, even when they also ask for new takes, more versions or a resubmit: the app rewrites first and asks before Suno. "Change the prompt", "rewrite it" or "resubmit with my notes" with no new words on the sound is score rewrite with note null (the app uses their earlier notes). Asking for new or more takes and saying nothing about the sound is score ask_suno. While Score takes is open, "the first one", "the second one", "that one" and "play it" are score takes: score play. "Play take 2" is score play (against_cut true when with the picture or the cut). Use, pick or bring in take N is score use. The app says any price and waits for their yes.',
 			'- "Let\'s do a mix" or "build the mix" is open_build_mix. "What can I say?" or "show me the details" is open_details.',
 			'- Entries are the open cut\'s numbered pieces, from 1. "Isolate" or "select" entries is select_entries; "without sound" is mute on.',
 			'- "Find the part where…", "the shot where…", "go to when he…" is find_shot, on its own: it already goes to the shot, so never add open_shot after it.',

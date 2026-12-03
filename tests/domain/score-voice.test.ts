@@ -107,18 +107,10 @@ describe('the score from anywhere, and notes about the takes (#159)', () => {
 	test('"let\'s do the music" and asking for Suno open Score takes', () => {
 		for (const said of ["Let's do the music.", 'where is Suno?', "Where's the score?", 'can Suno make us a track?', 'have Suno make a song', 'work on the score', 'open Suno']) expect(scoreMoveSaid(said, closed)).toEqual({ type: 'open' });
 	});
-	test('a note about the takes is a rewrite with their words, only while the score is on screen', () => {
-		expect(scoreMoveSaid("It's not trailer enough.", open)).toEqual({ type: 'rewrite', note: "It's not trailer enough." });
-		expect(scoreMoveSaid('make it darker and slower', open)).toEqual({ type: 'rewrite', note: 'make it darker and slower' });
-		expect(scoreMoveSaid('too many words in the chorus', open)).toEqual({ type: 'rewrite', note: 'too many words in the chorus' });
-		expect(scoreMoveSaid("It's not trailer enough.", closed)).toBeNull();
-		// On Sound with Score takes closed, a complaint is about the mix: no rewrite, but "take 2" is still a score take.
-		expect(scoreMoveSaid("it's too loud", { panel: true, notes: false })).toBeNull();
+	test('a note about the takes is not read by the regex: the fast model reads it, with the rest (operator, 2026-12-03)', () => {
+		for (const said of ["It's not trailer enough.", 'make it darker and slower', "That's not what I wanted. Um, can you play the first one", "it's great", 'no']) expect(scoreMoveSaid(said, open)).toBeNull();
 		expect(scoreMoveSaid('use take 2', { panel: true, notes: false })).toEqual({ type: 'use', take: 2 });
-	});
-	test('praise, a yes or no, and moves are not notes', () => {
-		for (const said of ["it's great", 'love it', 'not now', 'no', 'that\'s the pick', 'go to the latest cut', 'more']) expect(scoreMoveSaid(said, open)).toBeNull();
-		expect(scoreMoveSaid("it's good but too slow", open)).toEqual({ type: 'rewrite', note: "it's good but too slow" });
+		expect(scoreMoveSaid('rewrite the score: more urgency', closed)).toEqual({ type: 'rewrite', note: 'more urgency' });
 	});
 });
 

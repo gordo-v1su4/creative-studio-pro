@@ -71,7 +71,7 @@ describe('the call\'s words become the right moves through the fast model', () =
 		expect(run(data.moves, tr130)).toEqual([{ ok: true, action: [{ type: 'cut', cut_id: 'c3' }], undo: { actions: [{ type: 'cut', cut_id: 'c1' }, { type: 'stage', stage: 'shots' }], what: 'opening Cut 3' }, say: 'Cut 3, the latest cut, is open on Cut.' }]);
 		// What the model was sent: the fast model, strict JSON, the story, the list and the words.
 		expect(sent[0].model).toBe(INTENT_MODEL);
-		expect(sent[0].reasoning_effort).toBe('minimal');
+		expect(sent[0].reasoning_effort).toBe('none');
 		expect(sent[0].response_format).toMatchObject({ type: 'json_schema', json_schema: { name: 'moves', strict: true } });
 		const user = String(sent[0].messages[1].content);
 		expect(user).toContain('The Rush (the red vial)');
@@ -122,7 +122,7 @@ describe('cost and time', () => {
 		expect(data.ms).toBe(700);
 		const usd = intentCost({ input_tokens: 4644, cached_tokens: 4480, output_tokens: 118 });
 		expect(data.usd).toBeCloseTo(usd, 10);
-		expect(usd).toBeLessThan(0.001);
+		expect(usd).toBeLessThan(0.005); // gpt-5.1 (2026-12-03): about a fifth of a cent a call
 		const file = JSON.parse(await readFile(join(root, 'ledger.json'), 'utf8'));
 		expect(file.intents['2026-11-30']).toEqual({ 'gpt-5-nano-2025-08-07': { calls: 1, input_tokens: 4644, cached_tokens: 4480, output_tokens: 118 } });
 		expect(file.days).toEqual({});

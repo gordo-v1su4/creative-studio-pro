@@ -37,7 +37,7 @@ const fail = (status: number, message: string): Result => ({ status, body: { ok:
 export function intentRequest(task: string, catalog: string, story = ''): ChatCompletionCreateParamsNonStreaming {
 	return {
 		model: INTENT_MODEL,
-		reasoning_effort: 'minimal',
+		reasoning_effort: 'none' as 'minimal',
 		max_completion_tokens: 1200,
 		response_format: { type: 'json_schema', json_schema: { name: 'moves', strict: true, schema: INTENT_SCHEMA as unknown as Record<string, unknown> } },
 		messages: [

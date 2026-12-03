@@ -61,8 +61,8 @@ describe('the cheat sheet comes from the same map', () => {
 		expect(talkSheet(map, null).stage).toBe('Story');
 	});
 
-	test('every "things to say" line on Shots and Cut is read as a move, as said (a "find" goes through the fast model)', () => {
-		for (const line of [...map.say.shots, ...map.say.cut].filter((said) => !said.startsWith('find'))) {
+	test('every "things to say" line on Shots and Cut is read as a move, as said (a "find" and a note on the music go through the fast model)', () => {
+		for (const line of [...map.say.shots, ...map.say.cut].filter((said) => !said.startsWith('find') && !said.startsWith('make it'))) {
 			expect({ line, read: !!(parseSteering(line) ?? scoreMoveSaid(line, { panel: true })) }).toEqual({ line, read: true });
 		}
 	});

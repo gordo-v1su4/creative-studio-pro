@@ -112,6 +112,15 @@
 		void chat.sendMessage({ text });
 	}
 	const toolLabel = (type: string) => type.replace(/^tool-/, '').replaceAll('_', ' ');
+	// Who said it, and when (operator, 2026-12-03): "You said · 5:42 PM", "Agent said · …". The time is the server's
+	// stamp on each saved turn; a typed turn not reloaded yet has none and shows no time.
+	const whoSaid = (message: { role: string; metadata?: unknown }) => {
+		const meta = (message.metadata ?? {}) as { spoken?: boolean; at?: string };
+		const who = message.role === 'user' ? 'You' : 'Agent';
+		const at = meta.at ? new Date(meta.at) : null;
+		const time = at && !Number.isNaN(at.getTime()) ? at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+		return { label: meta.spoken ? `${who} said` : who, time };
+	};
 	const isWrite = (type: string) => type.startsWith('tool-write_');
 	type Written = Extract<StoryCardWrite, { ok: true }>;
 	type CardOutput = StoryCard & { written?: Written };
@@ -220,6 +229,7 @@
 		{/if}
 		{#each chat.messages as message (message.id)}
 			<div class={['msg', message.role, (message.metadata as { spoken?: boolean } | undefined)?.spoken && 'spoken']}>
+				{#if message.parts.some((part) => part.type === 'text')}{@const who = whoSaid(message)}<p class="who">{who.label}{#if who.time}<span class="at"> · {who.time}</span>{/if}</p>{/if}
 				{#each message.parts as part, i (i)}
 					{#if part.type === 'text'}
 						{#if message.role === 'assistant'}
@@ -302,7 +312,9 @@
 	.msg { display: grid; min-width: 0; gap: 6px; }
 	.msg.user .text { justify-self: end; max-width: 85%; border-radius: 9px; background: var(--color-control); padding: 4px 9px; color: var(--color-ink); }
 	.msg.assistant .text { color: oklch(.835 .004 70); }
-	.msg.spoken .text::before { content: 'Said · '; color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
+	.who { color: var(--color-ink-3); font: 9.5px var(--font-mono); letter-spacing: 0.11em; text-transform: uppercase; }
+	.msg.user .who { justify-self: end; }
+	.who .at { letter-spacing: 0.04em; text-transform: none; opacity: .8; }
 	.text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 	.text.md { display: grid; gap: 6px; white-space: normal; }
 	.md :global(strong), .md :global(.h) { color: var(--color-ink); font-weight: 400; }
