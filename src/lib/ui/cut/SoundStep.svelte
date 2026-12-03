@@ -16,6 +16,8 @@
 	import { soundDesk } from './sound-desk.svelte';
 	import SunoConnect from './SunoConnect.svelte';
 	import ScorePanel from './ScorePanel.svelte';
+	import JoinedDropdown from '$lib/ui/shell/JoinedDropdown.svelte';
+	import { scoreTakesOf } from '$lib/domain/score';
 	import { cutList, typing } from './cut-list.svelte';
 	import { cutView } from './cut-view.svelte';
 
@@ -38,6 +40,55 @@
 	 */
 	let audition = $state<{ clip_id: string; music: CutMusic } | null>(null);
 	$effect(() => { void cut.cut_id; void version; untrack(() => (audition = null)); });
+	/** The Score takes button: the panel drops from it with the Agent drop's joined shape (#160). */
+	let scoreButton = $state<HTMLButtonElement>();
+	/** A phone has no room to drop leftward from the button: there the panel sits under the Score line in the page. */
+	let phone = $state(false);
+	onMount(() => {
+		const query = window.matchMedia('(max-width: 767px)');
+		const read = () => (phone = query.matches);
+		read();
+		query.addEventListener('change', read);
+		return () => query.removeEventListener('change', read);
+	});
+	/**
+	 * Follows Suno (#131, #160) while the panel is open or folded: the takes being made, and a used take's WAV and stems
+	 * coming in. Each step is one GET; it spends only what the operator's yes already allowed.
+	 */
+	const following = $derived(project.production.score_request?.status === 'making' || scoreTakesOf(project.production).some(({ take }) => take.use?.status === 'wav' || take.use?.status === 'stems'));
+	let followBusy = false;
+	$effect(() => {
+		if (!following) return;
+		const id = project.project_id;
+		const timer = setInterval(async () => {
+			if (followBusy) return;
+			followBusy = true;
+			try {
+				const response = await fetch(`/api/projects/${id}/score/takes`);
+				const body = await response.json().catch(() => null) as { ok?: boolean; data?: Project } | null;
+				if (response.ok && body?.ok && body.data) onUpdated(body.data);
+			} catch { /* asked again on the next tick */ }
+			finally { followBusy = false; }
+		}, 5000);
+		return () => clearInterval(timer);
+	});
+	/** The stems kept with the cut's song (#160): the mark on the Music clip plays either one on its own. */
+	const stems = $derived(cut.music?.suno?.stems ?? null);
+	let stemAudio = $state<HTMLAudioElement>();
+	let stemPlaying = $state<'vocals' | 'instrumental' | null>(null);
+	function playStem(part: 'vocals' | 'instrumental') {
+		const url = stems?.[part]?.url;
+		if (!stemAudio || !url) return;
+		if (stemPlaying === part) { stemAudio.pause(); return; }
+		stemAudio.src = url;
+		stemPlaying = part;
+		void stemAudio.play().catch(() => (stemPlaying = null));
+	}
+	// The listen belongs to the panel: when it folds (a click elsewhere, Escape, Use), the cut's own song is back.
+	$effect(() => { if (!scoring) untrack(() => (audition = null)); });
+	/** Where the drop starts on the window, so a long panel scrolls inside itself instead of running off the bottom. */
+	let dropTop = $state(160);
+	$effect(() => { if (scoring && scoreButton) dropTop = Math.round(scoreButton.getBoundingClientRect().bottom + 8); });
 	// A heads-up asked for the Score panel (#145): it opens once, for the cut it was about.
 	$effect(() => { if (cutView.scoreAsked && cutView.cutId === cut.cut_id) untrack(() => { scoring = true; cutView.scoreAsked = false; }); });
 	onDestroy(() => { soundDesk.open = false; });
@@ -187,6 +238,20 @@
 				<b class="head" style:left={pct(lane.time, lane.total)} style:--hue={HUES[layer.key][0]}></b>
 				</div>
 				{#if layer.key === 'music' && audition}<span class="cp empty listen">Listening · {audition.music.name}</span>{/if}
+				{#if layer.key === 'music' && !audition && stems}
+					<!-- The stems are kept with the song, never lanes (#160): this mark shows them and plays either one on its own. -->
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<span class="stems" onpointerdown={(event) => event.stopPropagation()} title={stems.status === 'pending' ? 'Suno is splitting the vocals and instrumental stems' : stems.status === 'failed' ? (stems.error ?? 'Suno could not split the stems') : 'The stems kept with this song: play either on its own'}>
+						{#if stems.status === 'pending'}<span class="cp">stems coming…</span>
+						{:else if stems.status === 'failed'}<span class="cp">no stems</span>
+						{:else}
+							{#each [['vocals', 'vocals'], ['instrumental', 'instrumental']] as const as [part, label], i (part)}
+								{#if i}<span class="cp">·</span>{/if}
+								<button type="button" class={['stem', stemPlaying === part && 'on']} disabled={!stems[part]?.url} aria-pressed={stemPlaying === part} onclick={() => playStem(part)}>{label}</button>
+							{/each}
+						{/if}
+					</span>
+				{/if}
 				{#if layer.key === 'music' && !(heardSong && songPeaks?.length)}<span class="cp empty">{heardSong ? 'Reading the song…' : 'No song · attach one in Picture'}</span>{/if}
 				<!-- The bed's cue only while nothing else is drawn in the lane, so it never sits over the placed effects. -->
 				{#if layer.key === 'effects' && !(plan.ambience && bedPeaks?.length) && plan.effects.length === 0}<span class="cp empty">{plan.ambience && bedReading ? 'Reading the bed…' : 'No bed'}</span>{/if}
@@ -256,13 +321,25 @@
 <svelte:window onkeydown={listKey} />
 
 <!-- The score line sits where Picture's does, so the viewer under it never moves between the steps (#134). -->
-<div class="scorestrip">
+<div class="scorestrip" style:--drop-top={`${dropTop}px`}>
 	<SunoConnect onstatus={(status) => { canScore = status.state === 'connected' && status.can_score !== false; downloadCredits = status.state === 'connected' ? status.account.download_credits ?? null : null; }} />
-	<button type="button" class="key" aria-expanded={scoring} onclick={() => (scoring = !scoring)} title="GHOSTSUNO's prompt from this cut, then two score takes from Suno at the price shown">{project.production.score_request?.status === 'making' ? 'Score takes…' : 'Score takes'}</button>
+	<button type="button" class="key" bind:this={scoreButton} aria-haspopup="dialog" aria-expanded={scoring} onclick={() => (scoring = !scoring)} title="GHOSTSUNO's prompt from this cut, then two score takes from Suno at the price shown">{project.production.score_request?.status === 'making' ? 'Score takes…' : 'Score takes'}</button>
 	<!-- Build mix sits beside Score takes (operator, 2026-12-02), not in the player's top-right corner by the side buttons. -->
 	{@render build()}
+	<!-- The panel drops out of the Score line with the Agent drop's joined shape and glass (#160): lined up with the button's
+	     right end, it opens into the room on the left, and only past the line's start does it reach right. -->
+	{#if !phone}
+		<JoinedDropdown bind:open={scoring} trigger={scoreButton} width={560} align="end" label={`Score takes for ${cut.name}`} role="dialog">
+			{#if scoring}{@render scorePanel()}{/if}
+		</JoinedDropdown>
+	{/if}
 </div>
-{#if scoring}<div class="scorepanel"><ScorePanel {project} {cut} {canScore} {downloadCredits} {onUpdated} listening={audition?.clip_id ?? null} onlisten={(take) => (audition = take)} ondownloadcredits={(left) => (downloadCredits = left)} onclose={() => { audition = null; scoring = false; }} /></div>{/if}
+{#if phone && scoring}<div class="scorepanel">{@render scorePanel()}</div>{/if}
+<audio bind:this={stemAudio} preload="none" onpause={() => (stemPlaying = null)} onended={() => (stemPlaying = null)}></audio>
+
+{#snippet scorePanel()}
+	<ScorePanel {project} {cut} {canScore} {downloadCredits} {onUpdated} listening={audition?.clip_id ?? null} onlisten={(take) => (audition = take)} ondownloadcredits={(left) => (downloadCredits = left)} onused={() => { audition = null; scoring = false; }} onclose={() => { audition = null; scoring = false; }} />
+{/snippet}
 
 {#key `${cut.cut_id}:${version}:${mixUrl ?? ''}`}
 	<SequencePlayer {project} {onUpdated} source={{ kind: 'cut', cutId: cut.cut_id, version, mixUrl }} inline lanes="mix" levels={{ take: plan.layers.take, music: plan.layers.music }} audition={audition?.music ?? null} onauditionend={() => (audition = null)} facts={`${facts}${desk.saving ? ' · saving…' : ''}`} below={layers} side={settings} lead={listToggle} />
@@ -332,11 +409,19 @@
 	.lines { display: flex; flex: none; flex-direction: column; padding: 8px 0 6px; }
 	.ln { display: flex; min-height: 24px; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
 	.ln .lab { width: var(--head, 78px); flex: none; color: var(--color-ink-3); }
-	.scorestrip { display: flex; min-height: 30px; flex: none; flex-wrap: wrap; box-sizing: border-box; align-items: center; padding: 8px 14px 2px; --head: auto; --ln-h: 20px; }
+	/* Positioned and stacked over the viewer, so the joined drop (a direct child) draws from the button over the picture. */
+	.scorestrip { position: relative; z-index: 30; display: flex; min-height: 30px; flex: none; flex-wrap: wrap; box-sizing: border-box; align-items: center; padding: 8px 14px 2px; --head: auto; --ln-h: 20px; }
 	.scorestrip :global(.ln) { min-width: 0; flex-wrap: nowrap; }
 	.scorestrip { gap: 4px 10px; }
-	/* Over the step's top right, under the Score line, like a menu: the viewer under it never moves. */
-	.scorepanel { position: absolute; top: 40px; right: 12px; z-index: 30; width: min(560px, calc(100% - 24px)); max-height: calc(100% - 52px); overflow-y: auto; border-radius: 10px; background: var(--color-raised); box-shadow: 0 12px 32px rgb(0 0 0 / 0.6); }
+	/* A phone (#160): the panel sits under the Score line in the page, in the joined drop's tone, so the line and its keys stay in view. */
+	.scorepanel { flex: none; margin: 4px 12px 8px; border-radius: var(--joined-radius); background: var(--joined-tone); }
+	.scorestrip :global(.drop > .content) { max-height: calc(100dvh - var(--drop-top, 160px) - 12px); }
+	.stems { position: absolute; top: 2px; right: 4px; z-index: 3; display: inline-flex; align-items: center; gap: 3px; border-radius: 4px; background: rgb(0 0 0 / 0.55); padding: 1px 5px; font-size: 10.5px; }
+	.stem { border: 0; background: none; padding: 0 1px; color: var(--color-ink-2); font: inherit; cursor: pointer; }
+	.stem:hover, .stem.on { color: var(--color-ink); }
+	.stem.on { text-decoration: underline; text-underline-offset: 2px; }
+	.stem:disabled { color: var(--color-ink-3); cursor: default; }
+	.stem:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 1px; }
 	.side-key { display: inline-flex; width: 24px; height: 20px; flex: none; align-items: center; justify-content: center; margin-right: 2px; border: 0; border-radius: 5px; background: var(--color-control); padding: 0; color: var(--color-ink-2); cursor: pointer; }
 	.side-key:hover { background: oklch(.26 .0039 70); color: var(--color-ink); }
 	.side-key[aria-pressed='false'] { background: color-mix(in oklch, var(--color-teal) 22%, var(--color-control)); color: var(--color-ink); }
@@ -364,6 +449,5 @@
 	@media (pointer: coarse) { .num { height: 36px; } }
 	/* A phone: the name and its fader on one line, the lane under it at its own height. */
 	@media (max-width: 767px) { .mrow { max-height: none; flex: none !important; } .lane { height: var(--lane-h, 22px); } }
-	/* A phone: the panel sits under the Score line in the page, so the line and its keys stay in view. */
-	@media (max-width: 767px) { .scorepanel { position: static; width: auto; max-height: none; flex: none; margin: 4px 12px 8px; overflow: visible; } }
+
 </style>

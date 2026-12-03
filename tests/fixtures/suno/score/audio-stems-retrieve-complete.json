@@ -1,0 +1,12 @@
+{
+  "id": "example-stem-group",
+  "source_id": "example-clip-1",
+  "mode": "two",
+  "status": "complete",
+  "stems": [
+    { "audio_id": "example-stem-vocals-1", "take": 1, "stem": "vocals", "status": "complete" },
+    { "audio_id": "example-stem-instrumental-1", "take": 1, "stem": "instrumental", "status": "complete" },
+    { "audio_id": "example-stem-vocals-2", "take": 2, "stem": "vocals", "status": "complete" },
+    { "audio_id": "example-stem-instrumental-2", "take": 2, "stem": "instrumental", "status": "complete" }
+  ]
+}
