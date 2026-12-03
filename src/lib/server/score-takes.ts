@@ -25,6 +25,27 @@ const propertiesOf = (tool: SunoToolInfo | undefined): Record<string, Property> 
 export class ScoreRequestError extends Error {}
 
 /**
+ * The score is instrumental, and Suno sings every lyrics line that is not in brackets (heard 2026-12-03: a voice
+ * reading out "60 bpm; dry frame-drum pulse…"). So nothing reaches Suno outside brackets: a direction under a bare
+ * tag goes inside it (`[Intro]` + `low strings` → `[Intro: low strings]`), and any other loose line becomes a tag.
+ */
+export function instrumentalLyrics(text: string): string {
+	const out: string[] = [];
+	for (const raw of text.split(/\r?\n/)) {
+		const line = raw.trim();
+		if (!line) continue;
+		if (/^\[[^\[\]]*\]$/.test(line)) { out.push(line); continue; }
+		const words = line.replace(/[\[\]]/g, '').trim();
+		if (!words) continue;
+		const last = out.at(-1);
+		if (last && !last.includes(':') && last !== '[Silence]') out[out.length - 1] = `${last.slice(0, -1)}: ${words}]`;
+		else if (last && last.includes(':') && /^\[[^\[\]]*\]$/.test(last)) out[out.length - 1] = `${last.slice(0, -1)}; ${words}]`;
+		else out.push(`[${words}]`);
+	}
+	return out.join('\n');
+}
+
+/**
  * Maps the fields onto the live `audio-create` schema (custom mode: `style` and `lyrics`, `instrumental: true` since
  * the lyrics are instrumental section tags). Styles and lyrics are the request: if the schema cannot take either, it
  * is refused. Exclude, length and title go when the schema (and, for Exclude, the plan's advanced controls) allows,
@@ -37,7 +58,7 @@ export function mapScoreRequest(tool: SunoToolInfo | undefined, fields: ScoreFie
 	const sent: string[] = [];
 	const notSent: string[] = [];
 	const fits = (name: string, text: string) => props[name] !== undefined && (props[name].maxLength === undefined || text.length <= props[name].maxLength!);
-	for (const [label, name, text] of [['Styles', 'style', fields.styles.trim()], ['Lyrics', 'lyrics', fields.lyrics.trim()]] as const) {
+	for (const [label, name, text] of [['Styles', 'style', fields.styles.trim()], ['Lyrics', 'lyrics', instrumentalLyrics(fields.lyrics)]] as const) {
 		if (!text) throw new ScoreRequestError(`${label} is empty`);
 		if (!props[name]) throw new ScoreRequestError(`Suno's audio-create no longer takes ${label.toLowerCase()} (\`${name}\`), so the score cannot be asked for`);
 		if (!fits(name, text)) throw new ScoreRequestError(`${label} is ${text.length} characters; Suno takes at most ${props[name].maxLength}. Shorten it.`);

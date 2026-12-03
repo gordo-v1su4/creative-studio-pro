@@ -19,18 +19,16 @@ in this order:
 1. **STYLES** — one dense line: genre and function, mood, key or mode, tempo in bpm,
    lead instruments, percussion behaviour, texture, mix and space, vocal policy. Keep
    it under about 900 characters.
-2. **LYRICS** — instrumental structure only: section tags with a short music
-   direction under each, no sung words. For example:
+2. **LYRICS** — instrumental structure only: one section tag per line, with its
+   short music direction INSIDE the brackets after a colon. Suno sings every line
+   that is not in brackets, so nothing ever stands outside them: no direction lines,
+   no bpm notes, no sung words. For example:
    ```
-   [Intro]
-   low sustained strings, distant metallic hits
-   [Build]
-   frame drums enter, tempo pulse tightens
+   [Intro: low sustained strings, distant metallic hits]
+   [Build: frame drums enter, tempo pulse tightens]
    [Silence]
-   [Drop]
-   full low ensemble hit, heavy percussion
-   [Outro]
-   unresolved low string tail
+   [Drop: full low ensemble hit, heavy percussion]
+   [Outro: unresolved low string tail]
    ```
 3. **EXCLUDE STYLES** — a comma list of everything that must not creep in.
 
