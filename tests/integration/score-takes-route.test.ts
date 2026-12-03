@@ -78,7 +78,7 @@ describe('score routes (#131)', () => {
 		const sent = await (await sendRoute(deps, project.project_id, post({ cut_id: cutId, request_id: REQUEST, fields, price_credits: 10 }))).json();
 		expect(sent.ok).toBe(true);
 		expect(spends).toHaveLength(1);
-		expect(spends[0]).toMatchObject({ style: fields.styles, lyrics: '[Intro: low strings]', instrumental: true, duration: 20, idempotency_key: REQUEST });
+		expect(spends[0]).toMatchObject({ style: fields.styles, lyrics: '[Intro]\n[low strings]', instrumental: true, duration: 20, idempotency_key: REQUEST });
 
 		// A second click while Suno is still making them is refused before anything is sent.
 		const again = await sendRoute(deps, project.project_id, post({ cut_id: cutId, request_id: REQUEST, fields, price_credits: 10 }));

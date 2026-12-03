@@ -16,19 +16,29 @@ results.
 One short English line naming the cue (scene, mood, length), then three copy boxes
 in this order:
 
-1. **STYLES** — one dense line: genre and function, mood, key or mode, tempo in bpm,
-   lead instruments, percussion behaviour, texture, mix and space, vocal policy. Keep
-   it under about 900 characters.
-2. **LYRICS** — instrumental structure only: one section tag per line, with its
-   short music direction INSIDE the brackets after a colon. Suno sings every line
-   that is not in brackets, so nothing ever stands outside them: no direction lines,
-   no bpm notes, no sung words. For example:
+1. **STYLES** — one short, dense line of comma-separated tags: genre and function,
+   mood, key or mode, tempo in bpm, two or three lead instruments, percussion, mix,
+   vocal policy. About 150 to 300 characters, never a paragraph. Nothing to avoid goes
+   here (no `-techno`, no "no X"): that is EXCLUDE STYLES' job.
+2. **LYRICS** — instrumental structure only, the way Suno reads it best: each section
+   tag on its own line, then its direction on the next line, also in brackets, a few
+   words long (about 4 to 10). Suno sings every line that is not in brackets, so
+   nothing ever stands outside them: no loose direction lines, no bpm notes, no sung
+   words. A blank line between sections. For example:
    ```
-   [Intro: low sustained strings, distant metallic hits]
-   [Build: frame drums enter, tempo pulse tightens]
+   [Intro]
+   [low sustained strings, distant metallic hits]
+
+   [Build]
+   [frame drums enter, pulse tightens]
+
    [Silence]
-   [Drop: full low ensemble hit, heavy percussion]
-   [Outro: unresolved low string tail]
+
+   [Drop]
+   [full low ensemble hit, heavy percussion]
+
+   [Outro]
+   [unresolved low string tail]
    ```
 3. **EXCLUDE STYLES** — a comma list of everything that must not creep in.
 
