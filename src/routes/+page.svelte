@@ -22,6 +22,7 @@
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import ProductionWorkspace from '$lib/ui/ProductionWorkspace.svelte';
 	import AgentDock from '$lib/ui/chat/AgentDock.svelte';
+	import FloatingAgent from '$lib/ui/chat/FloatingAgent.svelte';
 	import { storyLive } from '$lib/ui/chat/story-live.svelte';
 	import FrontDoor, { type DoorFiles } from '$lib/ui/story/FrontDoor.svelte';
 	import type { DoorStart } from '$lib/domain/front-door';
@@ -1670,9 +1671,13 @@
 				{/each}
 			</div>
 		</JoinedDropdown>
-		<JoinedDropdown bind:open={ui.chatOpen} trigger={agentButton} width={460} align="center" label="Agent" role="dialog">
-			<AgentChat bind:open={ui.chatOpen} place="drop" talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} />
+		<!-- The chat drops from the bar in the middle; Pop out lifts it into a window floating over the app (Dock puts it back). -->
+		<JoinedDropdown bind:open={() => ui.chatOpen && !ui.chatFloat, (open) => { if (!ui.chatFloat) ui.chatOpen = open; }} trigger={agentButton} width={460} align="center" label="Agent" role="dialog">
+			{#if !ui.chatFloat}<AgentChat bind:open={ui.chatOpen} place="drop" talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} />{/if}
 		</JoinedDropdown>
+		{#if ui.chatFloat && ui.chatOpen}
+			<FloatingAgent><AgentChat bind:open={ui.chatOpen} place="drop" talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} /></FloatingAgent>
+		{/if}
 		<!-- Live chat 11 (V1S-576): the chat folded to a dock; the Agent keeps going while the page fills in. -->
 		{#if storyLive.folded && !ui.chatOpen && activeProject}<AgentDock projectId={activeProject.project_id} />{/if}
 		<JoinedDropdown bind:open={menuOpen} trigger={crumbButton} width={260} label="Project menu">

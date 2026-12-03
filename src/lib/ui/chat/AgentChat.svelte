@@ -271,6 +271,7 @@
 			<span class="grow"></span>
 			<!-- Live chat 11 (V1S-576): fold the chat to a dock; the Agent keeps going and the Story page has the room. -->
 			{#if dropped && view === 'story' && project}<button type="button" class="tg" onclick={() => { storyLive.folded = true; open = false; }} title="Fold the chat to a small box in the corner; the Agent keeps going">Fold</button>{/if}
+			{#if dropped && !ui.chatFloat}<button type="button" class="tg" onclick={() => (ui.chatFloat = true)} title="Pop the Agent out into a window you can drag anywhere over the app; Dock puts it back">Pop out</button>{/if}
 			<button type="button" class="tg" aria-expanded={more} onclick={() => (more = !more)} title="The Agent's mode, model and other actions">{more ? 'Less' : 'More'}</button>
 		</header>
 		{#if more}
