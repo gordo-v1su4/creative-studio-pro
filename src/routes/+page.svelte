@@ -21,11 +21,11 @@
 	import SequencePlayer from '$lib/ui/SequencePlayer.svelte';
 	import { reviewSequence } from '$lib/ui/review-sequence.svelte';
 	import ProductionWorkspace from '$lib/ui/ProductionWorkspace.svelte';
+	import AgentDock from '$lib/ui/chat/AgentDock.svelte';
+	import { storyLive } from '$lib/ui/chat/story-live.svelte';
 	import FrontDoor, { type DoorFiles } from '$lib/ui/story/FrontDoor.svelte';
 	import type { DoorStart } from '$lib/domain/front-door';
-	import AgentPanel from '$lib/ui/chat/AgentPanel.svelte';
-	import { agentWindow } from '$lib/ui/chat/agent-window.svelte';
-	import { barClick, chatShown, panelWidth } from '$lib/domain/agent-window';
+	import AgentChat from '$lib/ui/chat/AgentChat.svelte';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { liveSteering } from '$lib/ui/live-steering.svelte';
 	import { headsUps } from '$lib/ui/chat/heads-up.svelte';
@@ -231,32 +231,8 @@
 	/** The dock holds the selected shot's details (the Agent left it for the top bar's glass bar, Shots look 3). */
 	let detailsHost = $state<HTMLElement | null>(null);
 	let detailsOpen = $state(false);
-	/**
-	 * The Agent's glass bar in the top bar. Detached chat (#150 / V1S-618): a click opens or collapses the chat docked
-	 * beside the work (ui.chatOpen), or brings its popped-out window to the front. It never opens by itself.
-	 */
+	/** The Agent's glass bar in the top bar: the chat drops out of it (ui.chatOpen). */
 	let agentButton = $state<HTMLElement>();
-	const agentShown = $derived(chatShown(agentWindow.where, ui.chatOpen));
-	function pressAgent() {
-		const move = barClick(agentWindow.where, ui.chatOpen);
-		if (move === 'focus-window') agentWindow.focus();
-		else ui.chatOpen = move === 'expand';
-	}
-	/** The docked panel's column: on a tablet a narrower one; on a phone it is a sheet and takes none. */
-	let tabletWide = $state(false);
-	$effect(() => {
-		const query = window.matchMedia('(min-width: 768px) and (max-width: 1023px)');
-		const read = () => (tabletWide = query.matches);
-		read();
-		query.addEventListener('change', read);
-		return () => query.removeEventListener('change', read);
-	});
-	const agentWidth = $derived(panelWidth(agentWindow.where, ui.chatOpen, tabletWide));
-	// With the chat popped out, the keys pressed in its window (hold V) reach these same handlers.
-	$effect(() => {
-		agentWindow.keys = { down: onAgentKeydown, up: onAgentKeyup, blur: () => (agentTalk = false) };
-		return () => { agentWindow.keys = null; };
-	});
 	/** V is held down: the Agent opens and dictation runs while it is held. */
 	let agentTalk = $state(false);
 	/** The Agent has something to say for this project: an action running, or a draft, teaser or drift report waiting. */
@@ -273,7 +249,7 @@
 	$effect(() => { headsUps.look({ tab: activeProject ? currentTab : null, cut_id: currentStage === 'cut' ? cutView.cutId : null, card_id: screenNow.shotId }); });
 	$effect(() => { void headsUps.items; void headsUps.level; untrack(() => headsUps.noticeNew()); });
 	// Opening the chat is seeing them: they leave the bar line and stay in the chat until answered.
-	$effect(() => { if (agentShown) { void headsUps.items; untrack(() => headsUps.seeAll()); } });
+	$effect(() => { if (ui.chatOpen) { void headsUps.items; untrack(() => headsUps.seeAll()); } });
 	function actOnHeadsUp(move: HeadsUpMove) {
 		viewsOpen = false;
 		ui.chatOpen = false;
@@ -291,8 +267,7 @@
 		if (event.key !== 'v' && event.key !== 'V') return;
 		if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || editing(event.target) || ui.paletteOpen) return;
 		event.preventDefault();
-		// Docked, the panel opens; popped out, the chat is already showing in its window.
-		if (agentWindow.where === 'panel') ui.chatOpen = true;
+		ui.chatOpen = true;
 		agentTalk = true;
 	}
 	/** The icon rail's keys: / opens Search (the palette), I shows or hides the details column. */
@@ -1668,12 +1643,12 @@
 		<span class="flex-1"></span>
 		<!-- The Agent (Shots look 3): a glass bar; the chat drops out of it, joined to the bar. -->
 		<!-- Heads-up (#145): the mark opens how much the Agent talks; the rest opens the chat; a heads-up's choices sit on the line. -->
-		<div class={['agentbar', agentShown && 'open', headsUpBar.line && 'has-line', (headsUpBar.mark || agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'lit']} bind:this={agentButton}>
+		<div class={['agentbar', ui.chatOpen && 'open', headsUpBar.line && 'has-line', (headsUpBar.mark || agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'lit']} bind:this={agentButton}>
 			<button type="button" class="mark-key" bind:this={markButton} aria-haspopup="menu" aria-expanded={levelOpen} aria-label="How much the Agent speaks up: {TALK_LEVELS.find((entry) => entry.level === headsUps.level)?.label}" title="How much the Agent speaks up" onclick={() => (levelOpen = !levelOpen)}>
 				<span class={['agent-mark', agentNews && 'news', (headsUpBar.mark || agentWork.busy || ui.chatWorking || liveChat.working > 0) && 'working']} aria-hidden="true"></span>
 				{#if headsUpBar.count && !headsUpBar.line}<span class="hu-count">{headsUpBar.count}</span>{/if}
 			</button>
-			<button type="button" class="open-key" aria-controls="agent-panel" aria-expanded={agentShown} aria-label={headsUpBar.line ? `Agent: ${headsUpBar.line}` : 'Agent'} title={headsUpBar.line ?? (agentWindow.where === 'window' ? 'The Agent is in its own window: bring it to the front' : 'The Agent: ask, or hold V to talk')} onclick={pressAgent}>
+			<button type="button" class="open-key" aria-haspopup="dialog" aria-expanded={ui.chatOpen} aria-label={headsUpBar.line ? `Agent: ${headsUpBar.line}` : 'Agent'} title={headsUpBar.line ?? 'The Agent: ask, or hold V to talk'} onclick={() => (ui.chatOpen = !ui.chatOpen)}>
 				{#key headsUps.shimmer}<span class={['cp', 'who', headsUps.shimmer > 0 && headsUpBar.shimmer && 'shimmer']}>Agent</span>{/key}<span class={['hint', headsUpBar.line && 'hu-line']}>{#if headsUpBar.line}<span class="dotsep" aria-hidden="true">·</span>{headsUpBar.line}{:else}Ask, or hold V to talk{/if}</span>
 			</button>
 			{#if headsUpBar.choices}<HeadsUpChoices item={headsUpBar.choices} compact />{/if}
@@ -1695,6 +1670,11 @@
 				{/each}
 			</div>
 		</JoinedDropdown>
+		<JoinedDropdown bind:open={ui.chatOpen} trigger={agentButton} width={460} align="center" label="Agent" role="dialog">
+			<AgentChat bind:open={ui.chatOpen} place="drop" talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} />
+		</JoinedDropdown>
+		<!-- Live chat 11 (V1S-576): the chat folded to a dock; the Agent keeps going while the page fills in. -->
+		{#if storyLive.folded && !ui.chatOpen && activeProject}<AgentDock projectId={activeProject.project_id} />{/if}
 		<JoinedDropdown bind:open={menuOpen} trigger={crumbButton} width={260} label="Project menu">
 			<ProjectMenu
 				bind:open={menuOpen}
@@ -1717,7 +1697,7 @@
 	<!-- Work area: lane rail + canvas + inspector -->
 	<div
 		class={['work-area relative grid min-h-0 min-w-0 px-1', !railResizing && 'transition-[grid-template-columns] duration-300 ease-out']}
-		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed && !opening ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen || opening ? '0px' : '223px'}; --dock-width: ${detailsOpen ? '363px' : '0px'}; --agent-width: ${agentWidth}px`}
+		style={`--inspector-width: ${inspectorOpen ? '403px' : '0px'}; --rail-width: ${canvasOpen && !railCollapsed && !opening ? `${railWidth}px` : '0px'}; --outline-width: ${canvasOpen || opening ? '0px' : '223px'}; --dock-width: ${detailsOpen ? '363px' : '0px'}`}
 	>
 		{#if !canvasOpen && !opening}
 			<!-- The outline: the project's groups and shots. On the canvas the layers panel takes its place. -->
@@ -2112,9 +2092,6 @@
 				</div>
 			</aside>
 		{/if}
-		<!-- Detached chat (#150 / V1S-618): the Agent docked beside the work in a column of its own, so it never covers
-		     the picture or the timeline. Collapsed or popped out to its own window, the column is gone. -->
-		<AgentPanel talk={agentTalk} projectTitle={ui.activeProjectTitle} project={activeProject} />
 		<!-- The icon rail (Shots look 4): plain grey icons on the side tone; the open one takes the graphite fill.
 		     Each names itself and its key in a tooltip. On a phone it folds away with the other side columns. -->
 		<nav class="wa-icons iconrail hidden min-h-0 md:ml-[3px] md:flex" aria-label="Tools">

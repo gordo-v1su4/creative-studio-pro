@@ -191,8 +191,7 @@
 		storyLive.send = (text) => { if (!busy) void chat.sendMessage({ text }); };
 		return () => { storyLive.write = storyLive.writeAll = storyLive.send = null; };
 	});
-	/** The Story page opens beside the docked chat (Detached chat, #150): the chat stays where it is. */
-	function showOnPage() { ui.openStory?.(); }
+	function showOnPage() { ui.openStory?.(); storyLive.folded = true; ui.chatOpen = false; }
 
 	// Live chat 12 (V1S-577): the story review. A note's answer and its card's write are kept on the review itself.
 	type ReviewPart = { type: string; toolCallId: string; output: StoryReview };

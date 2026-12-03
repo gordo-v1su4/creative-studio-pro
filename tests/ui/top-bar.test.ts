@@ -21,9 +21,9 @@ test('the local test copy banner is gone', () => {
 });
 
 test('a stage with views and the crumb open joined dropdowns, drawn as a tone with the line off by one token', () => {
-	// The stage's views and the project menu, and the Agent mark's talk level (Heads-up, #145). The Agent's chat
-	// no longer drops out of the bar: it docks beside the work (Detached chat, #150).
-	expect(bar.match(/<JoinedDropdown /g)?.length).toBe(3);
+	// The stage's views, the Agent (Shots look 3) and the project menu.
+	// …and the Agent mark's talk level (Heads-up, #145).
+	expect(bar.match(/<JoinedDropdown /g)?.length).toBe(4);
 	expect(css).toContain('--joined-line: transparent;');
 	// A dark bar; its menus start in its tone and go to a see-through black (Look fix 1), with 14px inward curves.
 	expect(css).toMatch(/--bar-tone: oklch\(/);

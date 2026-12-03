@@ -27,8 +27,8 @@ test('the open one takes the graphite fill; nothing else adds colour', () => {
 test('the rail sits on the one side tone, 40px, and folds away on a phone', () => {
 	expect(page).toMatch(/\.iconrail \{[^}]*background: var\(--color-side\);/);
 	expect(rail.startsWith('<nav class="wa-icons iconrail hidden min-h-0 md:ml-[3px] md:flex"')).toBe(true);
-	expect(css).toContain('minmax(0, 1fr) var(--inspector-width, 0px) var(--dock-width, 0px) var(--agent-width, 0px) 43px;');
-	expect(css).toContain('.wa-icons { grid-column: 7; }');
+	expect(css).toContain('minmax(0, 1fr) var(--inspector-width, 0px) var(--dock-width, 0px) 43px;');
+	expect(css).toContain('.wa-icons { grid-column: 6; }');
 });
 
 test('/ opens Search and I shows or hides the details column, never while typing', () => {
