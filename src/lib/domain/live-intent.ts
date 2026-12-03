@@ -1,8 +1,11 @@
 import { z } from 'zod';
-import { STAGES } from './stages';
+import { STAGES, viewsOfStage } from './stages';
 import { shortName } from './shot-card';
 import { MARKER_KINDS } from './schemas';
 import { STEERING_TOOLS, clockOf, latestCut, steeringBrief, type SteerState, type SteeringCall, type SteeringName } from './live-steering';
+import type { ScoreMove } from './score-voice';
+
+const STEP_IDS = viewsOfStage('cut').map((view) => view.label.toLowerCase());
 
 /**
  * Live chat 14 (#102 / V1S-579): a small, fast OpenAI model reads what the operator said, what's on screen and a
@@ -42,6 +45,10 @@ export function intentCatalog(state: SteerState): string {
 	const screen = [
 		`Stage: ${state.stage ? STAGES.find((entry) => entry.id === state.stage)?.label : 'none'}`,
 		openCut && state.stage === 'cut' ? `cut open: ${openCut.name}` : '',
+		// The step and the open panels (operator, 2026-12-03), so nothing is a move to where they already are.
+		state.stage === 'cut' && state.tab ? `step: ${viewsOfStage('cut').find((view) => view.tab === state.tab)?.label ?? state.tab}` : '',
+		state.stage === 'cut' ? (state.panels?.score ? 'Score takes open' : 'Score takes closed') : '',
+		state.panels?.details ? 'Details open' : '',
 		shot && state.viewer ? `shot open in the viewer: ${shortName(shot.code)}${state.take_id ? `, take ${shot.takes.indexOf(state.take_id) + 1}` : ''}` : '',
 		playback ? `${playback.surface} ${playback.playing ? 'playing' : 'paused'} at ${clockOf(playback.time_s)} of ${clockOf(playback.length_s)}${playback.looping ? ', looping' : ''}${playback.muted ? ', muted' : ''}` : 'nothing playing',
 		playback?.picked?.length ? `${playback.picked.length} entries selected` : '',
@@ -73,7 +80,11 @@ export function intentSystem(): string {
 			'Rules:',
 			'- The words are transcribed speech, with fillers, repairs and earlier chat. Act on what they ask for now, at the end.',
 			'- Use only codes from the list. Never invent a code.',
-			'- "The cut" is the Cut stage. "The latest cut", "our newest cut" or "the most recent cut" is latest_cut, which also goes to Cut.',
+			'- "Go to the cut" is the Cut stage. "The latest cut", "our newest cut" or "the most recent cut" is latest_cut, which also goes to Cut. "This cut", "to this" or "in the cut" as what they are talking about is not a move.',
+			'- Never a move to where they already are: the screen line says the stage, the step and what is open.',
+			'- Cut has four steps, Picture, Editor, Sound and Deliver: go_to_step with step. The music, the score and Suno are on Sound.',
+			'- Anything about music, a score, a song, a track, Suno or the score takes is score (moves empty), never go_to_stage. Opening, looking at or asking where the score, Suno or the takes are is score open. Notes on what is wrong or wanted in the music ("not trailer enough", "more urgency, a build, hits on the action"), with or without asking for new takes, is score rewrite, note = all their words about the music. Asking for new or more takes with no note is score ask_suno. "Play take 2" is score play (against_cut true when with the picture or the cut). Use, pick or bring in take N is score use. The app says any price and waits for their yes.',
+			'- "Let\'s do a mix" or "build the mix" is open_build_mix. "What can I say?" or "show me the details" is open_details.',
 			'- Entries are the open cut\'s numbered pieces, from 1. "Isolate" or "select" entries is select_entries; "without sound" is mute on.',
 			'- "Find the part where…", "the shot where…", "go to when he…" is find_shot, on its own: it already goes to the shot, so never add open_shot after it.',
 			'- find_shot codes: only shots whose own title, what happens or tags in the list fit the words. The story can tell you which scene, but a shot whose words don\'t fit is no code: leave codes empty rather than guess, and the app asks.',
@@ -94,20 +105,32 @@ const nullable = (type: string | string[]) => ({ type: [...(Array.isArray(type) 
 export const INTENT_SCHEMA = {
 	type: 'object',
 	additionalProperties: false,
-	required: ['agent', 'moves'],
+	required: ['agent', 'moves', 'score'],
 	properties: {
 		agent: { type: 'boolean' },
+		score: {
+			type: ['object', 'null'],
+			additionalProperties: false,
+			required: ['type', 'note', 'take', 'against_cut'],
+			properties: {
+				type: { type: 'string', enum: ['open', 'rewrite', 'ask_suno', 'play', 'use'] },
+				note: nullable('string'),
+				take: nullable('integer'),
+				against_cut: nullable('boolean')
+			}
+		},
 		moves: {
 			type: 'array',
 			maxItems: 6,
 			items: {
 				type: 'object',
 				additionalProperties: false,
-				required: ['name', 'code', 'stage', 'take', 'to_s', 'by_s', 'from', 'to', 'on', 'query', 'codes', 'kind', 'note', 'action'],
+				required: ['name', 'code', 'stage', 'step', 'take', 'to_s', 'by_s', 'from', 'to', 'on', 'query', 'codes', 'kind', 'note', 'action'],
 				properties: {
 					name: { type: 'string', enum: NAMES },
 					code: nullable('string'),
 					stage: { type: ['string', 'null'], enum: [...STAGES.map((stage) => stage.id), null] },
+					step: { type: ['string', 'null'], enum: [...STEP_IDS, null] },
 					take: nullable('string'),
 					to_s: nullable('number'),
 					by_s: nullable('number'),
@@ -127,14 +150,24 @@ export const INTENT_SCHEMA = {
 
 const moveSchema = z.object({
 	name: z.enum(NAMES),
-	code: z.string().nullish(), stage: z.string().nullish(), take: z.union([z.string(), z.number()]).nullish(),
+	code: z.string().nullish(), stage: z.string().nullish(), step: z.string().nullish(), take: z.union([z.string(), z.number()]).nullish(),
 	to_s: z.number().nullish(), by_s: z.number().nullish(), from: z.number().nullish(), to: z.number().nullish(),
 	on: z.boolean().nullish(), query: z.string().nullish(), codes: z.array(z.string()).nullish(),
 	kind: z.enum(MARKER_KINDS).nullish(), note: z.string().nullish(), action: z.enum(['keep', 'revert', 'deny']).nullish()
 });
-const answerSchema = z.object({ agent: z.boolean(), moves: z.array(moveSchema).max(6) });
+const scoreSchema = z.object({ type: z.enum(['open', 'rewrite', 'ask_suno', 'play', 'use']), note: z.string().nullish(), take: z.number().int().positive().nullish(), against_cut: z.boolean().nullish() });
+const answerSchema = z.object({ agent: z.boolean(), moves: z.array(moveSchema).max(6), score: scoreSchema.nullish() });
 
-export type Intent = { agent: true; moves: [] } | { agent: false; moves: SteeringCall[] };
+/** The score move the fast model answered (operator, 2026-12-03), checked: a play or a use needs its take. */
+function scoreOf(raw: z.infer<typeof scoreSchema> | null | undefined): ScoreMove | null {
+	if (!raw) return null;
+	if (raw.type === 'open' || raw.type === 'ask_suno') return { type: raw.type };
+	if (raw.type === 'rewrite') return { type: 'rewrite', note: (raw.note ?? '').trim() };
+	if (!raw.take) return null;
+	return raw.type === 'use' ? { type: 'use', take: raw.take } : { type: 'play', take: raw.take, against_cut: !!raw.against_cut };
+}
+
+export type Intent = { agent: true; moves: []; score?: null } | { agent: false; moves: SteeringCall[]; score?: ScoreMove | null };
 
 /** The model's answer as calls, or "the Agent's" when it said so, gave no moves, or answered something unreadable. */
 export function intentOf(text: string | null | undefined): Intent {
@@ -142,12 +175,18 @@ export function intentOf(text: string | null | undefined): Intent {
 	let raw: unknown;
 	try { raw = JSON.parse(text ?? ''); } catch { return agent; }
 	const answer = answerSchema.safeParse(raw);
-	if (!answer.success || answer.data.agent || !answer.data.moves.length) return agent;
+	if (!answer.success) return agent;
+	// A score move goes to the Score panel (its price and the spoken yes), ahead of anything else the model said.
+	const score = scoreOf(answer.data.score);
+	if (score) return { agent: false, moves: [], score };
+	if (answer.data.agent || !answer.data.moves.length) return agent;
 	const moves = answer.data.moves.map(({ name, ...rest }): SteeringCall => {
 		const args: Record<string, unknown> = {};
 		for (const [key, value] of Object.entries(rest)) if (value !== null && value !== undefined) args[key] = value;
 		if (typeof args.take === 'string') args.take = args.take === 'last' ? 'last' : Number(args.take);
 		if (Array.isArray(args.codes) && !args.codes.length) delete args.codes;
+		// open_details takes `open`; the shared shape calls it `on`.
+		if (name === 'open_details' && 'on' in args) { args.open = args.on; delete args.on; }
 		return { name, arguments: args };
 	});
 	return { agent: false, moves };

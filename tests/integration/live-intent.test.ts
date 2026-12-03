@@ -151,6 +151,22 @@ describe('the handler', () => {
 		expect(intentOf(JSON.stringify({ agent: false, moves: [{ name: 'put_marker', kind: 'continuity', note: 'the cup jumps', code: null }] }))).toEqual({ agent: false, moves: [{ name: 'put_marker', arguments: { kind: 'continuity', note: 'the cup jumps' } }] });
 		expect(intentOf(JSON.stringify({ agent: false, moves: [{ name: 'put_marker', kind: 'praise' }] }))).toEqual({ agent: true, moves: [] });
 	});
+	test('#159: music asks are score moves, and Cut steps are go_to_step with its step', () => {
+		const ask = (score: unknown, moves: unknown[] = []) => intentOf(JSON.stringify({ agent: false, moves, score }));
+		expect(ask({ type: 'open', note: null, take: null, against_cut: null })).toEqual({ agent: false, moves: [], score: { type: 'open' } });
+		expect(ask({ type: 'rewrite', note: ' more trailer, less pop ', take: null, against_cut: null })).toEqual({ agent: false, moves: [], score: { type: 'rewrite', note: 'more trailer, less pop' } });
+		expect(ask({ type: 'play', note: null, take: 2, against_cut: true })).toEqual({ agent: false, moves: [], score: { type: 'play', take: 2, against_cut: true } });
+		expect(ask({ type: 'use', note: null, take: 3, against_cut: null })).toEqual({ agent: false, moves: [], score: { type: 'use', take: 3 } });
+		// A take move with no take is nobody's: the Agent's.
+		expect(ask({ type: 'use', note: null, take: null, against_cut: null })).toEqual({ agent: true, moves: [] });
+		expect(ask(null, [{ name: 'go_to_step', step: 'sound' }])).toEqual({ agent: false, moves: [{ name: 'go_to_step', arguments: { step: 'sound' } }] });
+	});
+	test('#159: the catalog says the Cut step and whether Score takes and Details are open', () => {
+		const catalog = intentCatalog({ ...tr130, stage: 'cut', tab: 'cuts', panels: { score: false, details: true } } as SteerState);
+		expect(catalog).toContain('step: Picture');
+		expect(catalog).toContain('Score takes closed');
+		expect(catalog).toContain('Details open');
+	});
 	test('the request puts the fixed rules first, so repeat calls reuse the cached prefix', () => {
 		const a = intentRequest('one', 'list'), b = intentRequest('two', 'list');
 		expect(a.messages[0]).toEqual(b.messages[0]);

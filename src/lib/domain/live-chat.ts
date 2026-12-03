@@ -41,6 +41,13 @@ export function formatUsd(usd: number): string {
 	return value > 0 && value < 0.01 ? `$${value.toFixed(3)}` : `$${value.toFixed(2)}`;
 }
 
+/** An amount's colour (operator, 2026-12-03): green, yellow from $5, red from $10. */
+export const LIVE_USD_YELLOW = 5;
+export const LIVE_USD_RED = 10;
+export function usdTier(usd: number): 'green' | 'yellow' | 'red' {
+	return usd >= LIVE_USD_RED ? 'red' : usd >= LIVE_USD_YELLOW ? 'yellow' : 'green';
+}
+
 /** The usage block a `session.usage.updated` or `session.closed` event carries, or null. */
 export function usageOf(event: unknown): LiveUsage | null {
 	const usage = (event as { usage?: unknown } | null)?.usage as Partial<LiveUsage> | undefined;

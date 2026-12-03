@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LIVE_QUIET_MS, LiveTranscript, formatUsd, isQuiet, liveSessionCost, usageOf } from '../../src/lib/domain/live-chat';
+import { LIVE_QUIET_MS, LiveTranscript, formatUsd, isQuiet, liveSessionCost, usageOf, usdTier } from '../../src/lib/domain/live-chat';
 
 /** Live chat 6 (#93 / V1S-571): GPT-Live's published price, transcript turns and the quiet rule. */
 const events = readFileSync(join(import.meta.dir, '../fixtures/openai-live/session-events.jsonl'), 'utf8')
@@ -80,4 +80,14 @@ test('quiet for two minutes', () => {
 	expect(LIVE_QUIET_MS).toBe(120_000);
 	expect(isQuiet(0, 119_999)).toBe(false);
 	expect(isQuiet(0, 120_000)).toBe(true);
+});
+
+describe('usdTier (operator, 2026-12-03)', () => {
+	test('green under $5, yellow from $5, red from $10', () => {
+		expect(usdTier(0.2)).toBe('green');
+		expect(usdTier(4.99)).toBe('green');
+		expect(usdTier(5)).toBe('yellow');
+		expect(usdTier(9.99)).toBe('yellow');
+		expect(usdTier(10)).toBe('red');
+	});
 });
