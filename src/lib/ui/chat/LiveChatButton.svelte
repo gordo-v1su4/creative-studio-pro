@@ -48,9 +48,13 @@
 <style>
 	.live { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 8px; overflow: hidden; }
 	.live-key { display: inline-flex; flex: none; align-items: center; gap: 6px; white-space: nowrap; }
-	.live-key.is-live { background: var(--color-agent-purple-deep); color: #d8cffc; }
+	/* No focus ring (operator, 2026-12-02: it looked bad after V); keyboard focus shows as a lighter fill. Red while on. */
+	.live-key:focus, .live-key:focus-visible { outline: none; }
+	.live-key:focus-visible:not(.is-live) { background: var(--color-control); }
+	.live-key.is-live { background: oklch(.42 .15 25); color: #ffe1dc; }
+	.live-key.is-live:hover { background: oklch(.47 .16 25); }
 	.dot { width: 6px; height: 6px; flex: none; border-radius: 2px; background: var(--color-ink-3); }
-	.dot.on { background: var(--color-agent-purple); animation: live-pulse 1.6s ease-in-out infinite; }
+	.dot.on { background: #ff6b5b; animation: live-pulse 1.6s ease-in-out infinite; }
 	.dot.wait { background: var(--color-ink-2); animation: live-pulse 0.8s ease-in-out infinite; }
 	.meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-3); font: 10px var(--font-mono); letter-spacing: 0.04em; }
 	.warn { color: #ffb36b; }
