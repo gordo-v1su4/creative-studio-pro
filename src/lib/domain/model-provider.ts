@@ -9,14 +9,17 @@ import { z } from 'zod';
 export const HYPER_BASE_URL = 'https://hyper.charm.land/v1';
 export const LEGACY_KIMI_BASE_URL = 'https://api.kimi.com/coding/v1';
 export const LEGACY_KIMI_MODEL = 'k3';
+/** OpenAI's own API, with the app's OpenAI key (CSP_OPENAI_API_KEY). Claude and Gemini come later the same way. */
+export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
 /** `kimi` is the legacy env-configured provider (KIMI_API_KEY/BASE/MODEL). */
-export const MODEL_PROVIDER_KINDS = ['hyper', 'custom', 'raycast', 'kimi'] as const;
+export const MODEL_PROVIDER_KINDS = ['hyper', 'openai', 'custom', 'raycast', 'kimi'] as const;
 export const modelProviderKindSchema = z.enum(MODEL_PROVIDER_KINDS);
 export type ModelProviderKind = z.infer<typeof modelProviderKindSchema>;
 
 export const PROVIDER_LABELS: Record<ModelProviderKind, string> = {
 	hyper: 'Hyper',
+	openai: 'OpenAI',
 	custom: 'Custom endpoint',
 	raycast: 'Raycast bridge',
 	kimi: 'Environment (KIMI_*)'
@@ -134,7 +137,9 @@ export const DEFAULT_AGENT_MODEL = 'deepseek-v4.1-flash';
 /** Small known-vision allowlist, used only when the endpoint gives no metadata. */
 export const KNOWN_VISION_MODELS: { pattern: RegExp; label: string }[] = [
 	{ pattern: /deepseek[-_.\s/]?v4\.1[-_.\s]?flash/i, label: 'DeepSeek V4.1 Flash' },
-	{ pattern: /glm[-_.\s/]?5\.3[-_.\s]?flash/i, label: 'GLM 5.3 Flash' }
+	{ pattern: /glm[-_.\s/]?5\.3[-_.\s]?flash/i, label: 'GLM 5.3 Flash' },
+	// OpenAI's /models gives no modalities; its GPT-6.x text models read images.
+	{ pattern: /^gpt-6(\.\d+)?-(sol|terra|luna)$/i, label: 'GPT-6.x' }
 ];
 
 export type VisionSource = 'metadata' | 'allowlist';
