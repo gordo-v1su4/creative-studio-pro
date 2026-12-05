@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { stepCountIs, tool, type LanguageModel, type ToolSet } from 'ai';
 import { z } from 'zod';
 import type { Project } from '$lib/domain/schemas';
@@ -8,7 +7,7 @@ import { SAVE_THE_CAT, TV_EPISODE } from '$lib/domain/structures';
 import { readScreenState, screenContext } from '$lib/domain/screen-context';
 import { loglinesCard } from '$lib/domain/logline-card';
 import type { NotionApi } from './notion';
-import type { ModelConnection } from './model-provider';
+import { compatibleProvider, type ModelConnection } from './model-provider';
 import type { SeriesRecord } from './series';
 import { createStoryWriter, notionUrl } from './story-writer';
 import { episodeOutlineInput, sceneInput, storyBeatInput } from './story-cards';
@@ -70,7 +69,7 @@ export async function readAgentChatDeps(readSeries: AgentChatDeps['readSeries'],
 
 /** The project's model connection as an AI SDK model (any OpenAI-compatible provider). */
 export function chatModel(connection: ModelConnection): LanguageModel {
-	return createOpenAICompatible({ name: connection.choice.provider, apiKey: connection.apiKey, baseURL: connection.baseURL })(connection.choice.model);
+	return compatibleProvider(connection)(connection.choice.model);
 }
 
 export const loglinesInput = z.object({

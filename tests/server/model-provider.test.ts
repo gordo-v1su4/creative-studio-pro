@@ -165,9 +165,9 @@ describe('App settings and Settings → Agent model', () => {
 	test('Raycast bridge is offered only while connected', async () => {
 		let connected = false;
 		const deps = await settingsDeps({ raycast: { baseUrl: 'http://bridge', token: 't', isConnected: async () => connected } });
-		expect((await getModelSettingsView(deps)).providers.map((p) => p.id)).toEqual(['hyper', 'custom']);
+		expect((await getModelSettingsView(deps)).providers.map((p) => p.id)).toEqual(['hyper', 'openai', 'custom']);
 		connected = true;
-		expect((await getModelSettingsView(deps)).providers.map((p) => p.id)).toEqual(['hyper', 'custom', 'raycast']);
+		expect((await getModelSettingsView(deps)).providers.map((p) => p.id)).toEqual(['hyper', 'openai', 'custom', 'raycast']);
 	});
 
 	test('live Hyper list is fetched with the key and filtered to vision models', async () => {
