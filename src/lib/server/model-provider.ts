@@ -2,7 +2,6 @@ import { generateText } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import {
 	HYPER_BASE_URL,
-	OPENAI_BASE_URL,
 	LEGACY_KIMI_BASE_URL,
 	LEGACY_KIMI_MODEL,
 	MODEL_TEST_IMAGE_PNG_BASE64,
@@ -44,36 +43,12 @@ export interface ModelConnection {
  */
 export const REASONING_HEADROOM_TOKENS = 8000;
 
-/** OpenAI's reasoning effort for the Agent's calls: medium (operator's pick, 2026-12-04, with gpt-6.1-sol). */
-export const OPENAI_REASONING_EFFORT = 'medium';
-
-/** Per-call provider options: OpenAI gets its reasoning effort; other providers get none. */
-export function providerOptionsFor(choice: Pick<ModelChoice, 'provider'>) {
-	return choice.provider === 'openai' ? { openai: { reasoningEffort: OPENAI_REASONING_EFFORT } } : undefined;
-}
-
-/** OpenAI's reasoning models refuse `max_tokens` and take `max_completion_tokens`; the request is renamed on its way out. */
-export const openAIFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-	if (typeof init?.body === 'string' && init.body.includes('"max_tokens"')) {
-		const body = JSON.parse(init.body) as Record<string, unknown>;
-		body.max_completion_tokens = body.max_tokens;
-		delete body.max_tokens;
-		init = { ...init, body: JSON.stringify(body) };
-	}
-	return fetch(input, init);
-}) as typeof fetch;
-
-/** The provider for a connection: OpenAI-compatible, with OpenAI's own request quirk handled. */
-export function compatibleProvider(connection: ModelConnection) {
-	return createOpenAICompatible({ name: connection.choice.provider, apiKey: connection.apiKey, baseURL: connection.baseURL, ...(connection.choice.provider === 'openai' ? { fetch: openAIFetch } : {}) });
-}
-
 export function createOpenAICompatibleClient(connection: ModelConnection): AgentModelClient {
-	const provider = compatibleProvider(connection);
+	const provider = createOpenAICompatible({ name: connection.choice.provider, apiKey: connection.apiKey, baseURL: connection.baseURL });
 	return {
 		choice: connection.choice,
 		async generate({ system, prompt, images = [], maxOutputTokens = 1800, timeoutMs = 60_000 }) {
-			const common = { model: provider(connection.choice.model), system, maxOutputTokens: maxOutputTokens + REASONING_HEADROOM_TOKENS, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: providerOptionsFor(connection.choice) };
+			const common = { model: provider(connection.choice.model), system, maxOutputTokens: maxOutputTokens + REASONING_HEADROOM_TOKENS, abortSignal: AbortSignal.timeout(timeoutMs) };
 			const result = images.length === 0
 				? await generateText({ ...common, prompt })
 				: await generateText({
@@ -178,7 +153,6 @@ export interface ProviderEnvironment {
 	KIMI_API_BASE?: string;
 	KIMI_MODEL?: string;
 	HYPER_API_KEY?: string;
-	CSP_OPENAI_API_KEY?: string;
 }
 
 export interface RaycastBridgeAccess {
@@ -212,10 +186,6 @@ export async function providerConnection(
 		case 'hyper': {
 			const apiKey = trimmed(deps.settings.hyper.api_key) ?? trimmed(deps.env.HYPER_API_KEY);
 			return apiKey ? { ok: true, baseURL: HYPER_BASE_URL, apiKey } : { ok: false, code: 'NOT_CONFIGURED', message: 'No Hyper key is saved. Add it in Settings → Agent model.' };
-		}
-		case 'openai': {
-			const apiKey = trimmed(deps.env.CSP_OPENAI_API_KEY);
-			return apiKey ? { ok: true, baseURL: OPENAI_BASE_URL, apiKey } : { ok: false, code: 'NOT_CONFIGURED', message: 'CSP_OPENAI_API_KEY is not configured.' };
 		}
 		case 'custom': {
 			const baseURL = trimmed(deps.settings.custom.base_url);

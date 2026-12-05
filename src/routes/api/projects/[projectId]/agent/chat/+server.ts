@@ -3,7 +3,6 @@ import { convertToModelMessages, createUIMessageStreamResponse, streamText, type
 import type { RequestHandler } from './$types';
 import { idSchema } from '$lib/domain/schemas';
 import { getNotionToken, getProjectRoot, getProjectStore, getSeriesParent, getSeriesStore, resolveProjectModel } from '$lib/server/config';
-import { providerOptionsFor } from '$lib/server/model-provider';
 import { ConversationStore, beginChatTurn, type Turn } from '$lib/server/conversation-store';
 import { createNotionApi } from '$lib/server/notion';
 import { agentChatTurn, chatModel, readAgentChatDeps } from '$lib/server/agent-chat';
@@ -37,7 +36,6 @@ export const POST: RequestHandler = async ({ params, request }) => {
 
 	const result = streamText({
 		model: chatModel(resolved.connection),
-		providerOptions: providerOptionsFor(resolved.connection.choice),
 		system: setup.system,
 		messages: await convertToModelMessages(body.messages),
 		stopWhen: setup.stopWhen,

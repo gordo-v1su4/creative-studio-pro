@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import {
 	HYPER_BASE_URL,
-	OPENAI_BASE_URL,
 	PROVIDER_LABELS,
 	isKnownVisionModel,
 	modelChoiceSchema,
@@ -41,7 +40,6 @@ export async function getModelSettingsView(deps: ModelSettingsDeps): Promise<Mod
 	const envFallback = legacyEnvChoice(deps.env);
 	const providers: ProviderOption[] = [
 		{ id: 'hyper', label: PROVIDER_LABELS.hyper, configured: Boolean(settings.hyper.api_key || deps.env.HYPER_API_KEY?.trim()), base_url: HYPER_BASE_URL },
-		{ id: 'openai', label: PROVIDER_LABELS.openai, configured: Boolean(deps.env.CSP_OPENAI_API_KEY?.trim()), base_url: OPENAI_BASE_URL },
 		{ id: 'custom', label: PROVIDER_LABELS.custom, configured: Boolean(settings.custom.base_url && settings.custom.api_key), base_url: settings.custom.base_url }
 	];
 	// Only offered while connected: the operator's personal provider never confuses anyone else.
