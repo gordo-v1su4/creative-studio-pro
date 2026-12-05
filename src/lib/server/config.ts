@@ -128,7 +128,7 @@ export function getAppSettingsStore(): AppSettingsStore {
 
 /** Legacy KIMI_* stays the fallback default when no app default is picked. */
 export function getProviderEnvironment(): ProviderEnvironment {
-	return { KIMI_API_KEY: env.KIMI_API_KEY, KIMI_API_BASE: env.KIMI_API_BASE, KIMI_MODEL: env.KIMI_MODEL, HYPER_API_KEY: env.HYPER_API_KEY, CSP_OPENAI_API_KEY: env.CSP_OPENAI_API_KEY };
+	return { KIMI_API_KEY: env.KIMI_API_KEY, KIMI_API_BASE: env.KIMI_API_BASE, KIMI_MODEL: env.KIMI_MODEL, HYPER_API_KEY: env.HYPER_API_KEY };
 }
 
 /** The Raycast bridge as a Model provider: offered only while its health check passes. */
