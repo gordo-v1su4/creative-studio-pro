@@ -128,6 +128,7 @@ test('a failed attach stays not filed, and a later run files it', async () => {
 	const first = await fileShowTakes(deps, 'ser1');
 	if (!first.ok) throw new Error(first.message);
 	expect(first.failed.map((f) => f.job_id)).toEqual(['j-run']);
+	expect(first.stopped).toContain('j-run');
 	expect(first.not_filed).toBe(1);
 	expect((await store.read('ser1'))!.higgsfield!.filed['j-run']).toBeUndefined();
 	const second = await fileShowTakes(deps, 'ser1');
@@ -218,6 +219,33 @@ test('a folder that cannot be found again stops the run after one try, and nothi
 	expect(fake.creates()).toBe(1);
 	expect(fake.attaches()).toBe(0);
 	expect((await store.read('ser1'))!.higgsfield!.filed).toEqual({});
+});
+
+test('a folder create that throws (a timeout: result unknown) stops the run, so no folder is made per take', async () => {
+	const { deps, fake, store } = await setup();
+	const inner = deps.projects.createFolder;
+	let creates = 0;
+	deps.projects.createFolder = async (...args) => { creates++; if (creates === 1) throw new Error('Higgsfield CLI timed out'); return inner(...args); };
+	const outcome = await fileShowTakes(deps, 'ser1');
+	if (!outcome.ok) throw new Error(outcome.message);
+	expect(outcome.stopped).toContain('timed out');
+	expect(creates).toBe(1);
+	expect(outcome.failed.length).toBe(1);
+	expect(fake.attaches()).toBe(0);
+	expect((await store.read('ser1'))!.higgsfield!.filed).toEqual({});
+});
+
+test('an attach that still fails after the folder is checked stops the run there', async () => {
+	const { deps, fake } = await setup();
+	const inner = deps.projects.attachJob;
+	let attaches = 0;
+	deps.projects.attachJob = async (...args) => { attaches++; if (attaches === 1) throw new Error('Higgsfield CLI timed out'); return inner(...args); };
+	const outcome = await fileShowTakes(deps, 'ser1');
+	if (!outcome.ok) throw new Error(outcome.message);
+	expect(outcome.stopped).toContain('timed out');
+	expect(outcome.filed).toBe(0);
+	expect(attaches).toBe(1);
+	expect(fake.attached.size).toBe(0);
 });
 
 /** A clip bank like Blood Rush's TR100: a standalone trailer of the show, kept for shots that might be used. */

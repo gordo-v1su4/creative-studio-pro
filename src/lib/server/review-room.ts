@@ -10,6 +10,8 @@ import { planTree, type RemoteFolder, type TreeFolder } from '$lib/domain/series
 export interface ReviewRoomConfig { baseUrl: string; apiKey: string; fetch?: typeof fetch }
 
 export class ReviewRoomError extends Error {
+	/** Set when the take's file may already be stored (the error came at or after completing the upload). */
+	afterStore = false;
 	constructor(readonly status: number, message: string) { super(message); }
 }
 
@@ -36,13 +38,21 @@ export function kindMismatch(feed: ChangeFeed | null, assetCode: string, type: s
 /** A stable Idempotency-Key for one operation: same series + folder + body → same key on every retry. */
 export const idempotencyKey = (...parts: string[]) => `csp-${createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 48)}`;
 
+/** Review Room API calls give up after this long (CODING_STANDARDS.md). */
+export const REVIEW_ROOM_TIMEOUT_MS = 30_000;
+/** A signed upload gets two minutes plus a second per 256 KB, so a big take on a slow link still has time. */
+export const uploadTimeoutMs = (bytes: number) => 120_000 + Math.ceil(bytes / 262_144) * 1000;
+/** A download into memory (a take or a poster) gives up after ten minutes. */
+const DOWNLOAD_TIMEOUT_MS = 600_000;
+
 export function createReviewRoomClient(config: ReviewRoomConfig) {
 	const call = config.fetch ?? fetch;
 	async function request<T>(method: string, path: string, body?: unknown, key?: string): Promise<T> {
 		const response = await call(`${config.baseUrl.replace(/\/$/, '')}${path}`, {
 			method,
 			headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
-			body: body === undefined ? undefined : JSON.stringify(body)
+			body: body === undefined ? undefined : JSON.stringify(body),
+			signal: AbortSignal.timeout(REVIEW_ROOM_TIMEOUT_MS)
 		});
 		const text = await response.text();
 		const json = text ? JSON.parse(text) : {};
@@ -70,7 +80,7 @@ export function createReviewRoomClient(config: ReviewRoomConfig) {
 		},
 		/** PUT bytes to a signed storage URL (no Review Room bearer; the URL is the credential). */
 		async putSigned(url: string, bytes: Uint8Array, type: string): Promise<void> {
-			const response = await call(url, { method: 'PUT', headers: { 'content-type': type }, body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type }) });
+			const response = await call(url, { method: 'PUT', headers: { 'content-type': type }, body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), signal: AbortSignal.timeout(uploadTimeoutMs(bytes.byteLength)) });
 			if (!response.ok) throw new ReviewRoomError(response.status, `Storage upload failed (${response.status})`);
 		},
 		async completeUpload(sessionId: string, input: { posterSizeBytes: number; durationSec: number; width: number; height: number }) {
@@ -93,7 +103,7 @@ export function createReviewRoomClient(config: ReviewRoomConfig) {
 			return request<{ original: { url: string; mimeType: string; sizeBytes: number; expiresAt: number }; poster: { url: string; expiresAt: number } | null }>('GET', `/api/v1/versions/${encodeURIComponent(versionId)}/media`);
 		},
 		async download(url: string): Promise<Uint8Array> {
-			const response = await call(url);
+			const response = await call(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
 			if (!response.ok) throw new ReviewRoomError(response.status, `Download failed (${response.status})`);
 			return new Uint8Array(await response.arrayBuffer());
 		},
@@ -185,7 +195,17 @@ export async function uploadTake(client: ReviewRoomClient, take: TakeUpload): Pr
 	const begun = await client.beginUpload({ projectId: take.projectId, folderId: take.folderId, assetCode: take.assetCode, name: take.name, type: take.type, size: take.bytes.byteLength, sha256, keepCurrentVersion: !take.makeCurrent }, idempotencyKey('upload', take.projectId, take.assetCode, sha256));
 	await client.putSigned(begun.url, take.bytes, take.type);
 	await client.putSigned(begun.posterUrl, take.poster, 'image/jpeg');
-	const done = await client.completeUpload(begun.sessionId, { posterSizeBytes: take.poster.byteLength, durationSec: take.durationSec, width: take.width, height: take.height });
+	// From completing the upload on, a failure leaves a version that may already be stored: never a plain refusal.
+	try {
+		return await finishUpload(client, take, begun.sessionId, before);
+	} catch (cause) {
+		if (cause instanceof ReviewRoomError) cause.afterStore = true;
+		throw cause;
+	}
+}
+
+async function finishUpload(client: ReviewRoomClient, take: TakeUpload, sessionId: string, before: string): Promise<{ assetId: string; versionId: string; version: number }> {
+	const done = await client.completeUpload(sessionId, { posterSizeBytes: take.poster.byteLength, durationSec: take.durationSec, width: take.width, height: take.height });
 	const latest = (feed: ChangeFeed) => feed.versions.filter((entry) => entry.assetId === done.assetId).toSorted((a, b) => b.version - a.version)[0];
 	// A retry of the same file (same Idempotency-Key) makes no new version, so fall back to the asset's latest one.
 	const version = latest(await client.changes(take.projectId, before)) ?? latest(await client.changes(take.projectId, 0));

@@ -30,7 +30,8 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/$file" "$base/$file"
           echo "$sum  $RUNNER_TEMP/$file" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/ffmpeg"
-          if [ "$RUNNER_OS" = "Windows" ]; then unzip -q "$RUNNER_TEMP/$file" -d "$RUNNER_TEMP/ffmpeg"; else tar -xJf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/ffmpeg"; fi
+          # The Windows image no longer ships unzip in Git Bash; 7-Zip is on every Windows runner.
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z x -y -bd "-o$RUNNER_TEMP/ffmpeg" "$RUNNER_TEMP/$file" > /dev/null; else tar -xJf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/ffmpeg"; fi
           folder=${file%.zip}; folder=${folder%.tar.xz}
           echo "$RUNNER_TEMP/ffmpeg/$folder/bin" >> "$GITHUB_PATH"
       - run: bun install --frozen-lockfile

@@ -141,12 +141,17 @@ export async function previewFiling(record: SeriesRecord, deps: Pick<FilingDeps,
 	};
 }
 
-/** A folder problem stops the whole run: retrying it take by take would make a folder per take. */
+/**
+ * A folder problem, or a write whose result is not known (a folder create or an attach that failed or timed out),
+ * stops the whole run: retrying it take by take could make a folder per take (CODING_STANDARDS.md).
+ */
 class FolderStop extends Error {}
+
+const reason = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 export type FilingOutcome =
 	| { ok: true; record: SeriesRecord; filed: number; folders_made: number; failed: Array<{ job_id: string; error: string }>; not_filed: number;
-		/** Why the run stopped early (a folder it could not make or find again), or null when it went through. */
+		/** Why the run stopped early (a folder it could not make or find again, or a write that failed), or null when it went through. */
 		stopped: string | null }
 	| { ok: false; message: string };
 
@@ -202,8 +207,14 @@ async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutco
 		const existing = (await childrenOf(parentId)).find((item) => item.name === folder.name);
 		if (existing) { folders[folder.key] = existing.id; checked.add(folder.key); return existing.id; }
 		const before = new Set((await childrenOf(parentId)).map((item) => item.id));
-		const replied = await deps.projects.createFolder(projectId, folder.name, parentId);
-		const fresh = (await childrenOf(parentId, true)).filter((item) => item.name === folder.name && !before.has(item.id));
+		let replied: string | null;
+		try { replied = await deps.projects.createFolder(projectId, folder.name, parentId); }
+		catch (cause) { throw new FolderStop(`Making the folder ${folder.name} on Higgsfield failed (${reason(cause)}), so filing stopped`); }
+		// The folder may exist now: a listing that fails here must stop the run too, or the next take would make it again.
+		let listing: Awaited<ReturnType<typeof childrenOf>>;
+		try { listing = await childrenOf(parentId, true); }
+		catch (cause) { throw new FolderStop(`Made the folder ${folder.name} on Higgsfield but could not read it back (${reason(cause)}), so filing stopped`); }
+		const fresh = listing.filter((item) => item.name === folder.name && !before.has(item.id));
 		const id = replied && fresh.some((item) => item.id === replied) ? replied : fresh.length === 1 ? fresh[0].id : null;
 		if (!id) throw new FolderStop(`Made the folder ${folder.name} on Higgsfield but could not find it again, so filing stopped`);
 		folders[folder.key] = id; checked.add(folder.key); made++;
@@ -240,13 +251,18 @@ async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutco
 				const folderId = await ensure(key);
 				try { await deps.projects.attachJob(projectId, take.job_id, folderId); }
 				catch (first) {
-					const healed = await heal(key);
-					if (healed === folderId) throw first;
-					await deps.projects.attachJob(projectId, take.job_id, healed);
+					// The folder may be gone: look it up (and make it again) once; any attach that still fails stops the run.
+					// The attach's result is unknown: a lookup that fails now stops the run rather than go on blind.
+					let healed: string;
+					try { healed = await heal(key); }
+					catch (cause) { throw cause instanceof FolderStop ? cause : new FolderStop(`Filing ${take.job_id} on Higgsfield failed and its folder could not be checked (${reason(cause)}), so filing stopped there`); }
+					if (healed === folderId) throw new FolderStop(`Filing ${take.job_id} on Higgsfield failed (${reason(first)}), so filing stopped there`);
+					try { await deps.projects.attachJob(projectId, take.job_id, healed); }
+					catch (cause) { throw new FolderStop(`Filing ${take.job_id} on Higgsfield failed (${reason(cause)}), so filing stopped there`); }
 				}
 				filed[take.job_id] = key;
 			} catch (cause) {
-				const message = cause instanceof Error ? cause.message : String(cause);
+				const message = reason(cause);
 				failed.push({ job_id: take.job_id, error: message });
 				if (cause instanceof FolderStop) { stopped = message; break; }
 			}

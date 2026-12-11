@@ -100,6 +100,17 @@ export const dayOf = (date: Date) => `${date.getFullYear()}-${String(date.getMon
 /** One session's entry, on whichever day it started. */
 const entryOf = (file: LedgerFile, sessionId: string) => Object.values(file.days).find((day) => day[sessionId])?.[sessionId];
 
+/** A day's total from the ledger as read: its sessions and the fast model's line. */
+function dayTotal(file: LedgerFile, day: string): LiveDay {
+	const sessions = Object.values(file.days[day] ?? {});
+	const intents = Object.values(file.intents[day] ?? {});
+	const intentUsd = intents.reduce((sum, line) => sum + intentCost(line), 0);
+	return {
+		day, usd: sessions.reduce((sum, entry) => sum + liveSessionCost(entry), 0) + intentUsd, sessions: sessions.length,
+		intent_usd: intentUsd, intent_calls: intents.reduce((sum, line) => sum + line.calls, 0)
+	};
+}
+
 /** Live chat cost per day: each session on the day it started, priced from the usage heard for it. */
 export class LiveChatLedger {
 	private queue: Promise<unknown> = Promise.resolve();
@@ -140,15 +151,23 @@ export class LiveChatLedger {
 	 * Usage heard for a session (`session.usage.updated`, or `session.closed` with `closed`). Counts only grow, so a
 	 * late or repeated report can't lower the total. False when the ledger never opened that session.
 	 */
-	record(sessionId: string, usage: LiveUsage, closed = false): Promise<boolean> {
+	async record(sessionId: string, usage: LiveUsage, closed = false): Promise<boolean> {
+		return (await this.report(sessionId, usage, closed)) !== null;
+	}
+
+	/**
+	 * `record`, answering the session's cost and today's total from the same write (one read of the ledger, not
+	 * three). Null when the ledger never opened that session.
+	 */
+	report(sessionId: string, usage: LiveUsage, closed = false): Promise<{ chat_usd: number; today_usd: number } | null> {
 		const now = this.now();
 		return this.update((file) => {
 			const entry = entryOf(file, sessionId);
-			if (!entry) return false;
+			if (!entry) return null;
 			entry.active_seconds = Math.max(entry.active_seconds, usage.active_seconds);
 			entry.paused_seconds = Math.max(entry.paused_seconds, usage.paused_seconds);
 			if (closed) entry.closed_at ??= now.toISOString();
-			return true;
+			return { chat_usd: liveSessionCost(entry), today_usd: dayTotal(file, dayOf(now)).usd };
 		});
 	}
 
@@ -173,14 +192,7 @@ export class LiveChatLedger {
 
 	/** Today's total (or another day's): the sessions, plus the fast model's line. */
 	async day(day = dayOf(this.now())): Promise<LiveDay> {
-		const file = await this.read();
-		const sessions = Object.values(file.days[day] ?? {});
-		const intents = Object.values(file.intents[day] ?? {});
-		const intentUsd = intents.reduce((sum, line) => sum + intentCost(line), 0);
-		return {
-			day, usd: sessions.reduce((sum, entry) => sum + liveSessionCost(entry), 0) + intentUsd, sessions: sessions.length,
-			intent_usd: intentUsd, intent_calls: intents.reduce((sum, line) => sum + line.calls, 0)
-		};
+		return dayTotal(await this.read(), day);
 	}
 }
 
@@ -251,9 +263,9 @@ const usageBody = z.object({ session_id: z.string().min(1).max(200), usage: usag
 export async function handleLiveUsage(deps: { ledger: LiveChatLedger }, raw: unknown): Promise<Result> {
 	const body = usageBody.safeParse(raw);
 	if (!body.success) return fail(400, 'Send { session_id, usage: { active_seconds, paused_seconds } }');
-	if (!(await deps.ledger.record(body.data.session_id, body.data.usage, body.data.closed))) return fail(404, 'No such Live chat session');
-	const session = await deps.ledger.session(body.data.session_id);
-	return { status: 200, body: { ok: true, data: { chat_usd: session?.usd ?? 0, today_usd: (await deps.ledger.day()).usd } } };
+	const totals = await deps.ledger.report(body.data.session_id, body.data.usage, body.data.closed);
+	if (!totals) return fail(404, 'No such Live chat session');
+	return { status: 200, body: { ok: true, data: totals } };
 }
 
 const turnsBody = z.object({

@@ -43,6 +43,7 @@ import { workingCopy } from '$lib/server/take-intake';
 import { createFileLocator, createVersionMediaCache, type ProjectFileDeps } from '$lib/server/project-files';
 import { createProjectMedia, type ProjectMedia } from '$lib/server/project-media';
 import { normalizeReferenceSheet } from '$lib/server/reference-sheet';
+import { fetchWithHeadersTimeout, MEDIA_HEADERS_TIMEOUT_MS } from '$lib/server/fetch-timeout';
 
 /**
  * Runtime configuration (AD-14): environment-injected, explicit schema at
@@ -358,8 +359,9 @@ export async function getAnimateDeps(): Promise<AnimateDeps> {
 		derive: makeDerived,
 		workingCopy: (take) => workingCopy({ studio: getStudioStore(), versionMedia: (() => { const rr = getReviewRoomConfig(); const client = rr && createReviewRoomClient(rr); return client ? (id: string) => client.versionMedia(id) : null; })() }, take),
 		download: async (url) => {
-			const response = await fetch(url);
-			if (!response.ok) throw new Error(`Download failed: ${response.status}`);
+			// A headers timeout only: the body is a whole rendered video.
+			const response = await fetchWithHeadersTimeout(fetch, url, {}, MEDIA_HEADERS_TIMEOUT_MS);
+			if (!response.ok) { await response.body?.cancel(); throw new Error(`Download failed: ${response.status}`); }
 			return new Uint8Array(await response.arrayBuffer());
 		}
 	};

@@ -10,7 +10,8 @@ import { proxyCacheDir, videoProxy } from '$lib/server/video-proxies';
 import { videoStrip } from '$lib/server/video-strips';
 import { referenceImageSize, type ReferenceVariantCache } from '$lib/server/reference-variants';
 import { besideKey, type StudioStore } from '$lib/server/studio-store';
-import { derivedFolderOf, storedDerivedFolder, storedTakeSha, type DerivedMaker, type DerivedName } from '$lib/server/studio-derived';
+import { DERIVED, derivedFolderOf, storedDerivedFolder, storedTakeSha, type DerivedMaker, type DerivedName } from '$lib/server/studio-derived';
+import { fetchWithHeadersTimeout, MEDIA_HEADERS_TIMEOUT_MS } from '$lib/server/fetch-timeout';
 
 /**
  * The media route `GET /api/projects/[projectId]/files/[...path]` (ADR 0016, #116). The address a take is played at
@@ -142,14 +143,15 @@ const STORED_DERIVED: readonly DerivedName[] = ['proxy.mp4', 'strip.jpg'];
 
 const still = (bytes: Uint8Array) => new Response(bytes as BodyInit, { headers: { 'content-type': 'image/jpeg', 'content-length': String(bytes.byteLength), 'cache-control': 'private, max-age=86400' } });
 
-/** A derived still from the store, or made now (once) and handed back. */
-async function derivedStill(deps: ProjectFileDeps, folder: string, at: number, source: () => Promise<Uint8Array>, names?: readonly DerivedName[], name: 'poster.jpg' | 'strip.jpg' = 'poster.jpg'): Promise<Response | null> {
+/** A derived still from the store, or made now (once) and handed back; `later` are then made in the background. */
+async function derivedStill(deps: ProjectFileDeps, folder: string, at: number, source: () => Promise<Uint8Array>, names?: readonly DerivedName[], name: 'poster.jpg' | 'strip.jpg' = 'poster.jpg', later?: readonly DerivedName[]): Promise<Response | null> {
 	if (!deps.store) return null;
 	if (at > 0) return deps.derived ? still(await deps.derived.posterAt(folder, at, source)) : null;
 	const kept = await deps.store.read(folder + name);
 	if (kept) return relay(kept, 'image/jpeg', 'private, max-age=86400');
 	if (!deps.derived) return null;
 	const made = (await deps.derived.derive(folder, source, names))[name];
+	if (made && later) void deps.derived.derive(folder, source, later).catch((cause) => console.warn(`Derived files pending for ${folder}: ${cause instanceof Error ? cause.message : cause}`));
 	if (made) return still(made);
 	const raced = await deps.store.read(folder + name); // made by a request that was already under way
 	return raced && relay(raced, 'image/jpeg', 'private, max-age=86400');
@@ -172,7 +174,7 @@ async function fromReviewRoom(deps: ProjectFileDeps, versionId: string, want: Wa
 	const folder = sha && deps.store ? storedDerivedFolder(sha, deps.testCopy ?? true) : null;
 	const source = async () => {
 		// Asked for again when the work starts: a queued job may outlive the link it was queued with.
-		const upstream = await deps.fetch((await deps.media!.get(versionId)).original.url);
+		const upstream = await fetchWithHeadersTimeout(deps.fetch, (await deps.media!.get(versionId)).original.url, {}, MEDIA_HEADERS_TIMEOUT_MS);
 		if (!upstream.ok) throw new Error(`Review Room media answered ${upstream.status}`);
 		return new Uint8Array(await upstream.arrayBuffer());
 	};
@@ -189,7 +191,8 @@ async function fromReviewRoom(deps: ProjectFileDeps, versionId: string, want: Wa
 
 async function relayLink(deps: ProjectFileDeps, link: string, request: Request, type: string): Promise<Response> {
 	const range = request.headers.get('range');
-	const upstream = await deps.fetch(link, { headers: range ? { range } : {} });
+	// A headers timeout only: the body is a video streamed to the player, which a whole-request timeout would cut off.
+	const upstream = await fetchWithHeadersTimeout(deps.fetch, link, { headers: range ? { range } : {} }, MEDIA_HEADERS_TIMEOUT_MS);
 	if (!upstream.ok && upstream.status !== 416) { await upstream.body?.cancel(); throw new Error(`Review Room media answered ${upstream.status}`); }
 	return relay(upstream, type, 'private, max-age=300');
 }
@@ -204,7 +207,9 @@ async function fromStudioStore(deps: ProjectFileDeps, key: string, want: Want, r
 		if (!original) throw new Error(`No original at ${key}`);
 		return new Uint8Array(await original.arrayBuffer());
 	};
-	if (want === 'poster') return derivedStill(deps, folder, at, source);
+	// A poster waits on the poster alone, as for a stored take; the playback copy and strip follow in the background,
+	// under the same job a proxy or strip request for this take joins (the full set), so the proxy is encoded once.
+	if (want === 'poster') return derivedStill(deps, folder, at, source, ['poster.jpg'], 'poster.jpg', DERIVED);
 	if (want === 'strip') return derivedStill(deps, folder, 0, source, undefined, 'strip.jpg');
 	// Until a playback copy sits beside the original, the original plays in its place.
 	const proxy = want === 'proxy' ? await derivedProxy(deps, folder, range, source) : null;

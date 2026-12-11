@@ -6,6 +6,7 @@
 	 * names (decision 22), and the line under the bar says so before the button is pressed. The row that is
 	 * selected is edited in the pane beside the list, so nothing in the list moves.
 	 */
+	import { untrack } from 'svelte';
 	import type { Project } from '$lib/domain/schemas';
 	import { boardCardFor, currentEdit, groupMeasures, sceneGroupId, type GroupMeasure, type PlanScene, type StoryPlan } from '$lib/domain/story-plan';
 	import { approveLabel, canApprove, levelCounts, levelLabel, levelOpen, levelStates, levelSummary, lockNotice, nextLevel, projectCodes, sceneLabel, shortCodeOf, shotListAsItStands, STORY_LEVELS, type StoryLevel } from '$lib/domain/story-levels';
@@ -35,9 +36,15 @@
 	let selected = $state('');
 	let targetSeconds = $state(30);
 	let sheet = $state<ReturnType<typeof BriefSheet> | null>(null);
+	/** The project and saved plan the draft was taken from: an update that changed neither keeps unsaved edits. */
+	let loadedFrom = { projectId: '', plan: '' };
 	$effect(() => {
 		if (project.version !== loadedVersion) {
 			loadedVersion = project.version;
+			const saved = JSON.stringify(project.production.story_plan ?? null);
+			// Another change to the project (a Review Room check, a pick) must not wipe what is being typed here.
+			if (untrack(() => dirty) && loadedFrom.projectId === project.project_id && loadedFrom.plan === saved) return;
+			loadedFrom = { projectId: project.project_id, plan: saved };
 			plan = project.production.story_plan ? structuredClone($state.snapshot(project.production.story_plan)) : null;
 			dirty = false;
 		}
@@ -165,7 +172,8 @@
 		if (!project.trailer_house?.rounds.length) void agentWork.pitch(project);
 	});
 	// The length story beats are proposed to: the brief's, until the operator types another.
-	$effect(() => { project.project_id; targetSeconds = runtimeSeconds(project.brief_state.versions.at(-1)?.format.runtime); });
+	const briefKey = $derived(`${project.project_id}:${project.brief_state.current_version}`);
+	$effect(() => { briefKey; targetSeconds = untrack(() => runtimeSeconds(project.brief_state.versions.at(-1)?.format.runtime)); });
 
 	type Action = 'save' | 'approve_level' | 'breakdown' | 'refresh_source';
 	/** One request to the plan; resolves to the project it left, or null when it failed (the line says why). */

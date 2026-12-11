@@ -19,7 +19,9 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const client = apiKey ? new OpenAI({ apiKey }) : null;
 	const result = await handleLiveSession({
 		apiKey,
-		createSession: (body) => client!.live.create(body),
+		// One try with a short timeout: a retry could open (and bill) a second session for the same offer, and the
+		// browser gives up on this route after 20 s.
+		createSession: (body) => client!.live.create(body, { timeout: 15_000, maxRetries: 0 }),
 		ledger: getLiveChatLedger(),
 		readProject: (id) => getProjectStore().readProject(id),
 		readPrompt: () => readFile(PROMPT, 'utf8'),

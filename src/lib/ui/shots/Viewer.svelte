@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { liveSteering } from '$lib/ui/live-steering.svelte';
 	/**
@@ -65,7 +66,8 @@
 	const noteAsset = $derived(shown?.review_room?.asset_id ?? '');
 	$effect(() => {
 		void notesStamp;
-		const take = shown, asset = noteAsset;
+		// Keyed on the note asset: a new copy of the same take (any project update) does not ask again.
+		const asset = noteAsset, take = untrack(() => shown);
 		if (!take || !asset || !notesFor) { if (notes.asset !== asset) notes = { asset, list: [] }; return; }
 		if (notes.asset !== asset) notes = { asset, list: [] };
 		void notesFor(take).then((list) => { if (noteAsset === asset) notes = { asset, list }; }).catch(() => null);
@@ -75,15 +77,18 @@
 	const still = (take: Take) => (take.kind === 'video' ? (posterUrl(take.url, take.in_s ?? 0) ?? '') : referenceImageUrl(take.url, 'small'));
 
 	// A new take starts from the top and plays; the next shots' proxies are fetched ahead so stepping does not wait.
+	// Keyed on the take's id: a project update (a new copy of the same take) leaves a paused frame paused.
+	const shownId = $derived(shown?.asset_id ?? null);
 	$effect(() => {
-		void shown?.asset_id;
-		time = 0; length = shown?.kind === 'video' ? (shown.duration_s ?? 0) : 0; rate = 1; playing = true;
+		void shownId;
+		untrack(() => { time = 0; length = shown?.kind === 'video' ? (shown.duration_s ?? 0) : 0; rate = 1; playing = true; });
 	});
+	const neighbourProxies = $derived([cards[index + 1], cards[index - 1]].map((neighbour) => {
+		const take = neighbour ? pickFor(production, neighbour) : null;
+		return take?.kind === 'video' ? proxyUrl(take.url) : '';
+	}).filter(Boolean).join('\n'));
 	$effect(() => {
-		for (const neighbour of [cards[index + 1], cards[index - 1]]) {
-			const take = neighbour ? pickFor(production, neighbour) : null;
-			if (take?.kind === 'video') void fetch(proxyUrl(take.url)).catch(() => null);
-		}
+		for (const url of neighbourProxies.split('\n')) if (url) void fetch(url).catch(() => null);
 	});
 	// While playing, the playhead follows the picture every frame (timeupdate alone fires a few times a second).
 	$effect(() => {

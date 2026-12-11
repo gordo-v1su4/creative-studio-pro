@@ -13,6 +13,7 @@ import { safeFileName } from '$lib/domain/media';
 import { prepareMix, runFfmpeg } from '$lib/server/sound';
 import { isSlateId } from '$lib/domain/slate';
 import { ensureSlate } from './slate';
+import { probeVideo } from './counter-cut';
 import type { ProjectMedia } from './project-media';
 
 type Failure = { ok: false; status: number; message: string };
@@ -56,7 +57,9 @@ export async function exportCut(
 			const source = isSlateId(entry.asset_id) ? (await ensureSlate(deps.media, project, entry.card_id)).file : take ? local(take.url) : null;
 			if (!source) return failure(400, `${titles[i]}: its take isn't a file in the project`);
 			const name = `${String(i + 1).padStart(2, '0')}-${safeFileName(titles[i]).replace(/\.[^.]*$/, '').slice(0, 60)}.mp4`;
-			const bake = bakePlan({ file: source, in_s: entry.in_s, out_s: entry.out_s, speed: entry.speed, output: join(folder, name), frames: grid[i].frames });
+			// The take's own rate puts the trim on its in-frame (a text card has none to keep).
+			const fps = isSlateId(entry.asset_id) ? undefined : await probeVideo(source).then((probed) => (probed.fps > 0 ? probed.fps : undefined), () => undefined);
+			const bake = bakePlan({ file: source, in_s: entry.in_s, out_s: entry.out_s, speed: entry.speed, output: join(folder, name), frames: grid[i].frames, fps });
 			await runFfmpeg(bake.args);
 			clips.push({ name: `${String(i + 1).padStart(2, '0')} ${titles[i]}`, file: join(folder, name), frames: bake.frames });
 		}

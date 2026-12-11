@@ -4,6 +4,7 @@ import { applyAddMarker, markersOf } from '../../src/lib/domain/markers';
 import { applyEditorPass, editorCopyName, editorCost, editorEstimate, editorFields, editorPrompt, entryListText, markerPlace, readEditorReply, type EditorPassInput, type EditorReply, type WatchedEntry } from '../../src/lib/domain/editor';
 import { cutSchema, type ProductionState, type StoryCard } from '../../src/lib/domain/schemas';
 import type { TakeResult } from '../../src/lib/domain/takes';
+import { programElapsed } from '../../src/lib/media/speed-curve';
 
 const NOW = '2026-11-30T08:00:00.000Z';
 const beat = (id: string): StoryCard => ({ card_id: id, order: 0, title: `Shot ${id}`, beat: `${id} happens`, purpose: 'Story', duration_ms: 3000, image_prompt: '', video_prompt: '', status: 'draft' });
@@ -73,6 +74,31 @@ describe('moves', () => {
 		const copy = copyOf(ok(pass({ moves: [{ op: 'split', entry: 1, at_frame: 25, why: 'insert here' }] })));
 		expect(copy.entries.map((e) => [e.card_id, e.in_s, e.out_s])).toEqual([['a', 0, 1], ['a', 1, 2], ['b', 1, 3], ['c', 0, 2]]);
 		expect(new Set(copy.entries.map((e) => e.entry_id)).size).toBe(4);
+	});
+
+	test('split divides a ramp: each half plays its own part of it, and together they play as the whole did', () => {
+		const ramp = [{ x: 0, rate: 1 }, { x: 1, rate: 3 }];
+		const copy = copyOf(ok(pass({ moves: [
+			{ op: 'speed', entry: 1, points: ramp, why: 'push it' },
+			{ op: 'split', entry: 1, at_frame: 25, why: 'insert here' }
+		] })));
+		const [first, second] = copy.entries;
+		expect([first.in_s, first.out_s, second.in_s, second.out_s]).toEqual([0, 1, 1, 2]);
+		// The first half runs 1x → 2x, the second 2x → 3x; neither carries the whole 1x → 3x ramp.
+		expect(first.speed?.at(0)?.rate).toBeCloseTo(1, 2);
+		expect(first.speed?.at(-1)?.rate).toBeCloseTo(2, 1);
+		expect(second.speed?.at(0)?.rate).toBeCloseTo(2, 1);
+		expect(second.speed?.at(-1)?.rate).toBeCloseTo(3, 2);
+		const played = (e: typeof first) => programElapsed(e.speed, e.out_s - e.in_s);
+		expect(played(first) + played(second)).toBeCloseTo(programElapsed(ramp, 2), 2);
+	});
+
+	test('swap reads the frames it names at the swapped-in take’s own rate', () => {
+		const at30 = copyOf(ok(pass({ moves: [{ op: 'swap', entry: 3, take: 'c2.mp4', take_fps: 30, in_frame: 31, out_frame: 60, why: 'cleaner' }] })));
+		expect(at30.entries[2]).toMatchObject({ asset_id: 'c2', in_s: 1, out_s: 2 });
+		// Without the take's own rate, the entry's take's rate (24) still stands.
+		const at24 = copyOf(ok(pass({ moves: [{ op: 'swap', entry: 3, take: 'c2.mp4', in_frame: 25, out_frame: 48, why: 'cleaner' }] })));
+		expect(at24.entries[2]).toMatchObject({ asset_id: 'c2', in_s: 1, out_s: 2 });
 	});
 
 	test('speed is a speed-up only, as ramp points', () => {

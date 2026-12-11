@@ -162,11 +162,13 @@ describe('posters, strips and playback copies are made once and kept in the stud
 		for (let tries = 0; tries < 200 && memory.puts.length < count; tries++) await Bun.sleep(25);
 	};
 
-	test('an unstored take: the poster is made with its strip and playback copy, and a second ask makes nothing', async () => {
+	test('an unstored take: the poster comes back alone, its strip and playback copy follow, and a second ask makes nothing', async () => {
 		const memory = withMaker();
 		const poster = await get(memory.deps, UNSTORED, { 'sec-fetch-dest': 'image' }, '?poster=1');
 		expect(poster.status).toBe(200);
 		expect(poster.headers.get('content-type')).toBe('image/jpeg');
+		expect(memory.puts).toEqual([`${FOLDER}poster.jpg`]);
+		await settle(memory, 3);
 		expect(memory.puts.sort()).toEqual([`${FOLDER}poster.jpg`, `${FOLDER}proxy.mp4`, `${FOLDER}strip.jpg`]);
 		for (const query of ['?poster=1', '?strip=1']) expect((await get(memory.deps, UNSTORED, {}, query)).status).toBe(200);
 		const proxy = await get(memory.deps, UNSTORED, { range: 'bytes=0-99' }, '?proxy=1');

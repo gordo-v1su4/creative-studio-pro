@@ -20,6 +20,8 @@ import type { ConversationStore, Turn } from './conversation-store';
 
 /** A delegated job gets this long before it is given up; the voice keeps talking meanwhile. */
 export const DELEGATION_TIMEOUT_MS = 180_000;
+/** How much of the conversation a delegated job sees: its newest turns, in order (a long call's thread grows fast). */
+export const DELEGATION_HISTORY_TURNS = 40;
 
 export type ModelFor = (project: Project) => Promise<{ ok: true; model: LanguageModel } | { ok: false; message: string }>;
 
@@ -43,8 +45,6 @@ const delegationBody = z.object({
 type Result = { status: number; body: unknown };
 const fail = (status: number, message: string): Result => ({ status, body: { ok: false, error: { message } } });
 
-
-
 /**
  * POST `/api/projects/[projectId]/live-chat/delegate`: `{ delegation_id, thread_id?, task, turn_ids?, screen? }`. Answers the
  * saved Agent turn (`turn`, with its card parts), the thread it went into, and `summary` / `cards` for the voice.
@@ -60,9 +60,10 @@ export async function handleDelegation(deps: DelegationDeps, projectId: string, 
 
 	const thread = (body.data.thread_id ? await deps.store.read(projectId, body.data.thread_id) : null) ?? (await deps.store.current(projectId));
 	const task: Turn = { id: `live-task-${body.data.delegation_id}`, role: 'user', parts: [{ type: 'text', text: body.data.task }] };
-	// The spoken words the task was built from are the task itself, sent as the turn's last message.
+	// The spoken words the task was built from are the task itself, sent as the turn's last message. The brief is the
+	// system prompt, so only the newest turns of the thread go with it.
 	const asked = new Set(body.data.turn_ids);
-	const messages = [...thread.turns.filter((turn) => !asked.has(turn.id)), task];
+	const messages = [...thread.turns.filter((turn) => !asked.has(turn.id)).slice(-DELEGATION_HISTORY_TURNS), task];
 	const setup = await agentChatTurn(project, body.data.screen, deps.chat, { delegated: true });
 
 	let response: Turn | null = null;

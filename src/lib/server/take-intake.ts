@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
@@ -9,6 +9,7 @@ import { uuid7ish } from '$lib/domain/ids';
 import type { MediaProbe } from './media-probe';
 import { studioStoreKey, type StudioStore } from './studio-store';
 import { pushTake, type PushDeps } from './review-room-takes';
+import { fetchWithHeadersTimeout, MEDIA_HEADERS_TIMEOUT_MS } from './fetch-timeout';
 
 /**
  * Every file that arrives goes to the server, never to `files/` (ADR 0016, #117). It lands in the studio store as an
@@ -133,26 +134,40 @@ export async function workingCopy(deps: WorkingCopyDeps, take: { store_key?: str
 	const named = as ? safeFileName(as) : null;
 	if (take.store_key && deps.studio) {
 		const file = named ? join(dir, take.store_key.split('/').at(-2)!, named) : join(dir, `${take.store_key.split('/').at(-2)}${ext}`);
-		if (await exists(file)) return file;
-		const object = await deps.studio.read(take.store_key);
-		if (!object) return null;
-		return save(file, new Uint8Array(await object.arrayBuffer()));
+		const studio = deps.studio, key = take.store_key;
+		return copyOnce(file, async () => {
+			const object = await studio.read(key);
+			return object && save(file, new Uint8Array(await object.arrayBuffer()));
+		});
 	}
 	if (take.review_room && deps.versionMedia) {
 		const file = named ? join(dir, `rr-${safeFileName(take.review_room.version_id)}`, named) : join(dir, `rr-${safeFileName(take.review_room.version_id)}${ext}`);
-		if (await exists(file)) return file;
-		const media = await deps.versionMedia(take.review_room.version_id);
-		const response = await (deps.fetch ?? fetch)(media.original.url);
-		if (!response.ok) throw new Error(`Review Room media answered ${response.status}`);
-		return save(file, new Uint8Array(await response.arrayBuffer()));
+		const versionMedia = deps.versionMedia, versionId = take.review_room.version_id;
+		return copyOnce(file, async () => {
+			const media = await versionMedia(versionId);
+			const response = await fetchWithHeadersTimeout(deps.fetch ?? fetch, media.original.url, {}, MEDIA_HEADERS_TIMEOUT_MS);
+			if (!response.ok) { await response.body?.cancel(); throw new Error(`Review Room media answered ${response.status}`); }
+			return save(file, new Uint8Array(await response.arrayBuffer()));
+		});
 	}
 	return null;
 }
 
 const exists = (file: string) => stat(file).then((info) => info.isFile(), () => false);
+/** Copies under way, by file: requests for the same take while one is being copied share it. */
+const copying = new Map<string, Promise<string | null>>();
+async function copyOnce(file: string, copy: () => Promise<string | null>): Promise<string | null> {
+	if (await exists(file)) return file;
+	const pending = copying.get(file);
+	if (pending) return pending;
+	const started = copy().finally(() => copying.delete(file));
+	copying.set(file, started);
+	return started;
+}
 async function save(file: string, bytes: Uint8Array): Promise<string> {
 	await mkdir(dirname(file), { recursive: true });
-	const partial = `${file}.${process.pid}.part`;
+	// A name of its own per copy, so two copies of one take (two processes, or a copy racing a cleanup) never share a part file.
+	const partial = `${file}.${randomUUID()}.part`;
 	await writeFile(partial, bytes);
 	await rename(partial, file);
 	return file;

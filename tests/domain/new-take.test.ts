@@ -3,6 +3,7 @@ import { applyLockCut, applyPushCut, applyUnlockCut } from '../../src/lib/domain
 import { applyAddMarker, applyEditMarker, type MarkerInput } from '../../src/lib/domain/markers';
 import { fixesForTake, fixReason, needsNewTake, takeFixes } from '../../src/lib/domain/new-take';
 import type { ProductionState, StoryCard } from '../../src/lib/domain/schemas';
+import { slateAssetId } from '../../src/lib/domain/slate';
 import { applySetPick, type TakeResult } from '../../src/lib/domain/takes';
 
 const NOW = '2026-11-30T08:00:00.000Z';
@@ -50,6 +51,13 @@ describe('needs a new take', () => {
 		const repicked = ok(applySetPick(marked, 'a', 'a1'));
 		expect(needsNewTake(repicked).size).toBe(0);
 		expect(fixesForTake(repicked, 'a2').map((fix) => fix.reason)).toEqual(['Hand morphs at frame 73']);
+	});
+
+	test('a marker on a missing shot’s text card asks for no new take: there is no take under it', () => {
+		const withSlate = ok(applyPushCut(base, { cut_id: 'cut-1', name: 'Trailer', entries: [{ card_id: 'a', asset_id: slateAssetId('a'), in_s: 0, out_s: 2 }, { card_id: 'b', asset_id: 'b1', in_s: 0, out_s: 3 }] }, newId, NOW));
+		expect(takeFixes(mark(withSlate, { frame: 12 }))).toEqual([]);
+		// The take after it is still flagged.
+		expect(takeFixes(mark(withSlate, { frame: 72 })).map((fix) => [fix.asset_id, fix.frame])).toEqual([['b1', 25]]);
 	});
 
 	test('a new take landing as the pick clears it too', () => {

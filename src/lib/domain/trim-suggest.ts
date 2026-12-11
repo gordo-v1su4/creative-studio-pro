@@ -77,7 +77,11 @@ export function suggestTrims(signal: FrameSignal, trim: { in_s: number; out_s: n
 	const hard = (k: number) => diffs[k] !== undefined && diffs[k] > spike && diffs[k] > SPIKE_X_LOCAL * Math.max(diffs[k - 2] ?? 0, diffs[k + 2] ?? 0);
 	const edgeFrames = Math.max(3, Math.round(EDGE_S * fps));
 	const freezeFrames = Math.max(4, Math.round(FREEZE_S * fps));
-	const at = (frame: number) => r3(frame / fps);
+	// The frame's exact start, never rounded: 0.042 at 24 fps sat inside the frame, and 0.041708 at 24000/1001 fell
+	// just before frame 2, so the accepted cut kept the frame it was meant to drop. Only the notes round.
+	const at = (frame: number) => frame / fps;
+	/** The same frame's time as the notes print it. */
+	const shown = (frame: number) => r3(frame / fps);
 	const out: TrimSuggestion[] = [];
 
 	// Single stray frames: a frame that jumps away from both neighbours (a one-frame flash or scene).
@@ -114,8 +118,8 @@ export function suggestTrims(signal: FrameSignal, trim: { in_s: number; out_s: n
 			const seconds = (length / fps).toFixed(2);
 			if (k === first) out.push({ kind: 'freeze', edge: 'in', at_s: at(end + 1), frames: [k, end + 1], note: `Frozen for ${seconds}s at the start` });
 			else if (end + 1 >= last) out.push({ kind: 'freeze', edge: 'out', at_s: at(k + 1), frames: [k, end + 1], note: `Frozen for ${seconds}s at the end` });
-			else if (k - first > last - end) out.push({ kind: 'freeze', edge: 'out', at_s: at(k + 1), frames: [k, end + 1], note: `Frozen for ${seconds}s at ${at(k)}s; end before it` });
-			else out.push({ kind: 'freeze', edge: 'in', at_s: at(end + 1), frames: [k, end + 1], note: `Frozen for ${seconds}s at ${at(k)}s; start after it` });
+			else if (k - first > last - end) out.push({ kind: 'freeze', edge: 'out', at_s: at(k + 1), frames: [k, end + 1], note: `Frozen for ${seconds}s at ${shown(k)}s; end before it` });
+			else out.push({ kind: 'freeze', edge: 'in', at_s: at(end + 1), frames: [k, end + 1], note: `Frozen for ${seconds}s at ${shown(k)}s; start after it` });
 		}
 		k = end + 1;
 	}
@@ -133,8 +137,8 @@ export function suggestTrims(signal: FrameSignal, trim: { in_s: number; out_s: n
 			let end = k + STUTTER_WINDOW - 1;
 			while (end + 2 <= last && (still(end + 1) || still(end + 2))) end++;
 			const middle = (k + end) / 2;
-			if (middle - first < last - middle) out.push({ kind: 'stutter', edge: 'in', at_s: at(end + 1), frames: [k, end], note: `Stutter (repeated frames) from ${at(k)}s to ${at(end + 1)}s; start after it` });
-			else out.push({ kind: 'stutter', edge: 'out', at_s: at(k), frames: [k, end], note: `Stutter (repeated frames) from ${at(k)}s to ${at(end + 1)}s; end before it` });
+			if (middle - first < last - middle) out.push({ kind: 'stutter', edge: 'in', at_s: at(end + 1), frames: [k, end], note: `Stutter (repeated frames) from ${shown(k)}s to ${shown(end + 1)}s; start after it` });
+			else out.push({ kind: 'stutter', edge: 'out', at_s: at(k), frames: [k, end], note: `Stutter (repeated frames) from ${shown(k)}s to ${shown(end + 1)}s; end before it` });
 			k = end + 1;
 		} else k++;
 	}

@@ -190,3 +190,13 @@ describe('syncSeriesTree against a fake Review Room', () => {
 		await expect(client.folders('p1')).rejects.toThrow('Automation credential unavailable');
 	});
 });
+
+test('every Review Room call and signed upload carries a timeout signal', async () => {
+	const signals: Array<AbortSignal | null | undefined> = [];
+	const fetcher = (async (_url: string, init?: RequestInit) => { signals.push(init?.signal); return new Response('{"folders":[]}', { status: 200 }); }) as unknown as typeof fetch;
+	const client = createReviewRoomClient({ baseUrl: 'https://review.test', apiKey: 'k', fetch: fetcher });
+	await client.folders('p1');
+	await client.putSigned('https://storage.test/put', new Uint8Array(4), 'video/mp4');
+	expect(signals.length).toBe(2);
+	expect(signals.every((signal) => signal instanceof AbortSignal)).toBe(true);
+});

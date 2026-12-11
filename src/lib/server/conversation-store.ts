@@ -43,12 +43,17 @@ export class ConversationStore {
 	}
 
 	private async writeJson(file: string, value: unknown) {
-		await writeFile(`${file}.tmp`, JSON.stringify(value, null, '\t'));
-		await rename(`${file}.tmp`, file);
+		// A part file of its own per write, so two writes at once never rename each other's half-written file.
+		const partial = `${file}.${randomUUID()}.tmp`;
+		await writeFile(partial, JSON.stringify(value, null, '\t'));
+		await rename(partial, file);
 	}
 
+	private indexFile(projectId: string) { return join(this.dir(projectId), 'index.json'); }
+
+	/** The index, made (with a first thread) on first use; two first uses at once make one thread, not two. */
 	private async index(projectId: string): Promise<Index> {
-		return (await this.readIndex(projectId)) ?? (await this.newThreadIndex(projectId, null));
+		return (await this.readIndex(projectId)) ?? oneAtATime(this.indexFile(projectId), async () => (await this.readIndex(projectId)) ?? (await this.newThreadIndex(projectId, null)));
 	}
 
 	private async newThreadIndex(projectId: string, existing: Index | null): Promise<Index> {
@@ -57,7 +62,7 @@ export class ConversationStore {
 		const thread = { thread_id: randomUUID(), started_at: this.now().toISOString() };
 		await this.writeJson(join(dir, 'threads', `${thread.thread_id}.json`), { ...thread, turns: [] } satisfies Thread);
 		const index: Index = { current: thread.thread_id, threads: [...(existing?.threads ?? []), thread] };
-		await this.writeJson(join(dir, 'index.json'), index);
+		await this.writeJson(this.indexFile(projectId), index);
 		return index;
 	}
 
@@ -82,7 +87,7 @@ export class ConversationStore {
 
 	/** "New chat": a fresh, empty current thread. The old threads stay on disk. */
 	async startThread(projectId: string): Promise<Thread> {
-		const index = await this.newThreadIndex(projectId, await this.readIndex(projectId));
+		const index = await oneAtATime(this.indexFile(projectId), async () => this.newThreadIndex(projectId, await this.readIndex(projectId)));
 		return (await this.read(projectId, index.current))!;
 	}
 

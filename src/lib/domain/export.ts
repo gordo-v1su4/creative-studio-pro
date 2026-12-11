@@ -32,6 +32,29 @@ export function frameGrid(entries: ReadonlyArray<{ in_s: number; out_s: number; 
 	});
 }
 
+/**
+ * A time written into ffmpeg's trim filter. trim keeps a frame whose timestamp is at or past `start` and before `end`,
+ * so a time rounded up drops the frame that sits on it (frame 7 at 23.976 is 0.2919583 s; 0.2920 dropped it). Floored
+ * to the 4 decimals written, a time never lands after a frame it should keep, and a point shared by two ramp pieces
+ * (one's end, the next one's start) splits them the same way on both sides.
+ */
+export const trimTime = (seconds: number) => (Math.floor(Math.max(0, seconds) * 1e4) / 1e4).toFixed(4);
+
+/**
+ * The in-point as trim's start. With the take's frame rate: the start of the frame the in-point falls in (the frame the
+ * counter shows, domain/frame-counter takeFrame) less a quarter frame, so a timestamp the file's time base rounded down
+ * still keeps the in-frame and the frame before it stays out. Without it, the in-point floored (trimTime).
+ */
+export function trimIn(seconds: number, fps?: number): string {
+	if (!fps || !(fps > 0)) return trimTime(seconds);
+	const frameStart = Math.floor(Math.max(0, seconds) * fps + 1e-6) / fps;
+	return trimTime(frameStart - 0.25 / fps);
+}
+
+/** One ramp piece's trim: the first piece starts on the in-frame (trimIn), every other point is floored (trimTime). */
+export const trimRange = (chunk: { from: number; to: number }, first: boolean, fps?: number) =>
+	`trim=start=${first ? trimIn(chunk.from, fps) : trimTime(chunk.from)}:end=${trimTime(chunk.to)}`;
+
 /** Frames → an FCPXML rational time. */
 const t = (frames: number) => (frames === 0 ? '0s' : `${frames}/${EXPORT_FPS}s`);
 
@@ -42,12 +65,12 @@ const t = (frames: number) => (frames === 0 ? '0s' : `${frames}/${EXPORT_FPS}s`)
  * to two frames so a length rounded up on the grid never comes out short. Video only; sound comes
  * from the mix and stems.
  */
-export function bakePlan(input: { file: string; in_s: number; out_s: number; speed?: SpeedPoint[]; output: string; frames?: number }): { args: string[]; frames: number } {
+export function bakePlan(input: { file: string; in_s: number; out_s: number; speed?: SpeedPoint[]; output: string; frames?: number; /** The take's own frame rate, when known: the in-point starts on its frame. */ fps?: number }): { args: string[]; frames: number } {
 	// Its length on the frame grid (frameGrid) when given, else its own played length rounded.
 	const frames = input.frames ?? toFrames(programElapsed(input.speed, input.out_s - input.in_s));
 	const chunks = rampChunks(input, 0.25).map((chunk, i) => ({ ...chunk, label: `p${i}` }));
 	const { width, height } = EXPORT_SIZE;
-	const pieces = chunks.map((chunk) => `[0:v]trim=start=${chunk.from.toFixed(4)}:end=${chunk.to.toFixed(4)},setpts=(PTS-STARTPTS)/${chunk.rate}[${chunk.label}]`);
+	const pieces = chunks.map((chunk, i) => `[0:v]${trimRange(chunk, i === 0, input.fps)},setpts=(PTS-STARTPTS)/${chunk.rate}[${chunk.label}]`);
 	const joined = chunks.length > 1 ? `${chunks.map((c) => `[${c.label}]`).join('')}concat=n=${chunks.length}:v=1:a=0[joined]` : null;
 	const graph = [...pieces, ...(joined ? [joined] : []), `[${joined ? 'joined' : chunks[0].label}]fps=${EXPORT_FPS},tpad=stop_mode=clone:stop=2,scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v]`].join(';');
 	return {

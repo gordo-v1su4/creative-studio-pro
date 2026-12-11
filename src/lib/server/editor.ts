@@ -50,7 +50,7 @@ export type BurnCut = (media: ProjectMedia, project: Project, input: { cut_id: s
 	Promise<{ ok: true; file: string; entries: CounterEntry[]; fps: number; frames: number } | { ok: false; message: string }>;
 
 /** A short low-res clip of one take, with its own frame counter burnt in, for the second look (E7). */
-export type ClipTake = (media: ProjectMedia, project: Project, input: { asset_id: string; output: string }) => Promise<{ ok: true; file: string } | { ok: false; message: string }>;
+export type ClipTake = (media: ProjectMedia, project: Project, input: { asset_id: string; output: string }) => Promise<{ ok: true; file: string; /** The take's own frame rate, as its counter was drawn. */ fps?: number } | { ok: false; message: string }>;
 
 export type EditorDeps = {
 	/** Null when GEMINI_API_KEY isn't set: no Editor. */
@@ -68,7 +68,15 @@ export type EditorDeps = {
 	series?: { read: (id: string) => Promise<SeriesRecord | null>; list: () => Promise<SeriesRecord[]> };
 	log: EditorRunLog;
 	now?: () => Date;
+	/** How long one look (upload, Gemini's processing and the answer) may take; EDITOR_WATCH_TIMEOUT_MS by default. */
+	timeoutMs?: number;
 };
+
+/**
+ * One look gives up after this long (CODING_STANDARDS.md). Longer than a spoken ask (EDITOR_ASK_TIMEOUT_MS, 90 s):
+ * a look uploads the whole cut and waits up to two minutes for Gemini to take it before Gemini starts to think.
+ */
+export const EDITOR_WATCH_TIMEOUT_MS = 300_000;
 
 const target = z.object({ cut_id: idSchema, version: z.coerce.number().int().positive() });
 
@@ -154,14 +162,15 @@ export async function handleEditorPass(deps: EditorDeps, projectId: string, raw:
 	// 3. Ask, and read the reply.
 	let text: string;
 	try {
-		const reply = await deps.gemini.generate({ model: EDITOR_MODEL, system, text: EDITOR_ASK, video: burnt.file, responseJsonSchema: EDITOR_REPLY_JSON_SCHEMA });
+		const reply = await deps.gemini.generate({ model: EDITOR_MODEL, system, text: EDITOR_ASK, video: burnt.file, responseJsonSchema: EDITOR_REPLY_JSON_SCHEMA }, AbortSignal.timeout(deps.timeoutMs ?? EDITOR_WATCH_TIMEOUT_MS));
 		run.input_tokens = reply.usage.input_tokens;
 		run.output_tokens = reply.usage.output_tokens;
 		run.usd = editorCost(reply.usage);
 		text = reply.text;
 		if (reply.finish && reply.finish !== 'STOP') return stop(502, `The Editor stopped early (${reply.finish}); nothing was made`, 'PARTIAL');
 	} catch (cause) {
-		return stop(502, `The Editor could not watch it: ${cause instanceof Error ? cause.message : 'Gemini failed'}`, 'GEMINI');
+		const timedOut = (cause as { name?: string })?.name === 'TimeoutError';
+		return stop(502, `The Editor could not watch it: ${timedOut ? 'it took too long' : cause instanceof Error ? cause.message : 'Gemini failed'}`, 'GEMINI');
 	}
 	const read = readEditorReply(text);
 	if (!read.ok) return stop(502, `${read.message}; nothing was made`, 'BAD_REPLY');
@@ -173,19 +182,26 @@ export async function handleEditorPass(deps: EditorDeps, projectId: string, raw:
 	if (candidates.length && deps.clip) {
 		const ask = swapAsk(candidates);
 		const clips: Array<{ label: string; file: string }> = [];
+		const clipFps = new Map<string, number>();
 		for (const candidate of candidates) for (const take of candidate.takes) {
 			const made = await deps.clip(deps.media, project, { asset_id: take.asset_id, output: join(work, 'takes', `${take.asset_id.slice(-12)}.mp4`) });
 			if (made.ok) clips.push({ label: ask.labels.get(take.asset_id)!, file: made.file });
+			if (made.ok && made.fps && made.fps > 0) clipFps.set(take.asset_id, made.fps);
 		}
+		// The frames a swap names are counted on the other take's clip, at that take's own rate.
+		const swapFps = (entry: number, name: string) => {
+			const other = candidates.find((c) => c.entry === entry)?.takes.find((t) => t.name === name || t.asset_id === name);
+			return other ? clipFps.get(other.asset_id) : undefined;
+		};
 		if (clips.length) {
 			try {
-				const second = await deps.gemini.generate({ model: EDITOR_MODEL, system, text: ask.text, clips, responseJsonSchema: EDITOR_SWAP_JSON_SCHEMA, mediaResolution: 'MEDIA_RESOLUTION_LOW' });
+				const second = await deps.gemini.generate({ model: EDITOR_MODEL, system, text: ask.text, clips, responseJsonSchema: EDITOR_SWAP_JSON_SCHEMA, mediaResolution: 'MEDIA_RESOLUTION_LOW' }, AbortSignal.timeout(deps.timeoutMs ?? EDITOR_WATCH_TIMEOUT_MS));
 				run.input_tokens += second.usage.input_tokens;
 				run.output_tokens += second.usage.output_tokens;
 				run.usd += editorCost(second.usage);
 				const swaps = second.finish && second.finish !== 'STOP' ? null : readSwapReply(second.text);
 				if (swaps?.ok) {
-					const moves: EditorMove[] = swaps.reply.swaps.map((swap) => ({ op: 'swap', entry: swap.entry, take: swap.take, in_frame: swap.in_frame, out_frame: swap.out_frame, why: swap.why }));
+					const moves: EditorMove[] = swaps.reply.swaps.map((swap) => ({ op: 'swap', entry: swap.entry, take: swap.take, take_fps: swapFps(swap.entry, swap.take), in_frame: swap.in_frame, out_frame: swap.out_frame, why: swap.why }));
 					read.reply.moves.push(...moves);
 					secondLook = `second look at ${clips.length} take${clips.length === 1 ? '' : 's'}: ${moves.length} swap${moves.length === 1 ? '' : 's'}`;
 				} else secondLook = `second look unreadable (${swaps ? swaps.message : `stopped early, ${second.finish}`})`;

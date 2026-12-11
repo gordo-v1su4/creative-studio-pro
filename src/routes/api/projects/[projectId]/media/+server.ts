@@ -50,12 +50,16 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
 	if (!cardId) {
 		const x = Number(url.searchParams.get('x')), y = Number(url.searchParams.get('y'));
 		if (Number.isFinite(x) && Number.isFinite(y)) {
-			const store = getProjectStore();
-			const layout = await store.readCanvasLayout(projectId.data);
 			const node = { node_id: dropped.beatId, type: 'story_card' as const, lane: 'storyboard' as const, x, y, width: 320, height: 400 };
-			await store.writeCanvasLayout(projectId.data, layout
-				? { ...layout, nodes: [...layout.nodes, node] }
-				: { schema_version: 1, project_id: projectId.data, nodes: [node], viewport: { x: 0, y: 0, zoom: 1 }, updated_at: new Date().toISOString() });
+			// One step per project, so a second drop at the same time never writes a layout that lost the first.
+			try {
+				await getProjectStore().updateCanvasLayout(projectId.data, (layout) => layout
+					? { ...layout, nodes: [...layout.nodes, node] }
+					: { schema_version: 1, project_id: projectId.data, nodes: [node], viewport: { x: 0, y: 0, zoom: 1 }, updated_at: new Date().toISOString() });
+			} catch (cause) {
+				// The take is already on the beat; only its place on the canvas was not saved.
+				console.warn(`Canvas place for ${dropped.beatId} not saved: ${cause instanceof Error ? cause.message : cause}`);
+			}
 		}
 	}
 	return json({ ...dropped.outcome, take: { ...dropped.take, under_2k: isUnder2K(dropped.take) }, beat_id: dropped.beatId, stored: dropped.stored, store_message: dropped.storeMessage });

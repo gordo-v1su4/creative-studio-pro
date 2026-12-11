@@ -1,5 +1,6 @@
 // Ported from beatsmaxxer-pro (svelte/src/lib/runtime/timing/ResidentFrameBank.ts).
-import { ALL_FORMATS, BlobSource, Input, UrlSource, VideoSampleSink } from 'mediabunny';
+import type { Input } from 'mediabunny';
+import { mediabunny } from './mediabunny';
 
 export class ResidentCapacityError extends Error {
   constructor(public readonly requiredBytes: number, availableBytes: number) {
@@ -85,6 +86,7 @@ export class ResidentFrameBank {
     if (this.loading || this.ready || this.stopped) throw new Error('Frame bank cannot be loaded twice');
     this.loading = true;
     const started = performance.now();
+    const { ALL_FORMATS, BlobSource, Input, UrlSource, VideoSampleSink } = await mediabunny();
     const input = new Input({ formats: ALL_FORMATS, source: typeof source === 'string' ? new UrlSource(source) : new BlobSource(source) });
     this.input = input;
     this.device.pushErrorScope('out-of-memory');

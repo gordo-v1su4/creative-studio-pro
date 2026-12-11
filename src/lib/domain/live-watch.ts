@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EDIT_VOCAB } from './live-look';
+import { EDIT_VOCAB, clockOf as clock } from './live-look';
 
 /**
  * Live chat 9 (#96 / V1S-574, ADR 0014): "let me watch it". The voice hands over a watch job; the app takes stills
@@ -63,7 +63,6 @@ export const VERDICT_LABEL: Record<Verdict['verdict'], string> = { works: 'Works
 
 /** The prompt that goes with the stills. */
 export function watchPrompt(input: { cut: string; from_s: number; to_s: number; frames: { at_s: number; code: string; title: string; seen: boolean }[]; ask: string; screen: string }): string {
-	const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 	const lines = input.frames.map((frame, i) => `${i + 1}. ${clock(frame.at_s)} ${frame.code}${frame.title ? ` "${frame.title}"` : ''}${frame.seen ? ` (image ${input.frames.slice(0, i + 1).filter((f) => f.seen).length})` : ' (a slate or an unreadable take: no image)'}`);
 	return [
 		`The operator asked: "${input.ask}"`,

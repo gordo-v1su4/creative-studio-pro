@@ -2,6 +2,7 @@ import { cutVersionEntries } from './cuts';
 import { counterAt } from './frame-counter';
 import { MARKER_KIND_LABEL, markerSeconds } from './markers';
 import type { Marker, MarkerAuthor, ProductionState } from './schemas';
+import { isSlateId } from './slate';
 import { pickFor } from './takes';
 
 /**
@@ -62,8 +63,9 @@ export function takeFixes(production: ProductionState): TakeFix[] {
 			if (!isNewTakeKind(marker.kind) || !stands(marker)) continue;
 			const entries = cutVersionEntries(cut, marker.version);
 			if (!entries?.length) continue;
-			const reading = counterAt(entries.map((entry) => ({ code: entry.card_id, in_s: entry.in_s, out_s: entry.out_s, speed: entry.speed, fps: TAKE_FPS, duration_s: durations.get(entry.asset_id) ?? null })), markerSeconds(marker));
-			if (!reading) continue;
+			const reading = counterAt(entries.map((entry) => ({ code: entry.card_id, in_s: entry.in_s, out_s: entry.out_s, speed: entry.speed, fps: TAKE_FPS, duration_s: durations.get(entry.asset_id) ?? null, slate: isSlateId(entry.asset_id) })), markerSeconds(marker));
+			// A marker on a missing shot's text card sits on no take, so it asks for no new take.
+			if (!reading || reading.slate) continue;
 			const entry = entries[reading.index];
 			const note = marker.note.trim();
 			const key = `${entry.asset_id}|${marker.kind}|${reading.frame}|${note.toLowerCase()}`;

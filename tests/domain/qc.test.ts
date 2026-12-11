@@ -28,6 +28,10 @@ describe('measurements', () => {
 	test('timecodes are m:ss.cc', () => {
 		expect(timecode(78.18)).toBe('1:18.18');
 		expect(timecode(45.183)).toBe('0:45.18');
+		// Rounded to hundredths before the minute is split off: never "0:60.00".
+		expect(timecode(59.996)).toBe('1:00.00');
+		expect(timecode(119.999)).toBe('2:00.00');
+		expect(timecode(59.994)).toBe('0:59.99');
 	});
 });
 

@@ -82,8 +82,10 @@
 	$effect(() => {
 		const snapshot = JSON.stringify(fields), ready = filled && canScore;
 		quote = null;
-		if (!ready) return;
+		// A price on its way for the old fields is no longer wanted: the line must not stay on "pricing".
 		const id = ++quoted;
+		quoting = false;
+		if (!ready) return;
 		const timer = setTimeout(async () => {
 			quoting = true;
 			try {

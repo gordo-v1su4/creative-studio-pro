@@ -102,7 +102,8 @@ export function createGeminiClient(apiKey: string, fetcher: Fetch = fetch): Gemi
 				const text = (candidate?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? '').join('');
 				return { text, usage: geminiUsage(body), finish: candidate?.finishReason ?? null, body };
 			} finally {
-				if (uploaded) await fetcher(`${BASE}/v1beta/${uploaded.name}`, { method: 'DELETE', headers }).catch(() => undefined);
+				// Its own timeout: the ask's signal may already have fired, and a hung clean-up must not hold the reply.
+				if (uploaded) await fetcher(`${BASE}/v1beta/${uploaded.name}`, { method: 'DELETE', headers, signal: AbortSignal.timeout(30_000) }).catch(() => undefined);
 			}
 		}
 	};

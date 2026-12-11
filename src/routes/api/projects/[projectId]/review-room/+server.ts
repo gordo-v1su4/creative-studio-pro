@@ -5,7 +5,7 @@ import { idSchema } from '$lib/domain/schemas';
 import { getProjectStore, getPushDeps } from '$lib/server/config';
 import { connectTrailer } from '$lib/server/review-room-trailer';
 import { join, resolve, sep } from 'node:path';
-import { pullTakes, pushCodedUnstored, pushDeliverable, pushTake } from '$lib/server/review-room-takes';
+import { isRefusal, pullTakes, pushCodedUnstored, pushDeliverable, pushTake, stoppedAt } from '$lib/server/review-room-takes';
 import { reviewTake } from '$lib/server/review-room-review';
 import { idempotencyKey } from '$lib/server/review-room';
 import { pickFor } from '$lib/domain/takes';
@@ -105,7 +105,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		if (!pulled.ok) return fail(pulled.status, pulled.message);
 		// Unstored takes whose shot has since got a code go on to Review Room (ADR 0016); the next pull frees their store copy.
 		const pushed = await pushCodedUnstored(deps, projectId.data);
-		return json({ ok: true, data: pushed.project ?? pulled.project, added: pulled.added, picked: pulled.picked, misfiled: pulled.misfiled, changed: pulled.changed, stored: pushed.stored });
+		return json({ ok: true, data: pushed.project ?? pulled.project, added: pulled.added, picked: pulled.picked, misfiled: pulled.misfiled, changed: pulled.changed, stored: pushed.stored, failed: pushed.failed, stopped: pushed.stopped });
 	}
 	if (body.data.action === 'push_deliverable') {
 		const { take_id, kind, index, cut, qc_cut } = body.data;
@@ -123,17 +123,31 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		return stored.ok ? json({ ok: true, code: stored.code, version: stored.version, ...(checked ? { qc: checked.report } : {}) }) : fail(stored.status, stored.message);
 	}
 	if (body.data.action === 'push') {
-		const pushed = await pushTake(deps, projectId.data, body.data.take_id);
+		let pushed;
+		try { pushed = await pushTake(deps, projectId.data, body.data.take_id); }
+		catch (cause) {
+			const message = cause instanceof Error ? cause.message : 'Review Room did not take the file';
+			// A refusal stored nothing; anything else may have, so say the result is not known rather than "failed".
+			return fail(isRefusal(cause) ? 400 : 502, isRefusal(cause) ? message : `${message}. Whether Review Room kept it is not known; push it again to check.`);
+		}
 		return pushed.ok ? json({ ok: true, data: pushed.project, code: pushed.code, version: pushed.version }) : fail(pushed.status, pushed.message);
 	}
 	const project = await deps.store.readProject(projectId.data);
 	if (!project) return fail(404, 'Project not found');
 	const pending = project.production.assets.filter((asset) => !asset.review_room && asset.kind !== 'audio' && !asset.rejected);
 	let latest = project, stored = 0;
+	let stopped: string | null = null;
 	const failed: Array<{ take_id: string; message: string }> = [];
 	for (const take of pending) {
-		const pushed = await pushTake(deps, projectId.data, take.asset_id);
-		if (pushed.ok) { latest = pushed.project; stored += 1; } else failed.push({ take_id: take.asset_id, message: pushed.message });
+		try {
+			const pushed = await pushTake(deps, projectId.data, take.asset_id);
+			if (pushed.ok) { latest = pushed.project; stored += 1; } else failed.push({ take_id: take.asset_id, message: pushed.message });
+		} catch (cause) {
+			// Same rule as pushCodedUnstored: a refusal goes on to the next take, an unconfirmed upload stops the run.
+			const message = cause instanceof Error ? cause.message : 'Review Room did not take the file';
+			failed.push({ take_id: take.asset_id, message });
+			if (!isRefusal(cause)) { stopped = stoppedAt(take.name, message); break; }
+		}
 	}
-	return json({ ok: true, data: latest, stored, failed });
+	return json({ ok: true, data: latest, stored, failed, stopped });
 };

@@ -176,8 +176,11 @@ describe('Suno sign-in safety', () => {
 	});
 
 	test('a request Suno never answers is given up, so the next step is not blocked', async () => {
+		// Holds a timer open as a real request's socket would: an abort timer alone can leave Bun on Windows waiting forever.
 		const hang = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
-			init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+			const busy = setInterval(() => {}, 10);
+			const give = () => { clearInterval(busy); reject(init!.signal!.reason); };
+			if (init?.signal?.aborted) give(); else init?.signal?.addEventListener('abort', give);
 		})) as typeof fetch;
 		await expect(serially(() => withTimeout(hang, 30)('https://api.suno.com/mcp'))).rejects.toThrow();
 		expect(await serially(async () => 'next')).toBe('next');

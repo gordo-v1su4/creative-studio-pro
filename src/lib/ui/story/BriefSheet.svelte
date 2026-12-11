@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import AgentStatus from '$lib/ui/story/AgentStatus.svelte';
 	/**
 	 * The brief as the story plan's first level (decision 3): the Agent drafts it, the operator reads and edits it
@@ -42,7 +43,9 @@
 		mustHaves = brief?.must_haves.join('\n') ?? ''; mustNots = brief?.must_nots.join('\n') ?? ''; success = brief?.success_criteria.join('\n') ?? '';
 	}
 	// A new project, or a brief saved elsewhere (the Agent's draft), replaces what is shown.
-	$effect(() => { project.project_id; project.brief_state.current_version; fill(project.brief_state.versions.at(-1)); });
+	// Keyed on the project and its brief version only: any other update of the project leaves what is being typed.
+	const briefKey = $derived(`${project.project_id}:${project.brief_state.current_version}`);
+	$effect(() => { briefKey; untrack(() => fill(project.brief_state.versions.at(-1))); });
 
 	/** Ask the Agent for a draft (its action, the same one its dock offers). Nothing is saved until Save. */
 	async function draft() {
