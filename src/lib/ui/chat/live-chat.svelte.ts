@@ -513,14 +513,18 @@ class LiveChat {
 		const transcript = this.transcript;
 		const turns = transcript ? retryTurns(transcript.takeChanged(), transcript.all(), this.unsaved) : [];
 		if (!turns.length || !this.threadId || !this.projectId) return;
+		const attempt = this.attempt;
 		const response = await fetch(`/api/projects/${this.projectId}/live-chat/turns`, {
 			method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(SAVE_WAIT_MS),
 			body: JSON.stringify({ thread_id: this.threadId, turns: turns.map(({ id, role, text }) => ({ id, role, text })) })
 		}).catch(() => null);
 		// A failed save keeps its turns for the next one (a call's transcript only grows, so the newest text goes).
 		const ids = turns.map((turn) => turn.id);
-		if (response?.ok) { for (const id of ids) this.unsaved.delete(id); this.savedTurns += 1; }
-		else { for (const id of ids) this.unsaved.add(id); this.error = 'Spoken turns could not be saved'; }
+		// Its call's release moves the number on once; a new call moves it again. A save that lands after a new call began
+		// must not mark that call's turns or show it a warning.
+		const sameCall = this.attempt <= attempt + 1;
+		if (response?.ok) { if (sameCall) for (const id of ids) this.unsaved.delete(id); this.savedTurns += 1; }
+		else if (sameCall) { for (const id of ids) this.unsaved.add(id); this.error = 'Spoken turns could not be saved'; }
 	}
 }
 

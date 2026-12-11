@@ -126,7 +126,13 @@ describe('the edit pass route, on the recorded reply', () => {
 	});
 
 	test('a look that hangs is given up after its timeout, and nothing is made', async () => {
-		const hanging: GeminiClient = { generate: (_request, signal) => new Promise((_, fail) => signal?.addEventListener('abort', () => fail(signal.reason))) };
+		// A real look keeps the event loop busy with its upload; this stand-in holds a timer open the same way, since an
+		// abort timer alone can leave Bun on Windows waiting forever (the CI run hung here).
+		const hanging: GeminiClient = { generate: (_request, signal) => new Promise((_, fail) => {
+			const busy = setInterval(() => {}, 10);
+			const give = () => { clearInterval(busy); fail(signal?.reason); };
+			if (signal?.aborted) give(); else signal?.addEventListener('abort', give);
+		}) };
 		const result = await run({ gemini: hanging, timeoutMs: 20 });
 		expect(result).toMatchObject({ status: 502, body: { error: { code: 'GEMINI', message: 'The Editor could not watch it: it took too long' } } });
 		expect(cutsOf((await store.readProject(project.project_id))!.production)).toHaveLength(1);
