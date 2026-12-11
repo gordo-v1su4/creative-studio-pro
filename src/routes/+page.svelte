@@ -1275,13 +1275,14 @@
 
 	/** Counts project opens: only the newest one's answer is shown, so two quick picks never land in the wrong order. */
 	let openSeq = 0;
-	async function openProject(projectId: string) {
+	/** True when this open is the one shown (a newer open, or a failed read, returns false). */
+	async function openProject(projectId: string): Promise<boolean> {
 		const seq = ++openSeq;
 		try {
 			const response = await fetch(`/api/projects/${projectId}`);
 			if (!response.ok) throw new Error(`GET /api/projects/${projectId} failed: ${response.status}`);
 			const body = (await response.json()) as { project: Project; layout: CanvasLayout | null; pulled?: typeof pulledCopy };
-			if (seq !== openSeq) return;
+			if (seq !== openSeq) return false;
 			const switching = activeProject?.project_id !== projectId;
 			if (switching) ui.storyLevel = null;
 			pulledCopy = body.pulled ?? null;
@@ -1293,8 +1294,10 @@
 			loadError = null;
 			seedError = null;
 			roomError = null;
+			return true;
 		} catch (e) {
 			if (seq === openSeq) loadError = e instanceof Error ? e.message : 'Project read failed';
+			return false;
 		}
 	}
 
@@ -1337,7 +1340,8 @@
 	async function switchProject(projectId: string) {
 		// A live call belongs to its project: it ends rather than act on the next one.
 		if (liveChat.state !== 'off' && liveChat.projectId !== projectId) void liveChat.stop('Switched project');
-		await openProject(projectId);
+		// Only the open that is shown writes the address, so a reload opens what is on screen.
+		if (!(await openProject(projectId))) return;
 		const url = new URL(location.href);
 		url.searchParams.set('project', projectId);
 		url.searchParams.delete('new');

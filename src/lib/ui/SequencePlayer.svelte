@@ -1189,6 +1189,9 @@
 	/** What the last save writes when the player closes with an edit still waiting (frozen as it closed). */
 	let closing: { source: typeof source; project: Project; clips: Clip[] } | null = null;
 
+	/** After the player closed, its props stop following the project: each save hands the next one the version it left. */
+	const keepClosing = (saved: Project) => { if (closing) closing = { ...closing, project: saved }; };
+
 	async function save(): Promise<boolean> {
 		// Every clip's real length is in before anything is written.
 		await allRead;
@@ -1196,7 +1199,7 @@
 		try {
 			if (at.source.kind === 'cut') {
 				const entries: CutEntry[] = entriesOf(at.clips).map((entry, i) => ({ entry_id: at.clips[i].id, ...entry }));
-				await post('cuts', { command: 'edit_cut', expected_version: at.project.version, cut_id: at.source.cutId, entries }, at.project.project_id);
+				keepClosing(await post('cuts', { command: 'edit_cut', expected_version: at.project.version, cut_id: at.source.cutId, entries }, at.project.project_id));
 			} else {
 				// A selection's trims and ramps are the takes' own defaults.
 				const byAsset = new Map(at.clips.map((clip) => [clip.assetId, clip]));
@@ -1206,7 +1209,7 @@
 					const { speed: _old, ...rest } = asset;
 					return { ...rest, in_s: clip.in, out_s: clip.out, ...(clip.speed ? { speed: clip.speed } : {}) };
 				});
-				await post('production', { mode: 'save', expected_version: at.project.version, production: { ...at.project.production, assets } }, at.project.project_id);
+				keepClosing(await post('production', { mode: 'save', expected_version: at.project.version, production: { ...at.project.production, assets } }, at.project.project_id));
 			}
 			saveState = 'saved';
 			return true;

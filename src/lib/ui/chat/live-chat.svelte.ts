@@ -73,6 +73,8 @@ const EDITOR_ASK_WAIT_MS = 100_000;
 const FOLLOW_TICK_MS = 250;
 /** The browser stops waiting for the session route a little after the server gives up on OpenAI (15 s). */
 const SESSION_WAIT_MS = 20_000;
+/** A save of spoken turns gives up after this, so a stalled request never holds a call open. */
+const SAVE_WAIT_MS = 15_000;
 
 class LiveChat {
 	available = $state(false);
@@ -230,9 +232,17 @@ class LiveChat {
 				this.send({ type: 'session.close', event_id: `csp_close_${Date.now()}` });
 			});
 		}
-		await this.saveTurns();
+		if (handshake) {
+			await this.saveTurns();
+			this.attempt++;
+			this.release();
+			return;
+		}
+		// The session is already gone: the microphone and the connection stop now, and the last words are saved after.
+		const saving = this.saveTurns();
 		this.attempt++;
 		this.release();
+		await saving;
 	}
 
 	private release() {
@@ -504,7 +514,7 @@ class LiveChat {
 		const turns = transcript ? retryTurns(transcript.takeChanged(), transcript.all(), this.unsaved) : [];
 		if (!turns.length || !this.threadId || !this.projectId) return;
 		const response = await fetch(`/api/projects/${this.projectId}/live-chat/turns`, {
-			method: 'POST', headers: { 'content-type': 'application/json' },
+			method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(SAVE_WAIT_MS),
 			body: JSON.stringify({ thread_id: this.threadId, turns: turns.map(({ id, role, text }) => ({ id, role, text })) })
 		}).catch(() => null);
 		// A failed save keeps its turns for the next one (a call's transcript only grows, so the newest text goes).

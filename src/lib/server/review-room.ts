@@ -10,6 +10,8 @@ import { planTree, type RemoteFolder, type TreeFolder } from '$lib/domain/series
 export interface ReviewRoomConfig { baseUrl: string; apiKey: string; fetch?: typeof fetch }
 
 export class ReviewRoomError extends Error {
+	/** Set when the take's file may already be stored (the error came at or after completing the upload). */
+	afterStore = false;
 	constructor(readonly status: number, message: string) { super(message); }
 }
 
@@ -193,7 +195,17 @@ export async function uploadTake(client: ReviewRoomClient, take: TakeUpload): Pr
 	const begun = await client.beginUpload({ projectId: take.projectId, folderId: take.folderId, assetCode: take.assetCode, name: take.name, type: take.type, size: take.bytes.byteLength, sha256, keepCurrentVersion: !take.makeCurrent }, idempotencyKey('upload', take.projectId, take.assetCode, sha256));
 	await client.putSigned(begun.url, take.bytes, take.type);
 	await client.putSigned(begun.posterUrl, take.poster, 'image/jpeg');
-	const done = await client.completeUpload(begun.sessionId, { posterSizeBytes: take.poster.byteLength, durationSec: take.durationSec, width: take.width, height: take.height });
+	// From completing the upload on, a failure leaves a version that may already be stored: never a plain refusal.
+	try {
+		return await finishUpload(client, take, begun.sessionId, before);
+	} catch (cause) {
+		if (cause instanceof ReviewRoomError) cause.afterStore = true;
+		throw cause;
+	}
+}
+
+async function finishUpload(client: ReviewRoomClient, take: TakeUpload, sessionId: string, before: string): Promise<{ assetId: string; versionId: string; version: number }> {
+	const done = await client.completeUpload(sessionId, { posterSizeBytes: take.poster.byteLength, durationSec: take.durationSec, width: take.width, height: take.height });
 	const latest = (feed: ChangeFeed) => feed.versions.filter((entry) => entry.assetId === done.assetId).toSorted((a, b) => b.version - a.version)[0];
 	// A retry of the same file (same Idempotency-Key) makes no new version, so fall back to the asset's latest one.
 	const version = latest(await client.changes(take.projectId, before)) ?? latest(await client.changes(take.projectId, 0));

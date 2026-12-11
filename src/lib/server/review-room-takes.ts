@@ -282,12 +282,13 @@ export async function pushTake(deps: PushDeps, projectId: string, takeId: string
 }
 
 /**
- * A definite refusal from Review Room (a 4xx, a take of the other kind among them): nothing of that take was stored,
- * so a run can go on to the next take. Anything else thrown (a network error, a timeout, a 5xx, a step on this side)
- * leaves the upload's result unknown, and a run stops there (CODING_STANDARDS.md).
+ * A definite refusal from Review Room (a 4xx before the upload was completed, a take of the other kind among them):
+ * nothing of that take was stored, so a run can go on to the next take. Anything else thrown (a network error, a
+ * timeout, a 5xx, any error from completing the upload on, a step on this side) leaves the upload's result unknown,
+ * and a run stops there (CODING_STANDARDS.md).
  */
 export function isRefusal(cause: unknown): boolean {
-	return cause instanceof ReviewRoomError && cause.status >= 400 && cause.status < 500;
+	return cause instanceof ReviewRoomError && !cause.afterStore && cause.status >= 400 && cause.status < 500;
 }
 
 /** What a run that pushes takes one after another did: how many were stored, which failed, and where it stopped (null when it went through). */

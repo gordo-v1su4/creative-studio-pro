@@ -180,9 +180,13 @@
 			const pulled = await call('pull');
 			onUpdated(pulled.data as Project);
 			misfiled = pulled.misfiled ?? [];
+			const pulledLine = `Review Room: ${pulled.added} take${pulled.added === 1 ? '' : 's'} pulled, ${pulled.picked} pick${pulled.picked === 1 ? '' : 's'} followed`;
+			// An upload the pull could not confirm stops the sync there: sending the rest now could repeat it.
+			if (pulled.stopped) { error = `${pulledLine}. ${pulled.stopped}`; return; }
 			const pushed = await call('push_all');
 			onUpdated(pushed.data as Project);
-			note = `Review Room: ${pulled.added} take${pulled.added === 1 ? '' : 's'} pulled, ${pulled.picked} pick${pulled.picked === 1 ? '' : 's'} followed, ${pushed.stored} stored${pushed.failed?.length ? `, ${pushed.failed.length} not stored (${pushed.failed[0].message})` : ''}.`;
+			note = `${pulledLine}, ${pushed.stored} stored${pushed.failed?.length ? `, ${pushed.failed.length} not stored (${pushed.failed[0].message})` : ''}.`;
+			if (pushed.stopped) error = pushed.stopped;
 		} catch (cause) { error = cause instanceof Error ? cause.message : 'Review Room sync failed'; }
 		finally { batching = null; }
 	}

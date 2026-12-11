@@ -10,7 +10,7 @@ import { proxyCacheDir, videoProxy } from '$lib/server/video-proxies';
 import { videoStrip } from '$lib/server/video-strips';
 import { referenceImageSize, type ReferenceVariantCache } from '$lib/server/reference-variants';
 import { besideKey, type StudioStore } from '$lib/server/studio-store';
-import { derivedFolderOf, storedDerivedFolder, storedTakeSha, type DerivedMaker, type DerivedName } from '$lib/server/studio-derived';
+import { DERIVED, derivedFolderOf, storedDerivedFolder, storedTakeSha, type DerivedMaker, type DerivedName } from '$lib/server/studio-derived';
 import { fetchWithHeadersTimeout, MEDIA_HEADERS_TIMEOUT_MS } from '$lib/server/fetch-timeout';
 
 /**
@@ -207,8 +207,9 @@ async function fromStudioStore(deps: ProjectFileDeps, key: string, want: Want, r
 		if (!original) throw new Error(`No original at ${key}`);
 		return new Uint8Array(await original.arrayBuffer());
 	};
-	// A poster waits on the poster alone, as for a stored take; the playback copy and strip follow in the background.
-	if (want === 'poster') return derivedStill(deps, folder, at, source, ['poster.jpg'], 'poster.jpg', STORED_DERIVED);
+	// A poster waits on the poster alone, as for a stored take; the playback copy and strip follow in the background,
+	// under the same job a proxy or strip request for this take joins (the full set), so the proxy is encoded once.
+	if (want === 'poster') return derivedStill(deps, folder, at, source, ['poster.jpg'], 'poster.jpg', DERIVED);
 	if (want === 'strip') return derivedStill(deps, folder, 0, source, undefined, 'strip.jpg');
 	// Until a playback copy sits beside the original, the original plays in its place.
 	const proxy = want === 'proxy' ? await derivedProxy(deps, folder, range, source) : null;

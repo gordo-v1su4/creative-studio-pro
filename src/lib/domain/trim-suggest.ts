@@ -54,8 +54,6 @@ const median = (values: number[]) => {
 };
 
 const r3 = (seconds: number) => Math.round(seconds * 1000) / 1000;
-/** A frame's start, exact to the microsecond: an in-point rounded to 3 decimals (0.042 at 24 fps) sat inside the frame. */
-const r6 = (seconds: number) => Math.round(seconds * 1e6) / 1e6;
 
 /** The suggestions for one take's kept span [in_s, out_s), soonest first. */
 export function suggestTrims(signal: FrameSignal, trim: { in_s: number; out_s: number }): TrimSuggestion[] {
@@ -79,7 +77,9 @@ export function suggestTrims(signal: FrameSignal, trim: { in_s: number; out_s: n
 	const hard = (k: number) => diffs[k] !== undefined && diffs[k] > spike && diffs[k] > SPIKE_X_LOCAL * Math.max(diffs[k - 2] ?? 0, diffs[k + 2] ?? 0);
 	const edgeFrames = Math.max(3, Math.round(EDGE_S * fps));
 	const freezeFrames = Math.max(4, Math.round(FREEZE_S * fps));
-	const at = (frame: number) => r6(frame / fps);
+	// The frame's exact start, never rounded: 0.042 at 24 fps sat inside the frame, and 0.041708 at 24000/1001 fell
+	// just before frame 2, so the accepted cut kept the frame it was meant to drop. Only the notes round.
+	const at = (frame: number) => frame / fps;
 	/** The same frame's time as the notes print it. */
 	const shown = (frame: number) => r3(frame / fps);
 	const out: TrimSuggestion[] = [];

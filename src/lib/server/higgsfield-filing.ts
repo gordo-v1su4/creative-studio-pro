@@ -210,7 +210,11 @@ async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutco
 		let replied: string | null;
 		try { replied = await deps.projects.createFolder(projectId, folder.name, parentId); }
 		catch (cause) { throw new FolderStop(`Making the folder ${folder.name} on Higgsfield failed (${reason(cause)}), so filing stopped`); }
-		const fresh = (await childrenOf(parentId, true)).filter((item) => item.name === folder.name && !before.has(item.id));
+		// The folder may exist now: a listing that fails here must stop the run too, or the next take would make it again.
+		let listing: Awaited<ReturnType<typeof childrenOf>>;
+		try { listing = await childrenOf(parentId, true); }
+		catch (cause) { throw new FolderStop(`Made the folder ${folder.name} on Higgsfield but could not read it back (${reason(cause)}), so filing stopped`); }
+		const fresh = listing.filter((item) => item.name === folder.name && !before.has(item.id));
 		const id = replied && fresh.some((item) => item.id === replied) ? replied : fresh.length === 1 ? fresh[0].id : null;
 		if (!id) throw new FolderStop(`Made the folder ${folder.name} on Higgsfield but could not find it again, so filing stopped`);
 		folders[folder.key] = id; checked.add(folder.key); made++;
@@ -248,7 +252,10 @@ async function fileOnce(deps: FilingDeps, seriesId: string): Promise<FilingOutco
 				try { await deps.projects.attachJob(projectId, take.job_id, folderId); }
 				catch (first) {
 					// The folder may be gone: look it up (and make it again) once; any attach that still fails stops the run.
-					const healed = await heal(key);
+					// The attach's result is unknown: a lookup that fails now stops the run rather than go on blind.
+					let healed: string;
+					try { healed = await heal(key); }
+					catch (cause) { throw cause instanceof FolderStop ? cause : new FolderStop(`Filing ${take.job_id} on Higgsfield failed and its folder could not be checked (${reason(cause)}), so filing stopped there`); }
 					if (healed === folderId) throw new FolderStop(`Filing ${take.job_id} on Higgsfield failed (${reason(first)}), so filing stopped there`);
 					try { await deps.projects.attachJob(projectId, take.job_id, healed); }
 					catch (cause) { throw new FolderStop(`Filing ${take.job_id} on Higgsfield failed (${reason(cause)}), so filing stopped there`); }
