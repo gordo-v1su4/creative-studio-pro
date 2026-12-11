@@ -1,4 +1,4 @@
-import { ALL_FORMATS, BlobSource, Input, UrlSource, VideoSampleSink } from 'mediabunny';
+import { mediabunny } from './mediabunny';
 import { ResidentCapacityError, ResidentFrameBank, ResidentMemoryBudget, residentDimensions, type BankProgress } from './ResidentFrameBank';
 import { isStillUrl, STILL_FPS, STILL_SECONDS } from '$lib/media/stills';
 import { getPreferredCanvasFormat, getSharedWebGpuDevice, onSharedWebGpuDeviceLost } from './SharedGpuDevice';
@@ -65,6 +65,7 @@ export function loadClipMetadata(url: string): Promise<{ duration: number; fps: 
 	}
 	if (!pending) {
 		pending = (async () => {
+			const { ALL_FORMATS, Input, UrlSource } = await mediabunny();
 			const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(proxyUrl(url), location.href)) });
 			try {
 				const [track, audio] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]);
@@ -84,7 +85,7 @@ export function loadClipMetadata(url: string): Promise<{ duration: number; fps: 
 
 /** Bytes a decoded bank would need, from container metadata (no GPU upload). */
 export async function estimateBankBytes(url: string, maxHeight: number): Promise<number> {
-	const blob = await loadClipBlob(url);
+	const [blob, { ALL_FORMATS, BlobSource, Input }] = await Promise.all([loadClipBlob(url), mediabunny()]);
 	const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(blob) });
 	try {
 		const track = await input.getPrimaryVideoTrack();
@@ -197,7 +198,8 @@ export function loadPoster(url: string, at = 0): Promise<Poster> {
 					} finally { image.close(); }
 				} catch { /* decode a frame below */ }
 			}
-			const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(await loadClipBlob(url)) });
+			const [blob, { ALL_FORMATS, BlobSource, Input, VideoSampleSink }] = await Promise.all([loadClipBlob(url), mediabunny()]);
+			const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(blob) });
 			try {
 				const track = await input.getPrimaryVideoTrack();
 				if (!track) throw new Error('The clip has no video track');
