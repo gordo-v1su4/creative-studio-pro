@@ -89,7 +89,7 @@ export async function burnCounterCut(
  * One take, small and short, with its own frame counter burnt in (Editor 7): the clip the Editor's second look watches
  * when it compares the other takes of a shot it flagged. The take's own trim, at most CLIP_MAX_S; no sound.
  */
-export async function clipTake(media: ProjectMedia, project: Project, input: { asset_id: string; output: string }): Promise<{ ok: true; file: string } | Failure> {
+export async function clipTake(media: ProjectMedia, project: Project, input: { asset_id: string; output: string }): Promise<{ ok: true; file: string; fps: number } | Failure> {
 	const take = project.production.assets.find((asset) => asset.asset_id === input.asset_id);
 	if (!take || take.kind !== 'video') return { ok: false, message: 'That take is not a video in the project' };
 	const fontFile = await font();
@@ -105,7 +105,7 @@ export async function clipTake(media: ProjectMedia, project: Project, input: { a
 		const fps = Math.round(probed.fps > 0 ? probed.fps : 24);
 		await mkdir(dirname(input.output), { recursive: true });
 		await runFfmpeg(counterBakePlan({ file: source, entry, frames: Math.ceil((out_s - in_s) * fps), fps, output: input.output, font: fontFile }), 120_000);
-		return { ok: true, file: input.output };
+		return { ok: true, file: input.output, fps: entry.fps };
 	} catch (cause) {
 		return { ok: false, message: `${take.name}: the clip failed (${cause instanceof Error ? cause.message : 'ffmpeg error'})` };
 	}

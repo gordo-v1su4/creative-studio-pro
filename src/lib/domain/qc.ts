@@ -65,9 +65,10 @@ export const worst = (statuses: QcStatus[]): QcStatus => statuses.reduce<QcStatu
 
 /** 78.18 → "1:18.18" (minutes, seconds, hundredths). */
 export function timecode(seconds: number): string {
-	const s = Math.max(0, seconds);
-	const m = Math.floor(s / 60);
-	const rest = s - m * 60;
+	// Hundredths first, then minutes and seconds: 59.996 is 1:00.00, never 0:60.00.
+	const cs = Math.round(Math.max(0, seconds) * 100);
+	const m = Math.floor(cs / 6000);
+	const rest = (cs - m * 6000) / 100;
 	return `${m}:${rest.toFixed(2).padStart(5, '0')}`;
 }
 

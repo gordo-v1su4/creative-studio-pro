@@ -24,6 +24,16 @@ describe('suggest trims on synthetic frame differences', () => {
 		expect(s.at_s).toBeCloseTo(10 / FPS, 3);
 	});
 
+	test('a suggested point is the frame’s own start, not a time rounded into the frame', () => {
+		const d = clean();
+		d[0] = 0; d[1] = 0; d[2] = 0; d[3] = 0; d[4] = 0; d[5] = 0; d[6] = 0;
+		const [s] = suggestTrims(signal(d), whole(d));
+		expect(s).toMatchObject({ kind: 'freeze', edge: 'in', frames: [0, 7] });
+		// 7 / 24 = 0.2916667 s; three decimals made it 0.292, inside frame 7.
+		expect(s.at_s).toBe(0.291667);
+		expect(Math.abs(s.at_s - 7 / FPS)).toBeLessThan(1e-6);
+	});
+
 	test('a freeze at the end moves the out-point before it, keeping one frame of it', () => {
 		const d = clean();
 		for (let k = 100; k < d.length; k++) d[k] = 0;

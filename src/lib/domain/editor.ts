@@ -8,6 +8,7 @@ import type { TakeResult } from './takes';
 import { cutsOf } from './cuts';
 import { frameAt, markersOf } from './markers';
 import { clampSpeed, fractionAtProgram, programElapsed } from '../media/speed-curve';
+import { layRamp } from './cut-edits';
 
 /**
  * The edit pass (Editor 5, ADR 0015): Gemini watches a locked cut version and answers moves and notes. The app makes a
@@ -85,6 +86,8 @@ export const editorMoveSchema = z.object({
 	shot: missingShotSchema.nullish(),
 	/** swap (E7): the other take to put in, by its name. */
 	take: z.string().trim().min(1).max(500).nullish(),
+	/** swap (E7): that take's own frame rate, as its clip was counted (set by the app from the probe, never by Gemini). */
+	take_fps: z.number().positive().max(240).nullish(),
 	why
 });
 export type EditorMove = z.infer<typeof editorMoveSchema>;
@@ -466,12 +469,14 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 			if (!other) { skip(`${wanted ? `“${wanted}” is not another take of ${take.code}` : 'the swap named no take'}`); continue; }
 			const span = entry.out_s - entry.in_s;
 			const end = other.duration_s ?? other.out_s ?? Number.POSITIVE_INFINITY;
-			let in_s = move.in_frame ? (move.in_frame - 1) / take.fps : other.in_s ?? 0;
-			let out_s = move.out_frame ? move.out_frame / take.fps : Math.min(other.out_s ?? end, in_s + span);
+			// The frames named are the swapped-in take's own (its clip's counter), at its own rate when the clip read it.
+			const otherFps = move.take_fps && move.take_fps > 0 ? move.take_fps : take.fps;
+			let in_s = move.in_frame ? (move.in_frame - 1) / otherFps : other.in_s ?? 0;
+			let out_s = move.out_frame ? move.out_frame / otherFps : Math.min(other.out_s ?? end, in_s + span);
 			if (!Number.isFinite(out_s)) out_s = in_s + span;
 			out_s = Math.min(out_s, end);
-			if (out_s - in_s < 1 / take.fps) { in_s = other.in_s ?? 0; out_s = Math.min(other.out_s ?? end, in_s + span); }
-			if (!Number.isFinite(out_s) || out_s - in_s < 1 / take.fps) { skip(`“${other.name}” has no frames to keep there`); continue; }
+			if (out_s - in_s < 1 / otherFps) { in_s = other.in_s ?? 0; out_s = Math.min(other.out_s ?? end, in_s + span); }
+			if (!Number.isFinite(out_s) || out_s - in_s < 1 / otherFps) { skip(`“${other.name}” has no frames to keep there`); continue; }
 			entry.asset_id = other.asset_id;
 			entry.in_s = in_s;
 			entry.out_s = out_s;
@@ -520,7 +525,10 @@ export function applyEditorPass(production: ProductionState, input: EditorPassIn
 	let pieces: Piece[] = work.flatMap((entry, orig) => {
 		const at = splits.get(orig);
 		if (at === undefined) return [{ orig, entry }];
-		return [{ orig, entry: { ...entry, out_s: at } }, { orig, entry: { ...entry, entry_id: newId(), in_s: at, ...(entry.speed ? { speed: entry.speed.map((p) => ({ ...p })) } : {}) } }];
+		// Each half gets its own part of the ramp, so the two play as the whole did (as the timeline's split does).
+		const [first, second] = layRamp(entry.speed, [at - entry.in_s, entry.out_s - at]);
+		const { speed: _whole, ...rest } = entry;
+		return [{ orig, entry: { ...rest, out_s: at, ...(first ? { speed: first } : {}) } }, { orig, entry: { ...rest, entry_id: newId(), in_s: at, ...(second ? { speed: second } : {}) } }];
 	});
 	for (const { orig, before } of reorders) {
 		const moving = pieces.filter((piece) => piece.orig === orig);

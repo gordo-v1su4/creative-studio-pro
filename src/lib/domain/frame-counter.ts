@@ -1,5 +1,6 @@
 import { fractionAtProgram, programElapsed, type SpeedPoint } from '../media/speed-curve';
 import { rampChunks } from './sound';
+import { trimRange } from './export';
 
 /**
  * The frame counter (Editor 3, ADR 0015): which shot is on screen and which frame of its take, counted from the take's
@@ -94,16 +95,16 @@ const box = (font: string) => `fontfile='${filterPath(font)}':fontsize=15:fontco
 export function counterBakePlan(input: { file: string; entry: CounterEntry; frames: number; fps: number; output: string; font: string }): string[] {
 	const { entry, fps } = input;
 	const takeFps = entry.fps > 0 ? entry.fps : 24;
-	const rate = Math.round(takeFps * 1000) / 1000;
 	const total = takeFrames(entry.duration_s, takeFps);
 	const code = safeCode(entry.code);
-	const text = entry.slate ? `${code} · missing shot` : `${code} · %{eif\\:floor(t*${rate}+0.000001)+1\\:d}${total === null ? '' : `/${total}`}`;
+	// The same sum as takeFrame, at the full rate: 23.976 written for 24000/1001 read one frame low from frame 2 on.
+	const text = entry.slate ? `${code} · missing shot` : `${code} · %{eif\\:floor(t*${takeFps}+${EPSILON.toFixed(6)})+1\\:d}${total === null ? '' : `/${total}`}`;
 	const label = `drawtext=${box(input.font)}:x=10:y=10:text='${text}'`;
 	const chunks = rampChunks(entry, 0.25).map((chunk, i) => ({ ...chunk, label: `p${i}` }));
 	const { width, height } = COUNTER_SIZE;
 	// Made small first, so the counter is drawn at the size it is watched at.
 	const small = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
-	const pieces = chunks.map((chunk) => `[0:v]trim=start=${chunk.from.toFixed(4)}:end=${chunk.to.toFixed(4)},${small},${label},setpts=(PTS-STARTPTS)/${chunk.rate}[${chunk.label}]`);
+	const pieces = chunks.map((chunk, i) => `[0:v]${trimRange(chunk, i === 0, takeFps)},${small},${label},setpts=(PTS-STARTPTS)/${chunk.rate}[${chunk.label}]`);
 	const joined = chunks.length > 1 ? `${chunks.map((c) => `[${c.label}]`).join('')}concat=n=${chunks.length}:v=1:a=0[joined]` : null;
 	const graph = [...pieces, ...(joined ? [joined] : []), `[${joined ? 'joined' : chunks[0].label}]fps=${fps},tpad=stop_mode=clone:stop=2,format=yuv420p[v]`].join(';');
 	return ['-y', '-v', 'error', '-i', input.file, '-filter_complex', graph, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-r', String(fps), '-frames:v', String(input.frames), input.output];
