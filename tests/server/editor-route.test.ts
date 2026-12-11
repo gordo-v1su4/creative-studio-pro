@@ -125,6 +125,13 @@ describe('the edit pass route, on the recorded reply', () => {
 		expect(cutsOf((await store.readProject(project.project_id))!.production)).toHaveLength(1);
 	});
 
+	test('a look that hangs is given up after its timeout, and nothing is made', async () => {
+		const hanging: GeminiClient = { generate: (_request, signal) => new Promise((_, fail) => signal?.addEventListener('abort', () => fail(signal.reason))) };
+		const result = await run({ gemini: hanging, timeoutMs: 20 });
+		expect(result).toMatchObject({ status: 502, body: { error: { code: 'GEMINI', message: 'The Editor could not watch it: it took too long' } } });
+		expect(cutsOf((await store.readProject(project.project_id))!.production)).toHaveLength(1);
+	});
+
 	test('Gemini failing, no key, or an unlocked version: nothing is made', async () => {
 		const failing: GeminiClient = { generate: async () => { throw new Error('quota'); } };
 		expect(await run({ gemini: failing })).toMatchObject({ status: 502, body: { error: { code: 'GEMINI' } } });

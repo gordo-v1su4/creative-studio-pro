@@ -71,6 +71,9 @@ async function pulledMarks(root: string): Promise<PulledMark[]> {
 	return marks.filter((mark): mark is PulledMark => mark !== null);
 }
 
+/** A path segment decoded, or null when its escapes are malformed. */
+const decoded = (segment: string) => { try { return decodeURIComponent(segment); } catch { return null; } };
+
 const refusal = (mark: PulledMark) => {
 	const message = `${mark.code ?? mark.title} is a read-only copy pulled from Hosted Studio; change it there (${mark.origin}).`;
 	return new Response(JSON.stringify({ ok: false, error: { code: 'READ_ONLY_COPY', message, retryable: false, source: 'pulled-copy' } }), { status: 409, headers: { 'content-type': 'application/json' } });
@@ -85,15 +88,17 @@ export async function refusePulledChange(root: string, request: Request, pathnam
 	if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') return null;
 	const project = PROJECT_API.exec(pathname);
 	if (project) {
-		const mark = await readPulledMark(root, decodeURIComponent(project[1]));
+		// A malformed escape (`%E0%A4%A`) names no project, pulled or not: let the route answer it, never a 500 here.
+		const id = decoded(project[1]);
+		const mark = id === null ? null : await readPulledMark(root, id);
 		return mark ? refusal(mark) : null;
 	}
 	const series = SERIES_API.exec(pathname);
 	if (!series) return null;
 	const marks = await pulledMarks(root);
 	if (!marks.length) return null;
-	const seriesId = decodeURIComponent(series[1]);
+	const seriesId = decoded(series[1]);
 	const body = (await request.clone().json().catch(() => null)) as { project_id?: unknown } | null;
-	const mark = marks.find((entry) => entry.series_id === seriesId || entry.project_id === body?.project_id);
+	const mark = marks.find((entry) => (seriesId !== null && entry.series_id === seriesId) || entry.project_id === body?.project_id);
 	return mark ? refusal(mark) : null;
 }

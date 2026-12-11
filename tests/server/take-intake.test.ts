@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import uploadReply from '../fixtures/studio-store/gateway-upload.json';
@@ -12,7 +12,7 @@ import { receiveDrop, storeArrival, workingCopy } from '../../src/lib/server/tak
 import { pullTakes, pushCodedUnstored, type PushDeps } from '../../src/lib/server/review-room-takes';
 import { pollGenerations, type AnimateDeps } from '../../src/lib/server/animate';
 import { locateTake, serveProjectFile, storeKeyOfPath } from '../../src/lib/server/project-files';
-import type { ChangeFeed, ReviewRoomClient } from '../../src/lib/server/review-room';
+import { ReviewRoomError, type ChangeFeed, type ReviewRoomClient } from '../../src/lib/server/review-room';
 import type { VideoGenerator } from '../../src/lib/server/higgsfield';
 
 /**
@@ -190,6 +190,29 @@ describe('an unstored take whose shot gets a code', () => {
 		expect(t.objects.has(dropped.take.store_key!)).toBeTrue();
 	});
 
+	test('an upload whose result is not known (a timeout) stops the run there; a refusal goes on to the next take', async () => {
+		const t = await setup();
+		for (const name of ['one.mp4', 'two.mp4']) {
+			const current = (await t.store.readProject(t.project.project_id))!;
+			const dropped = await receiveDrop(t.drops, { projectId: t.project.project_id, name, kind: 'video', type: 'video/mp4', bytes: BYTES.map((b) => b ^ name.length ^ name.charCodeAt(0)), expectedVersion: current.version, cardId: 'uncoded' });
+			if (!dropped.ok) throw new Error(dropped.outcome.error.message);
+		}
+		const current = (await t.store.readProject(t.project.project_id))!;
+		await t.store.updateProject(current.project_id, current.version, (p) => ({ ...p, review_room: { ...p.review_room!, shots: { ...p.review_room!.shots, uncoded: { code: 'BLR_TR130_SHT_0020', folder_id: 'shot-folder-2' } } } }));
+		let begun = 0;
+		const timingOut = { ...t.room.client, beginUpload: async () => { begun++; throw new DOMException('The operation timed out.', 'TimeoutError'); } } as unknown as ReviewRoomClient;
+		const stopped = await pushCodedUnstored({ ...t.push, client: timingOut }, t.project.project_id);
+		expect(begun).toBe(1);
+		expect(stopped.stored).toBe(0);
+		expect(stopped.failed).toHaveLength(1);
+		expect(stopped.stopped).toContain('timed out');
+		const refusing = { ...t.room.client, beginUpload: async () => { begun++; throw new ReviewRoomError(400, 'Upload refused'); } } as unknown as ReviewRoomClient;
+		const refused = await pushCodedUnstored({ ...t.push, client: refusing }, t.project.project_id);
+		expect(begun).toBe(3);
+		expect(refused.failed).toHaveLength(2);
+		expect(refused.stopped).toBeNull();
+	});
+
 	test('is pushed from the studio store, and its store object is deleted once the feed shows the version ready', async () => {
 		const t = await setup();
 		const dropped = await receiveDrop(t.drops, { projectId: t.project.project_id, name: 'door.mp4', kind: 'video', type: 'video/mp4', bytes: BYTES, expectedVersion: t.project.version, cardId: 'uncoded' });
@@ -305,6 +328,19 @@ describe('working copies', () => {
 		expect(new Uint8Array(await readFile(file!))).toEqual(BYTES);
 		t.objects.clear();
 		expect(await workingCopy({ studio: t.push.studio!, dir }, { store_key: arrived.store_key, name: 'still.png' })).toBe(file);
+	});
+
+	test('two requests for the same take at once share one copy and leave no part file', async () => {
+		const t = await setup();
+		const arrived = await storeArrival(t.drops, { projectId: t.project.project_id, fileName: 'still.png', bytes: BYTES, type: 'image/png' });
+		const dir = join(t.root, 'working-race');
+		const studio = t.push.studio!;
+		let reads = 0;
+		const counted = { ...studio, read: (...args: Parameters<typeof studio.read>) => { reads++; return studio.read(...args); } } as typeof studio;
+		const [a, b] = await Promise.all([1, 2].map(() => workingCopy({ studio: counted, dir }, { store_key: arrived.store_key, name: 'still.png' })));
+		expect(a).toBe(b);
+		expect(reads).toBe(1);
+		expect((await readdir(dir)).filter((name) => name.endsWith('.part'))).toEqual([]);
 	});
 });
 

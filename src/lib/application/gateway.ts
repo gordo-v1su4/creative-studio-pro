@@ -1215,29 +1215,28 @@ export class ProjectCommandGateway {
 	}
 
 	private async ensureVoiceNodes(project: Project): Promise<void> {
-		const layout = (await this.store.readCanvasLayout(project.project_id)) ?? {
-			schema_version: 1 as const,
-			project_id: project.project_id,
-			nodes: [],
-			viewport: { x: 0, y: 0, zoom: 1 },
-			updated_at: new Date().toISOString()
-		};
-		const existing = new Set(layout.nodes.map((node) => node.node_id));
-		const additions = project.voices
-			.filter((voice) => !existing.has(voice.voice_id))
-			.map((voice, index) => ({
-				node_id: voice.voice_id,
-				type: 'voice' as const,
-				lane: 'voices' as const,
-				x: 380,
-				y: index * 200,
-				width: 320,
-				height: 280
-			}));
-		if (additions.length === 0) return;
-		await this.store.writeCanvasLayout(project.project_id, {
-			...layout,
-			nodes: [...layout.nodes, ...additions]
+		// One read-change-write under the layout lock, so a drop landing at the same time keeps its node.
+		await this.store.updateCanvasLayout(project.project_id, (current) => {
+			const layout = current ?? {
+				schema_version: 1 as const,
+				project_id: project.project_id,
+				nodes: [],
+				viewport: { x: 0, y: 0, zoom: 1 },
+				updated_at: new Date().toISOString()
+			};
+			const existing = new Set(layout.nodes.map((node) => node.node_id));
+			const additions = project.voices
+				.filter((voice) => !existing.has(voice.voice_id))
+				.map((voice, index) => ({
+					node_id: voice.voice_id,
+					type: 'voice' as const,
+					lane: 'voices' as const,
+					x: 380,
+					y: index * 200,
+					width: 320,
+					height: 280
+				}));
+			return additions.length === 0 ? null : { ...layout, nodes: [...layout.nodes, ...additions] };
 		});
 	}
 }

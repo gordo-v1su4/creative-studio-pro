@@ -184,5 +184,9 @@ describe('export route and the read-only copy', () => {
 		expect(await call('GET', `/api/projects/${TR130}/files/a.mp4`)).toBeNull();
 		expect(await call('POST', '/api/projects/01a2067a-0000-7000-8000-00000000a861/layout', {})).toBeNull();
 		expect(await call('POST', '/api/projects', {})).toBeNull();
+		// A malformed escape in the path names no project: let through (the route answers it), never a thrown URIError.
+		expect(await call('POST', '/api/projects/%E0%A4%A/layout', {})).toBeNull();
+		expect(await call('POST', '/api/series/%E0%A4%A', { action: 'sync' })).toBeNull();
+		expect((await call('POST', '/api/series/%E0%A4%A', { action: 'episode_codes', project_id: TR130 }))?.status).toBe(409);
 	});
 });

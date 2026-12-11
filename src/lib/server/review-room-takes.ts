@@ -9,7 +9,7 @@ import { safeFileName } from '$lib/domain/media';
 import { DELIVERABLE_KINDS, episodeCode, formatDeliverableCode, formatShotCode, parseShotCode, type DeliverableKind } from '$lib/domain/shot-codes';
 import { applyRejectTake, applyRestoreTake, pickFor } from '$lib/domain/takes';
 import type { SeriesRecord, SeriesStore } from './series';
-import { idempotencyKey, kindMismatch, uploadTake, type ChangeFeed, type ReviewRoomClient } from './review-room';
+import { idempotencyKey, kindMismatch, ReviewRoomError, uploadTake, type ChangeFeed, type ReviewRoomClient } from './review-room';
 import type { MediaProbe } from './media-probe';
 import type { StudioStore } from './studio-store';
 import type { ProjectMedia } from './project-media';
@@ -282,14 +282,30 @@ export async function pushTake(deps: PushDeps, projectId: string, takeId: string
 }
 
 /**
+ * A definite refusal from Review Room (a 4xx, a take of the other kind among them): nothing of that take was stored,
+ * so a run can go on to the next take. Anything else thrown (a network error, a timeout, a 5xx, a step on this side)
+ * leaves the upload's result unknown, and a run stops there (CODING_STANDARDS.md).
+ */
+export function isRefusal(cause: unknown): boolean {
+	return cause instanceof ReviewRoomError && cause.status >= 400 && cause.status < 500;
+}
+
+/** What a run that pushes takes one after another did: how many were stored, which failed, and where it stopped (null when it went through). */
+export interface PushRun { stored: number; failed: Array<{ take_id: string; message: string }>; stopped: string | null }
+
+/** The note for a run that stopped at a take whose upload it could not confirm. */
+export const stoppedAt = (name: string, message: string) => `Stopped at ${name}: ${message}. Its upload could not be confirmed, so no further takes were sent; run it again to go on.`;
+
+/**
  * An unstored take whose shot now has a code and a folder in the series tree is pushed to Review Room (ADR 0016);
  * its studio-store object goes once the changes feed confirms the version (pullTakes). Shots still without a code
  * are left as they are, so this is cheap to run after every sync or pull.
  */
-export async function pushCodedUnstored(deps: PushDeps, projectId: string): Promise<{ project: Project | null; stored: number; failed: Array<{ take_id: string; message: string }> }> {
+export async function pushCodedUnstored(deps: PushDeps, projectId: string): Promise<{ project: Project | null } & PushRun> {
 	let project = await deps.store.readProject(projectId);
-	if (!project || (!project.series && !project.review_room)) return { project, stored: 0, failed: [] };
+	if (!project || (!project.series && !project.review_room)) return { project, stored: 0, failed: [], stopped: null };
 	let stored = 0;
+	let stopped: string | null = null;
 	const failed: Array<{ take_id: string; message: string }> = [];
 	const feeds = new Map<string, Promise<ChangeFeed | null>>();
 	for (const take of project.production.assets.filter((asset) => asset.store_key && !asset.review_room && asset.kind !== 'audio' && !asset.rejected)) {
@@ -304,7 +320,11 @@ export async function pushCodedUnstored(deps: PushDeps, projectId: string): Prom
 		try {
 			const pushed = await pushTake(deps, projectId, take.asset_id);
 			if (pushed.ok) { project = pushed.project; stored += 1; } else failed.push({ take_id: take.asset_id, message: pushed.message });
-		} catch (cause) { failed.push({ take_id: take.asset_id, message: cause instanceof Error ? cause.message : 'Review Room did not take the file' }); }
+		} catch (cause) {
+			const message = cause instanceof Error ? cause.message : 'Review Room did not take the file';
+			failed.push({ take_id: take.asset_id, message });
+			if (!isRefusal(cause)) { stopped = stoppedAt(take.name, message); break; }
+		}
 	}
-	return { project, stored, failed };
+	return { project, stored, failed, stopped };
 }

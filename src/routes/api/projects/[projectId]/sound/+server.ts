@@ -103,7 +103,7 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
 		return quoted.ok ? json({ ok: true, data: { credits: quoted.credits } }) : fail(quoted.status, quoted.message);
 	}
 	if (body.action === 'generate_effect') {
-		const made = await generateEffect({ ...deps, generator: getSfxGenerator(), download: async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`Download failed: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); } }, { projectId: projectId.data, cutId: body.cut_id, version: body.version, prompt: body.prompt, duration_s: body.duration_s, at_s: body.at_s, confirmed_credits: body.confirmed_credits });
+		const made = await generateEffect({ ...deps, generator: getSfxGenerator(), download: async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(120_000) }); if (!r.ok) throw new Error(`Download failed: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); } }, { projectId: projectId.data, cutId: body.cut_id, version: body.version, prompt: body.prompt, duration_s: body.duration_s, at_s: body.at_s, confirmed_credits: body.confirmed_credits });
 		return made.ok ? json({ ok: true, data: made.project }) : fail(made.status, made.message);
 	}
 	const built = await buildMix(deps, projectId.data, body.cut_id, body.version);

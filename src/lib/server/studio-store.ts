@@ -1,3 +1,4 @@
+import { fetchWithHeadersTimeout, MEDIA_HEADERS_TIMEOUT_MS } from './fetch-timeout';
 /**
  * The studio store (ADR 0016): this app's own RustFS bucket, where a file not yet in Review Room waits, with its
  * poster, frame strip and playback copy beside it. It goes through the shared media gateway (CSP_MEDIA_GATEWAY_*),
@@ -51,13 +52,14 @@ export function createStudioStore(config: StudioStoreConfig): StudioStore {
 		},
 		async read(key, range = null) {
 			// The gateway answers 302 to the bucket's public address, which honours Range; fetch follows it.
-			const response = await call(`${gateway}/files/${object(key)}`, { headers: range ? { range } : {} });
+			// A headers timeout only: the body may be a whole take streamed to a player.
+			const response = await fetchWithHeadersTimeout(call, `${gateway}/files/${object(key)}`, { headers: range ? { range } : {} }, MEDIA_HEADERS_TIMEOUT_MS);
 			if (response.status === 404 || response.status === 403) { await response.body?.cancel(); return null; }
 			if (!response.ok && response.status !== 416) { await response.body?.cancel(); throw new StudioStoreError(response.status, `Studio store read failed (${response.status})`); }
 			return response;
 		},
 		async delete(key) {
-			const response = await call(`${gateway}/objects/${object(key)}`, { method: 'DELETE', headers: auth });
+			const response = await call(`${gateway}/objects/${object(key)}`, { method: 'DELETE', headers: auth, signal: AbortSignal.timeout(30_000) });
 			if (!response.ok) throw new StudioStoreError(response.status, `Studio store delete failed (${response.status})`);
 		}
 	};

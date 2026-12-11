@@ -36,13 +36,21 @@ export function kindMismatch(feed: ChangeFeed | null, assetCode: string, type: s
 /** A stable Idempotency-Key for one operation: same series + folder + body → same key on every retry. */
 export const idempotencyKey = (...parts: string[]) => `csp-${createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 48)}`;
 
+/** Review Room API calls give up after this long (CODING_STANDARDS.md). */
+export const REVIEW_ROOM_TIMEOUT_MS = 30_000;
+/** A signed upload gets two minutes plus a second per 256 KB, so a big take on a slow link still has time. */
+export const uploadTimeoutMs = (bytes: number) => 120_000 + Math.ceil(bytes / 262_144) * 1000;
+/** A download into memory (a take or a poster) gives up after ten minutes. */
+const DOWNLOAD_TIMEOUT_MS = 600_000;
+
 export function createReviewRoomClient(config: ReviewRoomConfig) {
 	const call = config.fetch ?? fetch;
 	async function request<T>(method: string, path: string, body?: unknown, key?: string): Promise<T> {
 		const response = await call(`${config.baseUrl.replace(/\/$/, '')}${path}`, {
 			method,
 			headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
-			body: body === undefined ? undefined : JSON.stringify(body)
+			body: body === undefined ? undefined : JSON.stringify(body),
+			signal: AbortSignal.timeout(REVIEW_ROOM_TIMEOUT_MS)
 		});
 		const text = await response.text();
 		const json = text ? JSON.parse(text) : {};
@@ -70,7 +78,7 @@ export function createReviewRoomClient(config: ReviewRoomConfig) {
 		},
 		/** PUT bytes to a signed storage URL (no Review Room bearer; the URL is the credential). */
 		async putSigned(url: string, bytes: Uint8Array, type: string): Promise<void> {
-			const response = await call(url, { method: 'PUT', headers: { 'content-type': type }, body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type }) });
+			const response = await call(url, { method: 'PUT', headers: { 'content-type': type }, body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), signal: AbortSignal.timeout(uploadTimeoutMs(bytes.byteLength)) });
 			if (!response.ok) throw new ReviewRoomError(response.status, `Storage upload failed (${response.status})`);
 		},
 		async completeUpload(sessionId: string, input: { posterSizeBytes: number; durationSec: number; width: number; height: number }) {
@@ -93,7 +101,7 @@ export function createReviewRoomClient(config: ReviewRoomConfig) {
 			return request<{ original: { url: string; mimeType: string; sizeBytes: number; expiresAt: number }; poster: { url: string; expiresAt: number } | null }>('GET', `/api/v1/versions/${encodeURIComponent(versionId)}/media`);
 		},
 		async download(url: string): Promise<Uint8Array> {
-			const response = await call(url);
+			const response = await call(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
 			if (!response.ok) throw new ReviewRoomError(response.status, `Download failed (${response.status})`);
 			return new Uint8Array(await response.arrayBuffer());
 		},
