@@ -1169,8 +1169,8 @@
 		return saves.flush();
 	}
 
-	async function post(path: string, body: Record<string, unknown>): Promise<Project> {
-		const response = await fetch(`/api/projects/${project.project_id}/${path}`, {
+	async function post(path: string, body: Record<string, unknown>, projectId = project.project_id): Promise<Project> {
+		const response = await fetch(`/api/projects/${projectId}/${path}`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify(body)
@@ -1186,23 +1186,27 @@
 		card_id: clip.cardId, asset_id: clip.assetId, in_s: clip.in, out_s: clip.out, ...(clip.speed ? { speed: clip.speed } : {})
 	}));
 
+	/** What the last save writes when the player closes with an edit still waiting (frozen as it closed). */
+	let closing: { source: typeof source; project: Project; clips: Clip[] } | null = null;
+
 	async function save(): Promise<boolean> {
 		// Every clip's real length is in before anything is written.
 		await allRead;
+		const at = closing ?? { source, project, clips };
 		try {
-			if (source.kind === 'cut') {
-				const entries: CutEntry[] = entriesOf(clips).map((entry, i) => ({ entry_id: clips[i].id, ...entry }));
-				await post('cuts', { command: 'edit_cut', expected_version: project.version, cut_id: source.cutId, entries });
+			if (at.source.kind === 'cut') {
+				const entries: CutEntry[] = entriesOf(at.clips).map((entry, i) => ({ entry_id: at.clips[i].id, ...entry }));
+				await post('cuts', { command: 'edit_cut', expected_version: at.project.version, cut_id: at.source.cutId, entries }, at.project.project_id);
 			} else {
 				// A selection's trims and ramps are the takes' own defaults.
-				const byAsset = new Map(clips.map((clip) => [clip.assetId, clip]));
-				const assets = project.production.assets.map((asset) => {
+				const byAsset = new Map(at.clips.map((clip) => [clip.assetId, clip]));
+				const assets = at.project.production.assets.map((asset) => {
 					const clip = byAsset.get(asset.asset_id);
 					if (!clip) return asset;
 					const { speed: _old, ...rest } = asset;
 					return { ...rest, in_s: clip.in, out_s: clip.out, ...(clip.speed ? { speed: clip.speed } : {}) };
 				});
-				await post('production', { mode: 'save', expected_version: project.version, production: { ...project.production, assets } });
+				await post('production', { mode: 'save', expected_version: at.project.version, production: { ...at.project.production, assets } }, at.project.project_id);
 			}
 			saveState = 'saved';
 			return true;
@@ -1350,7 +1354,11 @@
 			for (const voice of voices.values()) releaseVoice(voice);
 			voices.clear();
 			clearSeekPreview();
-			saves.cancel();
+			// A trim made just before closing (Esc, another cut, another stage) is still written, as it stood.
+			if (saves.pending && !readOnly) {
+				closing = { source, project, clips: [...clips] };
+				void saves.flush();
+			} else saves.cancel();
 		};
 	});
 </script>

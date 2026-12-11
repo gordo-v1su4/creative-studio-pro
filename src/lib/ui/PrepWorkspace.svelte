@@ -423,11 +423,17 @@
 		watching.add(key);
 		try { await poll(key); } finally { watching.delete(key); }
 	}
+	/** False once Prep closes: its checks stop (the job's state is read again when Prep opens). */
+	let alive = true;
+	$effect(() => () => { alive = false; });
 	async function poll(key: string) {
 		const item = items.find((entry) => entry.entry.key === key);
 		if (!jobs[key] || jobs[key].phase !== 'making') jobs[key] = { phase: 'making', job_id: item?.state.job?.job_id, since: item?.state.job ? Date.parse(item.state.job.sent_at) : Date.now() };
+		// The checks belong to this project: after a switch they stop rather than ask the next project's Prep.
+		const projectId = project.project_id;
 		for (let tries = 0; tries < 90; tries++) {
 			await new Promise((done) => setTimeout(done, 10_000));
+			if (!alive || project.project_id !== projectId) return;
 			const settled = await call(key, 'Checking Higgsfield…', { action: 'settle', key });
 			if (!settled) { jobs[key] = { ...jobs[key], phase: 'failed', message: error ?? 'Higgsfield did not return the sheet' }; return; }
 			if (!settled.pending) { jobs[key] = { ...jobs[key], phase: 'returned', since: Date.now() }; return; }
@@ -928,7 +934,6 @@
 	.identity label.wide { grid-column: span 2; }
 	.identity label.full { grid-column: 1 / -1; }
 	.identity span { color: var(--color-nr-dim); font-size: 10.5px; }
-	.identity em { color: var(--color-nr-muted); font: normal 10px var(--font-mono); }
 	.identity input { min-width: 0; border: 0; border-radius: 4px; background: var(--color-raised); padding: 3px 6px; color: var(--color-nr-ink); font: 12px var(--font-sans); outline: none; }
 	.identity input:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -1px; }
 	.handoff { border: 0; border-radius: 5px; background: var(--color-raised); padding: 6px 8px; color: var(--color-nr-text); font: 11px/1.5 var(--font-mono); }

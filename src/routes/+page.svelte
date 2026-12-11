@@ -649,7 +649,12 @@
 		return { nodes: [], edges: spine };
 	}
 
-	function adoptProject(project: Project, nextLayout: CanvasLayout | null = layout) {
+	/**
+	 * Show a project. Only `openProject` may change which project is open: an answer that lands after the operator moved
+	 * to another project (a slow save, a poll, a split) is dropped, and its own project has it when opened again.
+	 */
+	function adoptProject(project: Project, nextLayout: CanvasLayout | null = layout, open = false) {
+		if (!open && activeProject && activeProject.project_id !== project.project_id) return;
 		const keepEdits = seedDirty;
 		activeProject = project;
 		if (!keepEdits) {
@@ -686,10 +691,17 @@
 
 	/** Run one board request against the latest version, after every earlier one; adopt what the server returns. */
 	function enqueueBoard(send: (project: Project) => Promise<Response>, adopted?: (body: Record<string, unknown>) => void) {
+		// The project it was asked for, not whichever is open when its turn comes: files dropped on A before a switch to
+		// B still land in A.
+		const forId = activeProject?.project_id;
+		if (!forId) return;
 		takeQueue = takeQueue.then(async () => {
-			const project = activeProject;
-			if (!project) return;
 			try {
+				let project = activeProject?.project_id === forId ? activeProject : null;
+				if (!project) {
+					project = ((await (await fetch(`/api/projects/${forId}`)).json()) as { project?: Project }).project ?? null;
+					if (!project) return;
+				}
 				type Answer = ({ ok: true; data: Project } | { ok: false; error: { message: string; code?: string } }) & Record<string, unknown>;
 				let result = (await (await send(project)).json()) as Answer;
 				// The project can move on underneath a request (Review Room's changes arrive on their own): read it
@@ -704,8 +716,9 @@
 				adopted?.(result);
 				if (activeProject?.project_id === project.project_id) adoptProject(withPendingPicks(result.data));
 			} catch (e) {
+				if (activeProject?.project_id !== forId) return;
 				loadError = e instanceof Error ? e.message : 'Board update failed';
-				await openProject(project.project_id);
+				await openProject(forId);
 			}
 		});
 	}
@@ -1059,7 +1072,7 @@
 			try {
 				const response = await fetch(`/api/projects/${project.project_id}/animate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'poll' }) });
 				const result = (await response.json()) as { ok: true; data: Project } | { ok: false };
-				if (result.ok && activeProject && result.data.version !== activeProject.version) {
+				if (result.ok && activeProject?.project_id === project.project_id && result.data.version > activeProject.version) {
 					const landed = (result.data.production.generations ?? []).filter((generation) => generation.settled_at && !activeProject?.production.generations?.find((entry) => entry.request_id === generation.request_id)?.settled_at);
 					adoptProject(withPendingPicks(result.data));
 					for (const generation of landed) {
@@ -1260,15 +1273,19 @@
 		}
 	}
 
+	/** Counts project opens: only the newest one's answer is shown, so two quick picks never land in the wrong order. */
+	let openSeq = 0;
 	async function openProject(projectId: string) {
+		const seq = ++openSeq;
 		try {
 			const response = await fetch(`/api/projects/${projectId}`);
 			if (!response.ok) throw new Error(`GET /api/projects/${projectId} failed: ${response.status}`);
 			const body = (await response.json()) as { project: Project; layout: CanvasLayout | null; pulled?: typeof pulledCopy };
+			if (seq !== openSeq) return;
 			const switching = activeProject?.project_id !== projectId;
 			if (switching) ui.storyLevel = null;
 			pulledCopy = body.pulled ?? null;
-			adoptProject(body.project, body.layout);
+			adoptProject(body.project, body.layout, true);
 			viewport = body.layout?.viewport ?? { x: 0, y: 0, zoom: 1 };
 			// A project (or group, in showGroup) that just opened is centered on its shots; a reload keeps the view.
 			if (switching) fitRequest = projectId;
@@ -1277,7 +1294,7 @@
 			seedError = null;
 			roomError = null;
 		} catch (e) {
-			loadError = e instanceof Error ? e.message : 'Project read failed';
+			if (seq === openSeq) loadError = e instanceof Error ? e.message : 'Project read failed';
 		}
 	}
 
@@ -1318,6 +1335,8 @@
 
 	/** Open another project from the picker, and keep the address (?project=) pointing at it. */
 	async function switchProject(projectId: string) {
+		// A live call belongs to its project: it ends rather than act on the next one.
+		if (liveChat.state !== 'off' && liveChat.projectId !== projectId) void liveChat.stop('Switched project');
 		await openProject(projectId);
 		const url = new URL(location.href);
 		url.searchParams.set('project', projectId);
@@ -1735,7 +1754,8 @@
 		{/if}
 		<aside class={['rail wa-rail relative hidden bg-side md:flex md:flex-col', canvasOpen && !railCollapsed && !opening ? 'rounded-[10px] md:mr-[3px]' : '']} aria-label="Canvas layers" aria-hidden={!canvasOpen || railCollapsed || opening}>
 			{#if canvasOpen && !railCollapsed && !opening}
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+				<!-- A focusable separator is a valid control (arrow keys nudge it); svelte-check does not know that. -->
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 				<div class={['rail-resize', railResizing && 'active']} role="separator" aria-orientation="vertical" aria-label="Resize the layers panel" aria-valuemin={RAIL_MIN} aria-valuemax={RAIL_MAX} aria-valuenow={railWidth} tabindex="0" title="Drag to resize" onpointerdown={startRailResize} onkeydown={nudgeRail} ondblclick={() => { railWidth = 260; try { localStorage.setItem('csp.rail-width', '260'); } catch { /* private mode */ } }}></div>
 			{/if}
 			{#if canvasOpen && !railCollapsed && !opening}
