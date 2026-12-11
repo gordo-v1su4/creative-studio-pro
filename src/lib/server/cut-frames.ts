@@ -73,21 +73,39 @@ export interface CutFrameDeps {
 	grab?: (source: string, seconds: number) => Promise<Uint8Array>;
 }
 
-/** Stills for a stretch of the cut, labelled by shot code. A slate or a take that can't be read gives no image. */
+/** How many ffmpeg grabs run at once: quicker than one after another, without a burst of 24 processes. */
+export const GRAB_PARALLEL = 4;
+
+/**
+ * Stills for a stretch of the cut, labelled by shot code, in program order. A slate or a take that can't be found
+ * or read gives no image; the other stills still come back.
+ */
 export async function grabCutFrames(deps: CutFrameDeps, project: Project, input: Parameters<typeof framePlan>[1]): Promise<{ ok: true; frames: CutFrame[] } | Failure> {
 	const plan = framePlan(project, input);
 	if (!plan.ok) return plan;
 	const grab = deps.grab ?? grabFrame;
-	const frames: CutFrame[] = [];
-	for (const sample of plan.samples) {
+	const still = async (sample: FrameSample): Promise<CutFrame> => {
 		const card = project.production.cards.find((entry) => entry.card_id === sample.card_id);
 		const label = { at_s: sample.at_s, code: card ? shotCode(project, card) : 'unknown shot', title: card?.title ?? '' };
 		const asset = sample.slate ? null : project.production.assets.find((entry) => entry.asset_id === sample.asset_id);
-		const source = asset && asset.kind !== 'audio' ? await deps.sourceFor(asset) : null;
-		if (!asset || !source) { frames.push({ ...label, image: null }); continue; }
-		const data = await grab(source, asset.kind === 'image' ? 0 : sample.source_s);
-		frames.push({ ...label, image: { data, mediaType: 'image/jpeg' } });
-	}
+		try {
+			const source = asset && asset.kind !== 'audio' ? await deps.sourceFor(asset) : null;
+			if (!asset || !source) return { ...label, image: null };
+			const data = await grab(source, asset.kind === 'image' ? 0 : sample.source_s);
+			return { ...label, image: { data, mediaType: 'image/jpeg' } };
+		} catch {
+			return { ...label, image: null };
+		}
+	};
+	const frames: CutFrame[] = new Array(plan.samples.length);
+	let next = 0;
+	const worker = async () => {
+		while (next < plan.samples.length) {
+			const index = next++;
+			frames[index] = await still(plan.samples[index]);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(GRAB_PARALLEL, plan.samples.length) }, worker));
 	return { ok: true, frames };
 }
 

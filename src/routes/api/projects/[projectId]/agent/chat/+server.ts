@@ -14,6 +14,9 @@ import { suggestionReply, suggestionStream } from '$lib/server/chat-opening';
  * skill as its brief. Its brief and tools (read the series, cards for loglines and Notion writes) live in
  * `agent-chat.ts`, shared with Live chat's delegated turns.
  */
+/** A typed reply (tool calls included) is given up after this long, as a delegated one is. */
+const CHAT_TIMEOUT_MS = 180_000;
+
 export const POST: RequestHandler = async ({ params, request }) => {
 	const projectId = idSchema.safeParse(params.projectId);
 	if (!projectId.success) return json({ ok: false, error: { message: 'Invalid project id' } }, { status: 400 });
@@ -39,7 +42,9 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		system: setup.system,
 		messages: await convertToModelMessages(body.messages),
 		stopWhen: setup.stopWhen,
-		tools: setup.tools
+		tools: setup.tools,
+		// Stop, leaving the page or another project's chat ends the request: the model and its tool loop stop with it.
+		abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(CHAT_TIMEOUT_MS)])
 	});
 	return result.toUIMessageStreamResponse(turn.stream);
 };

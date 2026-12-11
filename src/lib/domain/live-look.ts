@@ -90,7 +90,8 @@ const sideOf = (project: Project, cardId: string, takeId: string | null, trim: {
 	return { card_id: cardId, code: shortName(shotCode(project, card)), title: card.title, take_id: take?.asset_id ?? null, kind: take?.kind ?? null, in_s: inS, out_s: outS, length_s: length };
 };
 
-const clockOf = (seconds: number) => `${Math.floor(Math.max(0, seconds) / 60)}:${(Math.max(0, seconds) % 60).toFixed(1).padStart(4, '0')}`;
+/** m:ss.s, rounded to tenths before the minutes are split off (59.97 s reads 1:00.0, not 0:60.0). */
+export const clockOf = (seconds: number) => { const tenths = Math.round(Math.max(0, seconds) * 10); return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`; };
 
 /**
  * The cut point the operator means. On the Cut stage: the cut nearest the playhead in the cut on screen. On Shots:

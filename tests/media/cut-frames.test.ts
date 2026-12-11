@@ -59,3 +59,35 @@ test('grabs JPEG stills from a short local clip; the slate has none', async () =
 	}
 	expect(result.frames.slice(2).map((frame) => frame.image)).toEqual([null, null]);
 });
+
+test('an unreadable take gives that still no image; the others still come back', async () => {
+	let calls = 0;
+	const grab = async (_source: string, seconds: number) => {
+		calls += 1;
+		if (seconds < 1) throw new Error('ffmpeg failed: moov atom not found');
+		return new Uint8Array([0xff, 0xd8, 1]);
+	};
+	const result = await grabCutFrames({ sourceFor: () => clip, grab }, project(), { cut_id: 'cut1', from_s: 0, to_s: 2, count: 4 });
+	if (!result.ok) throw new Error(result.message);
+	expect(calls).toBe(2);
+	expect(result.frames.map((frame) => frame.image ? 'seen' : null)).toEqual([null, 'seen', null, null]);
+});
+
+test('grabs run at most four at a time and come back in program order', async () => {
+	let running = 0;
+	let most = 0;
+	const grab = async (_source: string, seconds: number) => {
+		running += 1;
+		most = Math.max(most, running);
+		// Later stills answer first, so order can only come from the plan.
+		await new Promise((resolve) => setTimeout(resolve, Math.round(20 - seconds * 10)));
+		running -= 1;
+		return new Uint8Array([Math.round(seconds * 100)]);
+	};
+	const result = await grabCutFrames({ sourceFor: () => clip, grab }, project(), { cut_id: 'cut1', from_s: 0, to_s: 1, count: 10 });
+	if (!result.ok) throw new Error(result.message);
+	expect(most).toBe(4);
+	const order = result.frames.map((frame) => frame.image!.data[0]);
+	expect(order).toEqual([...order].sort((a, b) => a - b));
+	expect(result.frames.map((frame) => frame.at_s)).toEqual(result.frames.map((frame) => frame.at_s).sort((a, b) => a - b));
+});

@@ -92,12 +92,21 @@
 		void chat.sendMessage({ text: ask.text });
 	});
 	$effect(() => { void chat; threadId = null; loaded = false; void loadThread('GET'); });
-	// Live chat 7: which thread is on screen, so a delegated turn goes where the operator can see it.
-	$effect(() => { liveChat.showing(projectId, threadId); return () => liveChat.showing(projectId, null); });
+	// Another project's chat replaces this one: the old one's reply (and the model's tool loop behind it) stops.
+	let previousChat: typeof chat | null = null;
+	$effect(() => { const current = chat; if (previousChat && previousChat !== current) void previousChat.stop(); previousChat = current; });
+	// Live chat 7: which thread is on screen, so a delegated turn goes where the operator can see it. The project and
+	// thread are taken now, so closing tells the call about the project that was shown, not the one opened next.
+	$effect(() => { const shownId = projectId; liveChat.showing(shownId, threadId); return () => liveChat.showing(shownId, null); });
 	function newChat() { if (!busy) void loadThread('POST'); }
-	// Live chat (#93): spoken turns are saved on the server as they're said; reload the thread to show them
-	// (not mid-reply, so a streaming answer isn't replaced; the next save after it catches up).
-	$effect(() => { if (liveChat.savedTurns && liveChat.projectId === projectId && !busy) void loadThread('GET'); });
+	// Live chat (#93): spoken turns are saved on the server as they're said; reload the thread to show them, only
+	// when a save happened since the last reload (a typed reply ending is not one: its own save may still be on the
+	// way), and not mid-reply, so a streaming answer isn't replaced; a save made meanwhile reloads once it ends.
+	let seenSaves = liveChat.savedTurns;
+	$effect(() => {
+		const saves = liveChat.savedTurns;
+		if (saves > seenSaves && liveChat.projectId === projectId && !busy) { seenSaves = saves; void loadThread('GET'); }
+	});
 	const busy = $derived(chat.status === 'submitted' || chat.status === 'streaming');
 	// Live chat 5: from a send until reply text streams, the Agent says it is working (and which tool it is in).
 	const activity = $derived(agentActivity(chat.messages, chat.status));

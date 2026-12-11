@@ -71,6 +71,8 @@ const INTENT_WAIT_MS = 8000;
 const EDITOR_ASK_WAIT_MS = 100_000;
 /** How often what's on screen is read during a call. */
 const FOLLOW_TICK_MS = 250;
+/** The browser stops waiting for the session route a little after the server gives up on OpenAI (15 s). */
+const SESSION_WAIT_MS = 20_000;
 
 class LiveChat {
 	available = $state(false);
@@ -108,8 +110,9 @@ class LiveChat {
 	/** Turn ids the Story chat has on screen, and those waiting to land. */
 	private onScreen = new Set<string>();
 	private landing = new Map<string, () => void>();
-	/** The thread the open Story chat shows (null when none is open). */
-	private shownThread: string | null = null;
+	/** The thread each project's open Story chat shows (none when it is closed); the call uses its own project's. */
+	private shownThreads = new Map<string, string>();
+	private get shownThread(): string | null { return (this.projectId && this.shownThreads.get(this.projectId)) || null; }
 	/** Following the screen: the line the session last heard, and the timer that reads the screen. */
 	private follow: FollowState | null = null;
 	private followTimer: ReturnType<typeof setInterval> | null = null;
@@ -117,6 +120,8 @@ class LiveChat {
 	private lines = 0;
 	/** Stops hearing edit passes end (set while a call is on). */
 	private unhearPass: (() => void) | null = null;
+	/** Spoken turns whose last save failed: sent again with the next save, so no words are lost. */
+	private unsaved = new Set<string>();
 
 	get warning() { return this.todayUsd >= this.warnUsd && this.warnUsd > 0; }
 
@@ -165,7 +170,8 @@ class LiveChat {
 			audio.autoplay = true;
 			peer.addEventListener('track', (event) => { if (!stale()) { audio.srcObject = new MediaStream([event.track]); void audio.play().catch(() => {}); } });
 			// "disconnected" is often a passing blip that WebRTC recovers from; only "failed" ends the call.
-			peer.addEventListener('connectionstatechange', () => { if (!stale() && peer.connectionState === 'failed') void this.stop('The connection dropped'); });
+			// A failed connection can't carry the close handshake: release at once.
+			peer.addEventListener('connectionstatechange', () => { if (!stale() && peer.connectionState === 'failed') void this.stop('The connection dropped', false); });
 			for (const track of mic.getAudioTracks()) peer.addTrack(track, mic);
 			const channel = peer.createDataChannel('oai-events');
 			channel.addEventListener('message', (message) => { if (!stale()) this.onEvent(message.data); });
@@ -176,7 +182,7 @@ class LiveChat {
 			await iceGathered(peer);
 			if (stale()) return dropOwn();
 			const response = await fetch(`/api/projects/${projectId}/live-chat`, {
-				method: 'POST', headers: { 'content-type': 'application/json' },
+				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(SESSION_WAIT_MS),
 				body: JSON.stringify({ sdp: peer.localDescription?.sdp, screen: this.screen() })
 			});
 			const result = await response.json().catch(() => null) as { ok: boolean; data?: { session_id: string; sdp: string; thread_id: string; today_usd: number }; error?: { message: string } } | null;
@@ -199,20 +205,25 @@ class LiveChat {
 		} catch (cause) {
 			if (stale()) return dropOwn();
 			const message = cause instanceof Error ? cause.message : String(cause);
-			this.error = (cause as { name?: string })?.name === 'NotAllowedError' ? 'Microphone permission was denied' : message;
+			const name = (cause as { name?: string })?.name;
+			this.error = name === 'NotAllowedError' ? 'Microphone permission was denied' : name === 'TimeoutError' ? 'Live chat did not open in time' : message;
 			dropOwn();
 			this.release();
 		}
 	}
 
-	/** Ends the call: `session.close`, then up to 15 s for `session.closed`, then everything is released. */
-	async stop(reason: string) {
+	/**
+	 * Ends the call: `session.close`, then up to 15 s for `session.closed`, then everything is released. `handshake`
+	 * false (OpenAI already closed the session, or the connection failed) skips the close and the wait, so the
+	 * microphone stops at once.
+	 */
+	async stop(reason: string, handshake = true) {
 		if (this.state === 'off' || this.state === 'closing') return;
 		const wasOn = this.state === 'on';
 		if (!wasOn) this.attempt++; // a start still on its way finds itself stale and drops what it made
 		this.state = 'closing';
 		this.ended = reason;
-		if (wasOn && this.channel?.readyState === 'open') {
+		if (handshake && wasOn && this.channel?.readyState === 'open') {
 			await new Promise<void>((resolve) => {
 				const timer = setTimeout(resolve, CLOSE_WAIT_MS);
 				this.resolveClosed = () => { clearTimeout(timer); resolve(); };
@@ -243,6 +254,7 @@ class LiveChat {
 		this.landing.clear();
 		this.sessionId = this.threadId = null;
 		this.transcript = null;
+		this.unsaved.clear();
 		this.state = 'off';
 	}
 
@@ -278,7 +290,7 @@ class LiveChat {
 			case 'session.closed':
 				void this.reportUsage(usageOf(event), true);
 				this.resolveClosed?.();
-				if (this.state === 'on') void this.stop('The call ended');
+				if (this.state === 'on') void this.stop('The call ended', false);
 				return;
 			case 'error':
 				this.error = (event as { error?: { message?: string } }).error?.message ?? 'GPT-Live reported an error';
@@ -304,7 +316,7 @@ class LiveChat {
 
 	/** One read of the screen; a line that has settled goes to the session. */
 	private followTick() {
-		if (!this.follow || this.state !== 'on') return;
+		if (!this.follow || this.state !== 'on' || this.leftProject()) return;
 		const { state, send } = followScreen(this.follow, { line: this.lineNow(), playing: liveSteering.playback()?.playing ?? false, now: Date.now() });
 		this.follow = state;
 		if (send) this.send(screenAppend(send, `csp_screen_${++this.lines}`));
@@ -321,11 +333,26 @@ class LiveChat {
 		for (const [id, resolve] of this.landing) if (this.onScreen.has(id)) { this.landing.delete(id); resolve(); }
 	}
 
-	/** The Story chat says which thread it shows, or null when it closes (then nothing waiting can land). */
+	/**
+	 * The Story chat says which thread it shows, or null when it closes (then nothing waiting can land). Another
+	 * project's chat is not this call's: its thread is never where a delegated turn goes.
+	 */
 	showing(projectId: string, threadId: string | null) {
-		if (projectId !== this.projectId && threadId) this.onScreen.clear();
-		this.shownThread = threadId;
+		if (threadId) this.shownThreads.set(projectId, threadId);
+		else this.shownThreads.delete(projectId);
+		if (projectId !== this.projectId) return;
 		if (!threadId) { this.onScreen.clear(); for (const resolve of this.landing.values()) resolve(); this.landing.clear(); }
+	}
+
+	/**
+	 * The operator opened another project mid-call: the session, its thread and its routes are this project's, so the
+	 * call ends rather than talk about (or act on) the other one. No project open (the front door) is not a switch.
+	 */
+	private leftProject(): boolean {
+		const open = liveSteering.project();
+		if (this.state !== 'on' || !open || open.project_id === this.projectId) return false;
+		void this.stop('Switched project');
+		return true;
 	}
 
 	/** True once the open Story chat shows the turn; false if it doesn't in time (the panel is closed). */
@@ -344,7 +371,7 @@ class LiveChat {
 		const since = this.delegatedAt;
 		if (typeof offsetMs === 'number') this.delegatedAt = offsetMs;
 		const answer = (content: string) => { if (attempt === this.attempt) this.send({ type: 'session.commentary.append', event_id: `csp_${Date.now()}`, delegation_id: delegationId, content }); };
-		if (!projectId) return;
+		if (!projectId || this.leftProject()) return;
 		this.working += 1;
 		try {
 			// The spoken words go into the conversation first, so the Agent's turn comes after them; by then the last
@@ -473,15 +500,28 @@ class LiveChat {
 	}
 
 	private async saveTurns() {
-		const turns = this.transcript?.takeChanged() ?? [];
+		const transcript = this.transcript;
+		const turns = transcript ? retryTurns(transcript.takeChanged(), transcript.all(), this.unsaved) : [];
 		if (!turns.length || !this.threadId || !this.projectId) return;
 		const response = await fetch(`/api/projects/${this.projectId}/live-chat/turns`, {
 			method: 'POST', headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ thread_id: this.threadId, turns: turns.map(({ id, role, text }) => ({ id, role, text })) })
 		}).catch(() => null);
-		if (response?.ok) this.savedTurns += 1;
-		else this.error = 'Spoken turns could not be saved';
+		// A failed save keeps its turns for the next one (a call's transcript only grows, so the newest text goes).
+		const ids = turns.map((turn) => turn.id);
+		if (response?.ok) { for (const id of ids) this.unsaved.delete(id); this.savedTurns += 1; }
+		else { for (const id of ids) this.unsaved.add(id); this.error = 'Spoken turns could not be saved'; }
 	}
+}
+
+/**
+ * The turns to save: those changed since the last save, plus any whose earlier save failed (at their newest text),
+ * in the transcript's order.
+ */
+export function retryTurns<T extends { id: string }>(changed: T[], all: T[], unsaved: ReadonlySet<string>): T[] {
+	if (!unsaved.size) return changed;
+	const ids = new Set([...changed.map((turn) => turn.id), ...unsaved]);
+	return all.filter((turn) => ids.has(turn.id));
 }
 
 /** Waits for ICE gathering to finish (the offer then carries every candidate), at most 10 s. */

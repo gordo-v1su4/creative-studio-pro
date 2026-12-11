@@ -47,7 +47,7 @@ export function createOpenAICompatibleClient(connection: ModelConnection): Agent
 	const provider = createOpenAICompatible({ name: connection.choice.provider, apiKey: connection.apiKey, baseURL: connection.baseURL });
 	return {
 		choice: connection.choice,
-		async generate({ system, prompt, images = [], maxOutputTokens = 1800, timeoutMs = 60_000 }) {
+		async generate({ system, prompt, images = [], maxOutputTokens = 1800, timeoutMs = DEFAULT_MODEL_TIMEOUT_MS }) {
 			const common = { model: provider(connection.choice.model), system, maxOutputTokens: maxOutputTokens + REASONING_HEADROOM_TOKENS, abortSignal: AbortSignal.timeout(timeoutMs) };
 			const result = images.length === 0
 				? await generateText({ ...common, prompt })
@@ -92,18 +92,26 @@ function issueText(cause: unknown): string {
 	return cause instanceof Error ? cause.message : String(cause);
 }
 
+/** A call's time budget when it names none (the client's own default). */
+export const DEFAULT_MODEL_TIMEOUT_MS = 60_000;
+
 /**
  * Structured call: parse → on a schema/JSON failure, retry once with the
  * error → on a second failure throw AgentRuleBreakError. Transport errors
- * propagate untouched (they are not rule breaks).
+ * propagate untouched (they are not rule breaks). `timeoutMs` is the whole
+ * call's budget: the retry gets only what the first try left, so a caller
+ * waiting a little longer than the budget is never outlasted.
  */
 export async function generateStructured<T>(
 	client: AgentModelClient,
 	input: { system: string; prompt: string; images?: ModelImage[]; maxOutputTokens?: number; timeoutMs?: number },
 	parse: (value: unknown) => T
 ): Promise<T> {
+	const deadline = Date.now() + (input.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS);
 	const attempt = async (prompt: string): Promise<{ ok: true; value: T } | { ok: false; issue: string }> => {
-		const raw = await client.generate({ ...input, prompt });
+		const timeoutMs = deadline - Date.now();
+		if (timeoutMs <= 0) throw new DOMException('The model did not answer in time', 'TimeoutError');
+		const raw = await client.generate({ ...input, prompt, timeoutMs });
 		try { return { ok: true, value: parse(extractJsonObject(raw)) }; }
 		catch (cause) { return { ok: false, issue: issueText(cause) }; }
 	};
@@ -143,6 +151,29 @@ export async function fetchProviderModels(baseURL: string, apiKey: string, fetch
 	if (!response.ok) throw new Error(`Models endpoint returned HTTP ${response.status}`);
 	return parseModelList(await response.json().catch(() => null));
 }
+
+/** How long a provider's model listing is trusted before it is read again. */
+export const MODEL_LIST_TTL_MS = 5 * 60_000;
+
+const modelLists = new Map<string, { at: number; models: Promise<ProviderModel[]> }>();
+
+/**
+ * The provider's `/models` listing, kept for a few minutes per endpoint and key, so a route that only needs a model's
+ * vision flag doesn't wait on the listing (up to 15 s) every time. A failed read is not kept: the next call tries again.
+ */
+export function cachedProviderModels(baseURL: string, apiKey: string, fetchImpl: FetchLike = fetch, now: () => number = Date.now): Promise<ProviderModel[]> {
+	const key = `${baseURL.replace(/\/$/, '')}\n${apiKey}`;
+	const kept = modelLists.get(key);
+	if (kept && now() - kept.at < MODEL_LIST_TTL_MS) return kept.models;
+	const models = fetchProviderModels(baseURL, apiKey, fetchImpl);
+	const entry = { at: now(), models };
+	modelLists.set(key, entry);
+	models.catch(() => { if (modelLists.get(key) === entry) modelLists.delete(key); });
+	return models;
+}
+
+/** Forgets every kept listing (tests, or after the operator changes a provider). */
+export function clearModelListCache(): void { modelLists.clear(); }
 
 // ---------------------------------------------------------------------------
 // Resolution: project lock/override → app default → legacy KIMI_* env.

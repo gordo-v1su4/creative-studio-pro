@@ -14,7 +14,7 @@ import { isLoglinesCard } from '../../src/lib/domain/logline-card';
 import { isStoryCard } from '../../src/lib/domain/story-card';
 import { AGENT_CHAT_TOOLS, agentChatTurn } from '../../src/lib/server/agent-chat';
 import { ConversationStore, type Turn } from '../../src/lib/server/conversation-store';
-import { handleDelegation, type DelegationDeps } from '../../src/lib/server/live-delegation';
+import { DELEGATION_HISTORY_TURNS, handleDelegation, type DelegationDeps } from '../../src/lib/server/live-delegation';
 import { createNotionApi } from '../../src/lib/server/notion';
 import type { SeriesRecord } from '../../src/lib/server/series';
 import { notionFetchFake } from '../helpers/notion-fetch-fake';
@@ -190,6 +190,22 @@ describe('the delegation route', () => {
 		expect(result.status).toBe(200);
 		const { DELEGATION_TIMEOUT_MS } = await import('../../src/lib/server/live-delegation');
 		expect(DELEGATION_TIMEOUT_MS).toBeGreaterThanOrEqual(120_000);
+	});
+
+	test('a long thread sends only its newest turns, in order, then the task', async () => {
+		const { project, store, thread, deps } = await setup();
+		const older = Array.from({ length: 60 }, (_, i): Turn => ({ id: `typed-${i}`, role: i % 2 ? 'assistant' : 'user', parts: [{ type: 'text', text: `line ${i}` }] }));
+		await store.saveTurns(project.project_id, thread.thread_id, older);
+		const model = new MockLanguageModelV4({ doStream: [says('Done.')] });
+		const result = await handleDelegation(deps(model), project.project_id, { delegation_id: 'long', thread_id: thread.thread_id, task: 'what next?' });
+		expect(result.status).toBe(200);
+		const prompt = model.doStreamCalls[0].prompt;
+		const sent = prompt.filter((message) => message.role !== 'system').map((message) => JSON.stringify(message.content));
+		expect(sent).toHaveLength(DELEGATION_HISTORY_TURNS + 1);
+		expect(sent[0]).toContain(`line ${60 - DELEGATION_HISTORY_TURNS}`);
+		expect(sent.at(-2)).toContain('line 59');
+		expect(sent.at(-1)).toContain('what next?');
+		expect(prompt.some((message) => message.role === 'system')).toBeTrue();
 	});
 
 	test('refusals: bad body, unknown project, no model, a failed model', async () => {

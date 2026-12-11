@@ -131,18 +131,24 @@
 		return payload.data;
 	}
 
+	/** True while `projectId` is still the project this chat shows: an answer for another one is dropped. */
+	const stillOn = (projectId: string) => project?.project_id === projectId;
+
 	async function start(projectSnapshot: Project) {
 		if (busy) return;
 		busy = true;
 		error = null;
 		loadedVersion = projectSnapshot.version;
+		const asked = projectSnapshot.project_id;
 		try {
 			const data = await callAgent({ mode: 'start' });
+			// The operator moved to another project meanwhile: this opening was for the old one.
+			if (!stillOn(asked)) return;
 			assistantMessage = data.message;
 			pendingQuestion = data.next_question;
 			handoff = false;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'The Agent failed to start';
+			if (stillOn(asked)) error = cause instanceof Error ? cause.message : 'The Agent failed to start';
 		} finally {
 			busy = false;
 		}
@@ -185,8 +191,11 @@
 		const answer = option && composer.trim() ? `${primary}\n\nAdditional context: ${composer.trim()}` : primary;
 		busy = true;
 		error = null;
+		const asked = project.project_id;
 		try {
 			const data = await callAgent({ mode: 'answer', expected_version: project.version, question: pendingQuestion, answer });
+			// The answer was saved on its own project; if the operator moved on, that project shows it when opened again.
+			if (!stillOn(asked)) return;
 			composer = '';
 			selectedChoice = null;
 			otherAnswer = '';
@@ -194,9 +203,9 @@
 			pendingQuestion = data.next_question;
 			handoff = data.handoff === 'story';
 			loadedVersion = data.project.version;
-			ui.adoptActiveProject(data.project);
+			ui.adoptIfOpen(data.project);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'The Agent could not answer';
+			if (stillOn(asked)) error = cause instanceof Error ? cause.message : 'The Agent could not answer';
 		} finally {
 			busy = false;
 		}
