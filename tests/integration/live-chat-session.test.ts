@@ -142,7 +142,7 @@ describe('usage route and the ledger', () => {
 		const { deps, projectId, ledger } = await setup();
 		await handleLiveSession(deps, projectId, { sdp: offer });
 		const status = (await handleLiveStatus({ apiKey: KEY, ledger, dailyWarnUsd: null })).body as { data: Record<string, unknown> };
-		expect(status.data).toEqual({ available: true, today_usd: (15 * 0.05) / 60, daily_warn_usd: 2 });
+		expect(status.data).toEqual({ available: true, today_usd: (15 * 0.05) / 60, daily_warn_usd: 2, engine: 'gpt-live', engines: { 'gpt-live': true, 'gemini-live': false } });
 		expect(JSON.stringify(status)).not.toContain(KEY);
 		expect(((await handleLiveStatus({ apiKey: KEY, ledger, dailyWarnUsd: 0.5 })).body as { data: { daily_warn_usd: number } }).data.daily_warn_usd).toBe(0.5);
 	});

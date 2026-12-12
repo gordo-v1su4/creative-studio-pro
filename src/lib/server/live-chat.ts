@@ -10,7 +10,8 @@ import { TALK_LEVEL_BRIEF } from '$lib/domain/heads-up';
 import { SCORE_VOICE_BRIEF } from '$lib/domain/score-voice';
 import { mapBrief } from '$lib/domain/app-map';
 import { intentCost, type IntentUsage } from '$lib/domain/live-intent';
-import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
+import { LIVE_DEFAULT_DAILY_WARN_USD, LIVE_IDLE_TIMEOUT_S, liveSessionCost, type LiveEngine, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
+import { geminiLiveCost, maxTokens, noTokens, type GeminiTokens } from '$lib/domain/gemini-live';
 import type { ConversationStore, Turn } from './conversation-store';
 import type { SeriesRecord } from './series';
 import { seriesFor, storyBrief } from './story-brief';
@@ -80,7 +81,12 @@ export function liveSessionRequest(instructions: string, sdp: string): LiveCreat
 // --- The cost ledger ------------------------------------------------------------------------------------------
 
 const usageSchema = z.object({ active_seconds: z.number().nonnegative().default(0), paused_seconds: z.number().nonnegative().default(0) });
-const entrySchema = z.object({ project_id: z.string(), started_at: z.string(), closed_at: z.string().nullable().default(null) }).merge(usageSchema);
+const tokensSchema = z.object({ text_in: z.number().nonnegative().default(0), audio_in: z.number().nonnegative().default(0), image_in: z.number().nonnegative().default(0), text_out: z.number().nonnegative().default(0), audio_out: z.number().nonnegative().default(0) });
+/** A session's entry. `engine` (R&D): GPT-Live sessions are priced by the second, Gemini Live sessions by their tokens. */
+const entrySchema = z.object({
+	project_id: z.string(), started_at: z.string(), closed_at: z.string().nullable().default(null),
+	engine: z.enum(['gpt-live', 'gemini-live']).default('gpt-live'), tokens: tokensSchema.default(noTokens())
+}).merge(usageSchema);
 /** Live chat 14: the fast model's calls on a day, per model, kept apart from the sessions (its own ledger line). */
 const intentLineSchema = z.object({ calls: z.number().int().nonnegative(), input_tokens: z.number().nonnegative(), cached_tokens: z.number().nonnegative(), output_tokens: z.number().nonnegative() });
 const ledgerSchema = z.object({
@@ -89,6 +95,10 @@ const ledgerSchema = z.object({
 	intents: z.record(z.string(), z.record(z.string(), intentLineSchema)).default({})
 });
 type LedgerFile = z.infer<typeof ledgerSchema>;
+
+/** One session's cost, by how its engine bills. */
+export const entryCost = (entry: { engine?: LiveEngine; tokens?: Partial<GeminiTokens> } & Partial<LiveUsage>) =>
+	entry.engine === 'gemini-live' ? geminiLiveCost(entry.tokens) : liveSessionCost(entry);
 export type LedgerEntry = z.infer<typeof entrySchema>;
 export type IntentLine = z.infer<typeof intentLineSchema>;
 /** A day's total: the sessions and the fast model's calls together; `intent_usd` is the fast model's share. */
@@ -106,7 +116,7 @@ function dayTotal(file: LedgerFile, day: string): LiveDay {
 	const intents = Object.values(file.intents[day] ?? {});
 	const intentUsd = intents.reduce((sum, line) => sum + intentCost(line), 0);
 	return {
-		day, usd: sessions.reduce((sum, entry) => sum + liveSessionCost(entry), 0) + intentUsd, sessions: sessions.length,
+		day, usd: sessions.reduce((sum, entry) => sum + entryCost(entry), 0) + intentUsd, sessions: sessions.length,
 		intent_usd: intentUsd, intent_calls: intents.reduce((sum, line) => sum + line.calls, 0)
 	};
 }
@@ -139,11 +149,11 @@ export class LiveChatLedger {
 	}
 
 	/** A session was opened: it costs its 15 s start from now on, even if the browser never reports again. */
-	open(sessionId: string, projectId: string): Promise<void> {
+	open(sessionId: string, projectId: string, engine: LiveEngine = 'gpt-live'): Promise<void> {
 		const now = this.now();
 		return this.update((file) => {
 			const day = (file.days[dayOf(now)] ??= {});
-			day[sessionId] ??= { project_id: projectId, started_at: now.toISOString(), closed_at: null, active_seconds: 0, paused_seconds: 0 };
+			day[sessionId] ??= { project_id: projectId, started_at: now.toISOString(), closed_at: null, engine, tokens: noTokens(), active_seconds: 0, paused_seconds: 0 };
 		});
 	}
 
@@ -159,22 +169,25 @@ export class LiveChatLedger {
 	 * `record`, answering the session's cost and today's total from the same write (one read of the ledger, not
 	 * three). Null when the ledger never opened that session.
 	 */
-	report(sessionId: string, usage: LiveUsage, closed = false): Promise<{ chat_usd: number; today_usd: number } | null> {
+	report(sessionId: string, usage: LiveUsage | { tokens: Partial<GeminiTokens> }, closed = false): Promise<{ chat_usd: number; today_usd: number } | null> {
 		const now = this.now();
 		return this.update((file) => {
 			const entry = entryOf(file, sessionId);
 			if (!entry) return null;
-			entry.active_seconds = Math.max(entry.active_seconds, usage.active_seconds);
-			entry.paused_seconds = Math.max(entry.paused_seconds, usage.paused_seconds);
+			if ('tokens' in usage) entry.tokens = maxTokens(entry.tokens, usage.tokens);
+			else {
+				entry.active_seconds = Math.max(entry.active_seconds, usage.active_seconds);
+				entry.paused_seconds = Math.max(entry.paused_seconds, usage.paused_seconds);
+			}
 			if (closed) entry.closed_at ??= now.toISOString();
-			return { chat_usd: liveSessionCost(entry), today_usd: dayTotal(file, dayOf(now)).usd };
+			return { chat_usd: entryCost(entry), today_usd: dayTotal(file, dayOf(now)).usd };
 		});
 	}
 
 	/** One session's entry and cost, or null. */
 	async session(sessionId: string): Promise<(LedgerEntry & { usd: number }) | null> {
 		const entry = entryOf(await this.read(), sessionId);
-		return entry ? { ...entry, usd: liveSessionCost(entry) } : null;
+		return entry ? { ...entry, usd: entryCost(entry) } : null;
 	}
 
 	/** One fast-model call (Live chat 14), added to today's line for its model. Priced when read. */
@@ -202,10 +215,20 @@ type Result = { status: number; body: unknown };
 const fail = (status: number, message: string): Result => ({ status, body: { ok: false, error: { message } } });
 
 /** GET `/api/live-chat`: whether Live chat is offered (the key is set), today's total and the warning amount. */
-export async function handleLiveStatus(deps: { apiKey: string | null; ledger: LiveChatLedger | null; dailyWarnUsd: number | null }): Promise<Result> {
-	const today = deps.apiKey && deps.ledger ? (await deps.ledger.day()).usd : 0;
-	const data: LiveStatus = { available: Boolean(deps.apiKey), today_usd: today, daily_warn_usd: deps.dailyWarnUsd ?? LIVE_DEFAULT_DAILY_WARN_USD };
+export async function handleLiveStatus(deps: { apiKey: string | null; geminiKey?: string | null; engine?: LiveEngine; ledger: LiveChatLedger | null; dailyWarnUsd: number | null }): Promise<Result> {
+	const engines: Record<LiveEngine, boolean> = { 'gpt-live': Boolean(deps.apiKey), 'gemini-live': Boolean(deps.geminiKey) };
+	const engine = liveEngineFor(deps.engine ?? 'gpt-live', engines);
+	const available = engines[engine];
+	const today = available && deps.ledger ? (await deps.ledger.day()).usd : 0;
+	const data: LiveStatus = { available, today_usd: today, daily_warn_usd: deps.dailyWarnUsd ?? LIVE_DEFAULT_DAILY_WARN_USD, engine, engines };
 	return { status: 200, body: { ok: true, data } };
+}
+
+/** The engine a call uses: the one chosen in Settings, or the other when only the other has its key. */
+export function liveEngineFor(chosen: LiveEngine, engines: Record<LiveEngine, boolean>): LiveEngine {
+	if (engines[chosen]) return chosen;
+	const other: LiveEngine = chosen === 'gpt-live' ? 'gemini-live' : 'gpt-live';
+	return engines[other] ? other : chosen;
 }
 
 export type LiveSessionDeps = {
@@ -257,13 +280,14 @@ export async function handleLiveSession(deps: LiveSessionDeps, projectId: string
 	return { status: 201, body: { ok: true, data: { session_id: reply.session.id, sdp: reply.transport.sdp, thread_id: thread.thread_id, today_usd: today.usd } } };
 }
 
-const usageBody = z.object({ session_id: z.string().min(1).max(200), usage: usageSchema, closed: z.boolean().default(false) });
+const usageBody = z.object({ session_id: z.string().min(1).max(200), usage: usageSchema.optional(), tokens: tokensSchema.optional(), closed: z.boolean().default(false) })
+	.refine((body) => Boolean(body.usage) !== Boolean(body.tokens), 'Send usage (GPT-Live) or tokens (Gemini Live)');
 
 /** POST `/api/live-chat/usage`: the usage GPT-Live reported to the browser. Answers this chat's and today's totals. */
 export async function handleLiveUsage(deps: { ledger: LiveChatLedger }, raw: unknown): Promise<Result> {
 	const body = usageBody.safeParse(raw);
-	if (!body.success) return fail(400, 'Send { session_id, usage: { active_seconds, paused_seconds } }');
-	const totals = await deps.ledger.report(body.data.session_id, body.data.usage, body.data.closed);
+	if (!body.success) return fail(400, 'Send { session_id, usage: { active_seconds, paused_seconds } } or { session_id, tokens }');
+	const totals = await deps.ledger.report(body.data.session_id, body.data.tokens ? { tokens: body.data.tokens } : body.data.usage!, body.data.closed);
 	if (!totals) return fail(404, 'No such Live chat session');
 	return { status: 200, body: { ok: true, data: totals } };
 }

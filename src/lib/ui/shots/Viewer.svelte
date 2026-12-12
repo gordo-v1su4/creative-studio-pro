@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { screenNow } from '$lib/ui/screen-now.svelte';
 	import { liveSteering } from '$lib/ui/live-steering.svelte';
+	import LiveMarkLayer from '$lib/ui/chat/LiveMarkLayer.svelte';
 	/**
 	 * The viewer (CONTEXT.md: Viewer): the full-size player that opens over the work from any shot or take.
 	 * One take plays straight from its 480p proxy in a plain video element, so nothing has to be decoded
@@ -128,7 +129,9 @@
 		if (!isVideo) return;
 		return liveSteering.player({
 			surface: 'viewer', playing: () => playing, time: () => time, length: () => length,
-			play: () => { playing = true; }, pause: () => { playing = false; rate = 1; }, seek
+			play: () => { playing = true; }, pause: () => { playing = false; rate = 1; }, seek,
+			frame: () => video ?? null,
+			frameLabel: () => `${card ? (codeOf?.(card) ?? card.title) : ''} ${shown?.name ?? ''} at ${time.toFixed(2)} s`.trim()
 		});
 	});
 
@@ -186,6 +189,7 @@
 					onloadedmetadata={(event) => { length = event.currentTarget.duration; if (event.currentTarget.videoHeight) aspect = event.currentTarget.videoWidth / event.currentTarget.videoHeight; }}
 					onclick={() => (playing = !playing)}></video>
 			{/key}
+			<LiveMarkLayer />
 		{:else if shown}
 			<img src={referenceImageUrl(shown.url, 'large')} alt={card?.title ?? ''} />
 		{:else}
@@ -258,7 +262,7 @@
 	.grow { flex: 1; }
 	.code { color: var(--color-ink-3); font: 10.5px var(--font-mono); letter-spacing: 0.01em; white-space: nowrap; }
 	.code.teal { color: var(--color-teal); }
-	.stage { display: flex; min-height: 120px; flex: 1; align-items: center; justify-content: center; overflow: hidden; padding: 2px 14px 6px; container-type: size; }
+	.stage { position: relative; display: flex; min-height: 120px; flex: 1; align-items: center; justify-content: center; overflow: hidden; padding: 2px 14px 6px; container-type: size; }
 	.stage video, .stage img { max-width: 100%; max-height: 100%; border-radius: 6px; background: #000; object-fit: contain; }
 	/* The picture keeps its 16:9 box, as large as the stage allows, so a tall window shows no black above and below it. */
 	.stage video { width: min(100cqw, 100cqh * 16 / 9); height: auto; aspect-ratio: 16 / 9; cursor: pointer; }

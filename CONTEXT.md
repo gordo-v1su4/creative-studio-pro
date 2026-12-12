@@ -263,8 +263,12 @@ The single in-app assistant that reasons about the story, drafts beats and promp
 _Avoid_: NERATE, Stage Agent, assistant, copilot, bot
 
 **Live chat**:
-A spoken session with the Agent that the operator turns on and off. Its voice talks and steers the app; real work (pitches, prompts, story writing, judging the cut) is done by the Agent, the same one the operator types to. Nothing runs or bills while it is off.
+A spoken session with the Agent that the operator turns on and off. Its voice talks and steers the app; real work (pitches, prompts, story writing, judging the cut) is done by the Agent, the same one the operator types to. Nothing runs or bills while it is off. Its voice is GPT-Live, or Gemini Live, which can also watch the player and see the operator's marks (ADR 0020, experimental).
 _Avoid_: voice mode, voice agent, call, second Agent
+
+**Mark**:
+A stroke the operator draws on the player's picture during a Gemini Live call, so the voice sees what "this right here" means. It fades after 20 seconds. Not a **marker** (those sit on a cut's timeline).
+_Avoid_: annotation, circle (in prose), pin
 
 **Heads-up**:
 Something the Agent wants to tell the operator without being asked: a result is ready, a next step is open, or a choice looks off. The app's rules decide when one is due and the Agent words it; it waits, shown on the Agent's mark, until the operator opens it, says "not now", or it no longer applies. It only ever suggests: any spend or real-data change still waits for the operator's yes.

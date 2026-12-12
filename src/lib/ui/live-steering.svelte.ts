@@ -33,6 +33,9 @@ export type SteerPlayer = {
 	entries?: () => SteerEntry[];
 	picked?: () => string[];
 	pick?: (ids: string[]) => void;
+	/** Gemini Live (R&D): the element showing the picture, to grab a frame from, and a line naming it (shot, frame). */
+	frame?: () => CanvasImageSource | null;
+	frameLabel?: () => string;
 	/** The cut's frame rate (Editor 2: a marker lands on a frame). */
 	fps?: () => number;
 };
@@ -93,6 +96,13 @@ class LiveSteering {
 
 	/** The project on screen, or null with none open. */
 	project(): Project | null { return this.handlers.project?.() ?? null; }
+
+	/** The picture on screen now, for Gemini Live to look at (the newest player that can give one). */
+	picture(): { source: CanvasImageSource; label: string } | null {
+		const player = this.players.at(-1);
+		const source = player?.frame?.() ?? null;
+		return player && source ? { source, label: player.frameLabel?.() ?? '' } : null;
+	}
 
 	/** What is playing now, if anything (the newest player). */
 	playback(): SteerPlayback | null {
