@@ -112,7 +112,10 @@ export function geminiSetup(input: { instructions: string; voice?: string; handl
 			model: `models/${input.model ?? GEMINI_LIVE_MODEL}`,
 			generationConfig: {
 				responseModalities: ['AUDIO'],
-				speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: input.voice ?? GEMINI_LIVE_VOICE } } }
+				speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: input.voice ?? GEMINI_LIVE_VOICE } } },
+				// Gemini 4 Live runs non-blocking tools reliably only at the minimal thinking level (reports read 2026-12-11);
+				// 3.8 Live takes no thinking level at all.
+				...((input.model ?? GEMINI_LIVE_MODEL) === 'gemini-4-live' ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } } : {})
 			},
 			systemInstruction: { parts: [{ text: input.instructions }] },
 			tools: GEMINI_LIVE_TOOLS,
