@@ -28,7 +28,13 @@ export const appSettingsSchema = z.object({
 	 */
 	notion: z.object({ api_key: key, template_url: z.string().trim().max(500).nullable().default(null) }).default({ api_key: null, template_url: null }),
 	/** Live chat (ADR 0014): past this many dollars of Live chat in a day the Agent bar shows a warning. Null = the default. */
-	live_chat: z.object({ daily_warn_usd: z.number().min(0).max(1000).nullable().default(null) }).default({ daily_warn_usd: null })
+	live_chat: z.object({
+		daily_warn_usd: z.number().min(0).max(1000).nullable().default(null),
+		/** Which voice a Live chat uses (R&D, 2026-12-11): GPT-Live (ADR 0014) or Gemini Live, which sees the player. */
+		engine: z.enum(['gpt-live', 'gemini-live']).default('gpt-live')
+	}).default({ daily_warn_usd: null, engine: 'gpt-live' }),
+	/** The council (R&D, 2026-12-11): three models judge a locked cut; it runs on a spoken ask up to this many dollars a day. */
+	council: z.object({ daily_usd: z.number().min(0).max(1000).default(5) }).default({ daily_usd: 5 })
 });
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 

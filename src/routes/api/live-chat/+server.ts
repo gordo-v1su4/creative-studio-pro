@@ -17,6 +17,6 @@ export const GET: RequestHandler = status;
 export const POST: RequestHandler = async ({ request }) => {
 	const parsed = z.object({ daily_warn_usd: z.number().min(0).max(1000).nullable() }).safeParse(await request.json().catch(() => null));
 	if (!parsed.success) return json({ ok: false, error: { message: 'daily_warn_usd must be a dollar amount from 0 to 1000, or null' } }, { status: 400 });
-	await getAppSettingsStore().update((settings) => ({ ...settings, live_chat: { daily_warn_usd: parsed.data.daily_warn_usd } }));
+	await getAppSettingsStore().update((settings) => ({ ...settings, live_chat: { ...settings.live_chat, daily_warn_usd: parsed.data.daily_warn_usd } }));
 	return status();
 };

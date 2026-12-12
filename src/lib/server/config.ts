@@ -227,6 +227,11 @@ export function getGeminiKey(): string | null {
 	return env.GEMINI_API_KEY?.trim() || null;
 }
 
+/** The council's Claude seat (R&D): optional; without it the Agent model takes the third seat. */
+export function getAnthropicKey(): string | null {
+	return env.CSP_ANTHROPIC_API_KEY?.trim() || null;
+}
+
 /** The edit pass's dependencies (Editor 5): Gemini, the project, the counter burn, the prompts and the run log. */
 export function getEditorDeps(): EditorDeps {
 	const key = getGeminiKey();
