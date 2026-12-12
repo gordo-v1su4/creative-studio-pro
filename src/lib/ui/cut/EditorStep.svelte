@@ -8,6 +8,9 @@
 	 * as one-line rows, each answered Keep (into your cut, as its working version), Revert (in the copy only) or Deny,
 	 * and undone the same way (domain/editor-notes). A click on a note opens it and puts the playhead there for when
 	 * Picture opens. Nothing here renders or prices anything.
+	 *
+	 * Beside the edit pass, "Ask the council" (R&D, ADR 0019): three models judge the locked version and agree on
+	 * notes; their verdict, scores and notes show as a small card, read-only. A note's row opens Picture at its time.
 	 */
 	import type { Snippet } from 'svelte';
 	import type { Cut, Marker, Project } from '$lib/domain/schemas';
@@ -20,6 +23,8 @@
 	import { ui } from '$lib/ui/app-state.svelte';
 	import { cutView } from './cut-view.svelte';
 	import { editorPass } from './editor-pass.svelte';
+	import { councilRun } from './council-run.svelte';
+	import { SEAT_LABEL } from '$lib/domain/council';
 	import { MARKER_COLOUR, MARKER_KEY, isMissingShotMarker, markerColour, sendMarker } from './marker-client';
 
 	let { project, cut, version, facts, onUpdated, onOpenCopy, ab }: {
@@ -47,6 +52,23 @@
 	const running = $derived(editorPass.busy());
 	$effect(() => { if (version !== null && !copyView) void editorPass.quote(project.project_id, cut.cut_id, version); });
 	const priced = $derived(quote && 'usd' in quote ? quote : null);
+
+	// --- The council (R&D): on a locked version of the operator's cut.
+	const councilQuote = $derived(version === null || copyView ? null : councilRun.quoteFor(project.project_id, cut.cut_id, version));
+	const council = $derived(version === null || copyView ? null : councilRun.stateFor(project.project_id, cut.cut_id, version));
+	const seated = $derived(councilQuote && 'seats' in councilQuote ? councilQuote : null);
+	$effect(() => { if (version !== null && !copyView) void councilRun.quote(project.project_id, cut.cut_id, version); });
+	let question = $state('');
+	const councilTitle = $derived(seated
+		? `${seated.seats.map((seat) => `${seat.label} (${seat.model}, ${seat.sees})`).join(', ')}${seated.missing.length ? `. Not sitting: ${seated.missing.map((seat) => `${seat.label}, ${seat.why}`).join('; ')}` : ''}. They only leave notes: nothing changes in the cut. About ${seated.price} a run, up to $${seated.budget_usd.toFixed(2)} a day.`
+		: 'Asking who sits');
+	const sat = $derived(council?.answer ? council.answer.seats.filter((seat) => seat.ok).length : 0);
+	function seekCouncil(at_s: number) {
+		if (version === null) return;
+		cutView.open(cut.cut_id, version);
+		cutView.startAt = at_s;
+		onOpenCopy();
+	}
 
 	// --- An Editor's copy: its pass, missing shots and notes.
 	const mine = $derived(copyView ? cuts.find((entry) => entry.cut_id === cut.copied_from?.cut_id) ?? null : null);
@@ -170,6 +192,40 @@
 						</button>
 						{#if priced}<span class="code" title="What edit passes have cost today">today ${priced.today_usd.toFixed(2)}</span>{/if}
 					</div>
+					<div class="run council-ask">
+						<input class="ask" type="text" maxlength="1000" bind:value={question} placeholder="Ask the council something (optional)" aria-label="Question for the council" />
+						<button type="button" class="key" disabled={councilRun.busy() || !seated?.available} onclick={() => void councilRun.run(project.project_id, cut.cut_id, version, label, question)} title={councilTitle}>
+							{council?.state === 'doing' ? 'Council sitting…' : 'Ask the council'}
+						</button>
+						{#if seated}<span class="code" title="The council's spend today, of its daily budget (Settings)">${seated.today_usd.toFixed(2)} of ${seated.budget_usd.toFixed(2)}</span>{/if}
+					</div>
+					{#if councilQuote && 'error' in councilQuote}<p class="text dim">{councilQuote.error}</p>{:else if seated && !seated.available}<p class="text dim">{seated.today_usd >= seated.budget_usd ? `Today's council budget ($${seated.budget_usd.toFixed(2)}) is spent.` : 'The council is off: GEMINI_API_KEY is not set.'}</p>{/if}
+					{#if council?.state === 'failed'}<p class="bad" role="alert">{council.error}</p>{/if}
+					{#if council?.answer}
+						{@const answer = council.answer}
+						<div class="council" role="status">
+							<p class="verdict">{answer.verdict}</p>
+							<p class="seats">
+								{#each answer.seats as seat (seat.seat)}
+									<span class={['code', !seat.ok && 'off']} title={seat.error ?? seat.model}>{SEAT_LABEL[seat.seat]} {seat.ok ? `${seat.score_round1 ?? '–'}${seat.score_round2 !== null ? ` → ${seat.score_round2}` : ''}` : 'off'}</span>
+								{/each}
+								<span class="code dimmer">{answer.rounds} round{answer.rounds === 1 ? '' : 's'} · ${answer.usd.toFixed(2)}</span>
+							</p>
+							{#each answer.differ as line (line)}<p class="text dim differ">Differ: {line}</p>{/each}
+							{#if answer.notes.length}
+								<div class="rows">
+									{#each answer.notes as note (note.id)}
+										<button type="button" class="hit crow" onclick={() => seekCouncil(note.at_s)} title="{note.note} · {note.members.map((m) => SEAT_LABEL[m]).join(', ')} · open in Picture here">
+											<span class="code tc">{clock(note.at_s)}</span>
+											<span class="code ccode">{note.code}</span>
+											<span class={['code', 'agree', note.agree >= sat && 'all']}>{note.agree} of {sat}</span>
+											<span class="txt">{note.note}</span>
+										</button>
+									{/each}
+								</div>
+							{/if}
+						</div>
+					{/if}
 					{#if quote && 'error' in quote}<p class="text dim">{quote.error}</p>{:else if priced && !priced.available}<p class="text dim">The Editor is off: GEMINI_API_KEY is not set.</p>{/if}
 					{#if line}
 						<p class="line {line.state}" role="status">
@@ -226,6 +282,25 @@
 	.line .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.line.doing .txt { color: var(--color-teal); }
 	.line.failed .txt { color: var(--color-ink); white-space: normal; }
+
+	/* The council: the ask on one line; its card is plain text on the graphite, no box, rows like the notes'. */
+	.council-ask { margin-top: 6px; }
+	.ask { min-width: 0; flex: 1; max-width: 46ch; height: 24px; border: 0; border-radius: 5px; background: var(--color-raised); padding: 0 8px; color: var(--color-ink); font: 12.5px var(--font-sans); }
+	.ask::placeholder { color: var(--color-ink-3); }
+	.ask:focus-visible { outline: 2px solid var(--color-teal); outline-offset: -2px; }
+	.council { display: flex; min-width: 0; flex-direction: column; gap: 4px; margin-top: 8px; animation: rise 0.24s ease-out; }
+	.verdict { margin: 0; max-width: 74ch; color: var(--color-ink); line-height: 1.5; }
+	.seats { display: flex; min-width: 0; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
+	.seats .off, .dimmer { color: var(--color-ink-3); opacity: 0.7; }
+	.differ { font-size: 11.5px; }
+	.crow { height: 26px; margin: 0 -8px; border-radius: 5px; padding: 0 8px; white-space: nowrap; }
+	.crow:hover { background: var(--color-raised); }
+	.crow .tc { width: 40px; }
+	.ccode { width: 72px; flex: none; overflow: hidden; text-overflow: ellipsis; }
+	.agree { width: 40px; flex: none; }
+	.agree.all { color: var(--color-teal); }
+	@keyframes rise { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+	@media (prefers-reduced-motion: reduce) { .council { animation: none; } }
 
 	/* An Editor's copy: the pass and missing shots stay put; the notes take the rest and scroll inside themselves. */
 	.copy-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }

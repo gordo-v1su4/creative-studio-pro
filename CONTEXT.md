@@ -226,6 +226,18 @@ _Avoid_: Review notes, comments, feedback
 A flag at one frame of a cut's timeline, saying what is there. It has a kind: a note, a change the Editor made, a technical problem in a take (morphing, artifacts, a bad render), or a continuity break (wardrobe, props, screen direction). Every editor's note is a marker.
 _Avoid_: Comment, pin, flag (in prose)
 
+**Council**:
+Three models from three companies that judge one locked cut version together and agree on notes (R&D, ADR 0019). Gemini watches the cut; the other seats see stills of it. It only leaves words: a spoken verdict, the notes it agreed on and where it still differs. It never edits the cut, renders, or writes to the project.
+_Avoid_: Panel, jury, review board, second opinion (the Editor is one model and makes a copy)
+
+**Seat**:
+One model's place on the council: Gemini Pro (watching the mp4), GPT Sol (stills), and Claude Opus (stills), or the project's Agent model in Claude's place when there is no Claude key. A seat that can't sit is reported, never quietly filled by another model.
+_Avoid_: Member, delegate, judge (in prose)
+
+**Council round**:
+One pass of every seat over the same cut. In round 1 each seat gives its notes, a score out of 10 and a summary; notes on the same moment are merged. Round 2 runs only where they don't all agree: each seat reads the merged notes and says agree or disagree to each, and scores again. Then the chair (Gemini) writes the verdict.
+_Avoid_: Pass (an edit pass is the Editor's), iteration
+
 **Score**:
 The project's song: the music the Agent's first cut is made to. The Agent chooses the shots, their order and how many beats each holds; code puts every cut on a beat.
 _Avoid_: Soundtrack, track, music bed (in prose)
