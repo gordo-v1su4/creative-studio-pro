@@ -1,6 +1,10 @@
 import { createGeminiClient } from '$lib/server/gemini';
 import { readFile, stat } from 'node:fs/promises';
 import { EditorRunLog, type EditorDeps } from '$lib/server/editor';
+import OpenAI from 'openai';
+import { CouncilRunLog, createAnthropicPost, type CouncilDeps } from '$lib/server/council';
+import { visionDeps } from '$lib/server/live-vision';
+import { seriesFor, storyBrief } from '$lib/server/story-brief';
 import { burnCounterCut, clipTake } from '$lib/server/counter-cut';
 import { env } from '$env/dynamic/private';
 import { createRenderProviders, type RenderProviders } from './render-providers';
@@ -227,6 +231,11 @@ export function getGeminiKey(): string | null {
 	return env.GEMINI_API_KEY?.trim() || null;
 }
 
+/** The council's Claude seat (R&D): optional; without it the Agent model takes the third seat. */
+export function getAnthropicKey(): string | null {
+	return env.CSP_ANTHROPIC_API_KEY?.trim() || null;
+}
+
 /** The edit pass's dependencies (Editor 5): Gemini, the project, the counter burn, the prompts and the run log. */
 export function getEditorDeps(): EditorDeps {
 	const key = getGeminiKey();
@@ -243,6 +252,28 @@ export function getEditorDeps(): EditorDeps {
 		readStoryCraft: () => readFile(joinPath(process.cwd(), 'prompts', 'story-craft.md'), 'utf8'),
 		series: getSeriesStore(),
 		log: new EditorRunLog(joinPath(dirname(getAppSettingsStore().path), 'editor-runs.jsonl'))
+	};
+}
+
+/** The council's dependencies (R&D, ADR 0019): the three seats' clients, the counter burn, stills, the budget and its run log. */
+export function getCouncilDeps(): CouncilDeps {
+	const gemini = getGeminiKey();
+	const openai = getOpenAIKey();
+	const anthropic = getAnthropicKey();
+	const client = openai ? new OpenAI({ apiKey: openai }) : null;
+	return {
+		gemini: gemini ? createGeminiClient(gemini) : null,
+		openai: client ? (body, options) => client.chat.completions.create(body, options) : null,
+		anthropic: anthropic ? createAnthropicPost(anthropic) : null,
+		// The Agent model and its stills, the way the Live chat's watch reaches them (stills 1024 px wide).
+		agent: (project) => visionDeps(project.project_id, 1024).model(project),
+		frames: (projectId) => visionDeps(projectId, 1024).frames,
+		readProject: (id) => getProjectStore().readProject(id),
+		media: getProjectMedia(),
+		burn: burnCounterCut,
+		story: async (project) => { const series = await seriesFor(project, getSeriesStore()); return series ? storyBrief(series, project) : ''; },
+		budget: async () => (await getAppSettingsStore().read()).council.daily_usd,
+		log: new CouncilRunLog(joinPath(dirname(getAppSettingsStore().path), 'council-runs.jsonl'))
 	};
 }
 

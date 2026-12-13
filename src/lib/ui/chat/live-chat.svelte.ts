@@ -1,4 +1,10 @@
-import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
+import { LIVE_DEFAULT_DAILY_WARN_USD, LiveTranscript, isQuiet, usageOf, type LiveEngine, type LiveStatus, type LiveUsage } from '$lib/domain/live-chat';
+import { GEMINI_FRAME_MS, GEMINI_WATCH_MAX_MS, addUsage, durationMs, noTokens, toolFailure, type GeminiCall, type GeminiEvent, type GeminiTokens } from '$lib/domain/gemini-live';
+import { cutsOf } from '$lib/domain/cuts';
+import { GeminiSocket } from './gemini-socket';
+import { liveMarks } from './live-marks.svelte';
+import { grabFrame } from './live-frame';
+import { councilRun } from '$lib/ui/cut/council-run.svelte';
 import { commentaryFor, delegationTask } from '$lib/domain/live-delegation';
 import { parseSteering, type SteeringCall } from '$lib/domain/live-steering';
 import type { ScoreMove } from '$lib/domain/score-voice';
@@ -90,6 +96,21 @@ class LiveChat {
 	/** Delegated jobs the Agent is working on right now. */
 	working = $state(0);
 	projectId = $state<string | null>(null);
+	/** Which voice the next call uses (Settings → Live chat), and which voices have a key (R&D). */
+	engine = $state<LiveEngine>('gpt-live');
+	engines = $state<Record<LiveEngine, boolean>>({ 'gpt-live': false, 'gemini-live': false });
+	/** Gemini Live is looking at the player now (frames going up). */
+	watching = $state(false);
+
+	// Gemini Live (R&D): the socket, when the call is on it, and what it has used.
+	private gemini: GeminiSocket | null = null;
+	private geminiTokens: GeminiTokens = noTokens();
+	private callStart = 0;
+	private watchTimer: ReturnType<typeof setInterval> | null = null;
+	private watchUntil = 0;
+	private marksSeen = 0;
+	private cancelledCalls = new Set<string>();
+	private resuming = false;
 
 	private pc: RTCPeerConnection | null = null;
 	private channel: RTCDataChannel | null = null;
@@ -136,6 +157,8 @@ class LiveChat {
 		this.available = result.data.available;
 		this.todayUsd = result.data.today_usd;
 		this.warnUsd = result.data.daily_warn_usd;
+		this.engine = result.data.engine ?? 'gpt-live';
+		this.engines = result.data.engines ?? { 'gpt-live': result.data.available, 'gemini-live': false };
 	}
 
 	toggle(projectId: string) {
@@ -151,6 +174,7 @@ class LiveChat {
 	 */
 	async start(projectId: string) {
 		if (this.state !== 'off') return;
+		if (this.engine === 'gemini-live') return this.startGemini(projectId);
 		const attempt = ++this.attempt;
 		const stale = () => attempt !== this.attempt;
 		this.state = 'connecting';
@@ -221,6 +245,7 @@ class LiveChat {
 	 */
 	async stop(reason: string, handshake = true) {
 		if (this.state === 'off' || this.state === 'closing') return;
+		if (this.gemini || this.engine === 'gemini-live') return this.stopGemini(reason);
 		const wasOn = this.state === 'on';
 		if (!wasOn) this.attempt++; // a start still on its way finds itself stale and drops what it made
 		this.state = 'closing';
@@ -246,6 +271,11 @@ class LiveChat {
 	}
 
 	private release() {
+		this.stopWatching();
+		this.gemini?.close();
+		this.gemini = null;
+		this.cancelledCalls.clear();
+		liveMarks.reset();
 		if (this.quietTimer) clearInterval(this.quietTimer);
 		if (this.followTimer) clearInterval(this.followTimer);
 		this.followTimer = null;
@@ -272,24 +302,43 @@ class LiveChat {
 		if (this.channel?.readyState === 'open') this.channel.send(JSON.stringify(event));
 	}
 
+	/** The call is on: the quiet rule, the edit pass's end, and following the screen. Both voices. */
+	private began() {
+		this.state = 'on';
+		this.lastSpeechAt = Date.now();
+		// A job the Agent is still on isn't quiet: the call stays up however long it takes.
+		// An edit pass running counts as a job too: the voice says when it ends.
+		this.quietTimer = setInterval(() => { if (!this.working && !editorPass.busy() && !this.gemini?.speaking && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
+		this.unhearPass?.();
+		this.unhearPass = editorPass.onEnd((end) => {
+			if (this.state !== 'on' || end.project_id !== this.projectId) return;
+			this.lastSpeechAt = Date.now();
+			this.say(passEndCommentary(end), 'editor');
+		});
+		this.follow = followStart(this.openedLine, Date.now());
+		this.followTimer = setInterval(() => this.followTick(), FOLLOW_TICK_MS);
+	}
+
+	/** Something for the voice to say now (an edit pass ended, a heads-up), whichever voice it is. */
+	private say(content: string, kind: string) {
+		if (this.gemini) this.gemini.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `(The app, not the operator:) ${content}` }] }], turnComplete: true } });
+		else this.send({ type: 'session.commentary.append', event_id: `csp_${kind}_${Date.now()}`, delegation_id: null, content });
+	}
+
+	/** A line the voice should know but not answer (what's on screen now). */
+	private note(line: string) {
+		if (!this.gemini) return this.send(screenAppend(line, `csp_screen_${++this.lines}`));
+		// Context only: it would cut the voice off mid-sentence, so it waits until the voice is quiet.
+		if (this.gemini.speaking) return;
+		this.gemini.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `(The app, not the operator:) ${line}` }] }], turnComplete: false } });
+	}
+
 	private onEvent(data: unknown) {
 		let event: { type?: string; delegation?: { id?: string } };
 		try { event = JSON.parse(String(data)); } catch { return; }
 		switch (event.type) {
 			case 'session.started':
-				this.state = 'on';
-				this.lastSpeechAt = Date.now();
-				// A job the Agent is still on isn't quiet: the call stays up however long it takes.
-				// An edit pass running counts as a job too: the voice says when it ends.
-				this.quietTimer = setInterval(() => { if (!this.working && !editorPass.busy() && isQuiet(this.lastSpeechAt, Date.now())) void this.stop('Two quiet minutes'); }, QUIET_CHECK_MS);
-				this.unhearPass?.();
-				this.unhearPass = editorPass.onEnd((end) => {
-					if (this.state !== 'on' || end.project_id !== this.projectId) return;
-					this.lastSpeechAt = Date.now();
-					this.send({ type: 'session.commentary.append', event_id: `csp_editor_${Date.now()}`, delegation_id: null, content: passEndCommentary(end) });
-				});
-				this.follow = followStart(this.openedLine, Date.now());
-				this.followTimer = setInterval(() => this.followTick(), FOLLOW_TICK_MS);
+				this.began();
 				return;
 			case 'session.delegation.created':
 				if (event.delegation?.id) void this.delegate(event.delegation.id, (event as { offset_ms?: unknown }).offset_ms);
@@ -329,11 +378,13 @@ class LiveChat {
 		if (!this.follow || this.state !== 'on' || this.leftProject()) return;
 		const { state, send } = followScreen(this.follow, { line: this.lineNow(), playing: liveSteering.playback()?.playing ?? false, now: Date.now() });
 		this.follow = state;
-		if (send) this.send(screenAppend(send, `csp_screen_${++this.lines}`));
+		if (send) this.note(send);
+		// Gemini Live: drawing on the picture means "look at this", so frames start.
+		if (this.gemini && liveMarks.drawnAt > this.marksSeen) { this.marksSeen = liveMarks.drawnAt; this.startWatching(); }
 		// Heads-up (#145): at a quiet moment (nothing playing, nobody talking, no job handed over), the voice says one.
 		const project = liveSteering.project();
 		const item = this.working || editorPass.busy() ? null : headsUps.toSay({ live: !!project && project.project_id === this.projectId, playing: liveSteering.playback()?.playing ?? false, quiet_ms: Date.now() - this.lastSpeechAt });
-		if (item) { this.lastSpeechAt = Date.now(); this.send({ type: 'session.commentary.append', event_id: `csp_headsup_${Date.now()}`, delegation_id: null, content: headsUpCommentary(item) }); }
+		if (item && !this.gemini?.speaking) { this.lastSpeechAt = Date.now(); this.say(headsUpCommentary(item), 'headsup'); }
 	}
 
 	/** The Story chat reports what it shows; a delegated turn among them has landed. */
@@ -389,23 +440,38 @@ class LiveChat {
 			await this.saveTurns();
 			const { task, turn_ids } = delegationTask(this.transcript?.all() ?? [], since);
 			if (!task) return answer(commentaryFor({ ok: false, error: "the app didn't catch what to do" }));
+			const said = await this.runTask(projectId, task, turn_ids, delegationId, attempt);
+			if (said !== null) answer(said);
+		} finally {
+			this.working = Math.max(0, this.working - 1);
+			this.lastSpeechAt = Date.now();
+		}
+	}
+
+	/**
+	 * One ask, done: a talk level, a score move, a move, a logline pick, a question for the Editor, a picture ask, or
+	 * work for the Agent. Answers what the voice is told (null: the call moved on meanwhile). Shared by both voices:
+	 * GPT-Live hands asks over by delegation, Gemini Live through its `app` tool.
+	 */
+	private async runTask(projectId: string, task: string, turn_ids: string[], delegationId: string, attempt: number): Promise<string | null> {
+		try {
 			// Heads-up (#145): "be quiet", "only when I ask", "speak up" set how much the Agent talks.
 			const level = talkLevelSaid(task);
-			if (level) { headsUps.setLevel(level); return answer(`The app did it: ${talkLevelSay(level)} Say so in a few words.`); }
+			if (level) { headsUps.setLevel(level); return `The app did it: ${talkLevelSay(level)} Say so in a few words.`; }
 			// Score by voice (#147): a score move, or the yes/no to a price question, through the Score panel's own functions.
 			const scored = await scoreVoice.said(task);
-			if (scored) return answer(scored);
+			if (scored) return scored;
 			// A move (play, open DRP_0040, mark that one) is done here at once; anything else is work for the Agent.
 			const moves = parseSteering(task);
-			if (moves && liveSteering.knows(moves)) return answer(await this.steer(moves));
+			if (moves && liveSteering.knows(moves)) return await this.steer(moves);
 			// "The second one" (ticket 10): a pick from the newest loglines card builds the story, as the typed pick does.
 			const choice = loglineChoice(task);
 			const picked = choice === null ? null : await this.pickLogline(projectId, choice);
-			if (picked) return answer(picked);
+			if (picked) return picked;
 			// A question about the Editor's notes (Editor 10) goes to the Editor, when it has made a copy here.
 			const project = liveSteering.project();
 			if (isEditorAsk(task) && project?.project_id === projectId && editorCopyFor(project.production, screenNow.cut?.cut_id ?? null)) {
-				return answer(await this.askEditor(projectId, task));
+				return await this.askEditor(projectId, task);
 			}
 			// Pictures (tickets 9 and 13): a cut point ("find a better place to cut"), the frame on screen ("what's in
 			// this shot?"), or the stretch of the cut around the playhead ("let me watch it") go to the Agent as stills.
@@ -417,32 +483,235 @@ class LiveChat {
 			// says it's the Agent's. Picture asks above never wait on it.
 			if (route === 'delegate') {
 				const intended = await this.intent(projectId, task);
-				if (attempt !== this.attempt) return;
-				if (intended?.score) return answer(await scoreVoice.run(intended.score));
-				if (intended?.moves.length && liveSteering.knows(intended.moves)) return answer(await this.steer(intended.moves));
+				if (attempt !== this.attempt) return null;
+				if (intended?.score) return await scoreVoice.run(intended.score);
+				if (intended?.moves.length && liveSteering.knows(intended.moves)) return await this.steer(intended.moves);
 			}
 			const response = await fetch(`/api/projects/${projectId}/live-chat/${route}`, {
 				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(route === 'delegate' ? DELEGATION_WAIT_MS : WATCH_WAIT_MS),
 				body: JSON.stringify({ delegation_id: delegationId, thread_id: this.shownThread ?? this.threadId ?? undefined, task, turn_ids, screen })
 			});
 			const result = await response.json().catch(() => null) as { ok: boolean; data?: { turn: { id: string }; summary: string; cards: number; card?: CutCard }; error?: { message: string; code?: string } } | null;
-			if (attempt !== this.attempt) return;
+			if (attempt !== this.attempt) return null;
 			const refused = result?.error?.code;
-			if (route === 'watch' && (refused === 'NO_IMAGES' || refused === 'NO_CUT')) return answer(watchRefusal(result!.error!.message));
-			if ((route === 'look' || route === 'cut') && (refused === 'NO_IMAGES' || refused === 'NO_FRAME' || refused === 'NO_CUT_POINT')) return answer(lookRefusal(result!.error!.message));
-			if (!result?.ok || !result.data) return answer(commentaryFor({ ok: false, error: result?.error?.message ?? `the request failed (${response.status})` }));
+			if (route === 'watch' && (refused === 'NO_IMAGES' || refused === 'NO_CUT')) return watchRefusal(result!.error!.message);
+			if ((route === 'look' || route === 'cut') && (refused === 'NO_IMAGES' || refused === 'NO_FRAME' || refused === 'NO_CUT_POINT')) return lookRefusal(result!.error!.message);
+			if (!result?.ok || !result.data) return commentaryFor({ ok: false, error: result?.error?.message ?? `the request failed (${response.status})` });
 			const landing = this.landed(result.data.turn.id);
 			this.savedTurns += 1; // the open Story chat reloads its thread, then reports what it shows
 			// A better cut point is applied at once, as an undoable move on the takes' own trims.
 			const card = result.data.card;
 			const summary = card ? cutSpoken(card, card.trims.length ? await liveSteering.trim(card.trims) : null) : result.data.summary;
-			answer(commentaryFor({ ok: true, summary, cards: result.data.cards, landed: await landing }));
+			return commentaryFor({ ok: true, summary, cards: result.data.cards, landed: await landing });
 		} catch (cause) {
-			answer(commentaryFor({ ok: false, error: (cause as { name?: string })?.name === 'TimeoutError' ? 'it took too long' : cause instanceof Error ? cause.message : String(cause) }));
+			return commentaryFor({ ok: false, error: (cause as { name?: string })?.name === 'TimeoutError' ? 'it took too long' : cause instanceof Error ? cause.message : String(cause) });
+		}
+	}
+
+	// --- Gemini Live (R&D, 2026-12-11) ----------------------------------------------------------------------------
+
+	/**
+	 * A Gemini Live call: the microphone, a token from our server, Google's socket, then the same call as GPT-Live's
+	 * (quiet rule, screen lines, spoken turns saved). Its tools do the work: `app` runs an ask the way a GPT-Live
+	 * hand-over does, `watch` sends the player's frames, `ask_council` has the council judge the locked cut.
+	 */
+	private async startGemini(projectId: string) {
+		const attempt = ++this.attempt;
+		const stale = () => attempt !== this.attempt;
+		this.state = 'connecting';
+		this.error = null; this.ended = null; this.chatUsd = 0;
+		this.projectId = projectId;
+		this.geminiTokens = noTokens();
+		liveSteering.reset();
+		scoreVoice.reset();
+		let mic: MediaStream | null = null;
+		let socket: GeminiSocket | null = null;
+		const dropOwn = () => { mic?.getTracks().forEach((track) => track.stop()); socket?.close(); };
+		try {
+			mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+			if (stale()) return dropOwn();
+			const response = await fetch(`/api/projects/${projectId}/live-chat/gemini`, {
+				method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(SESSION_WAIT_MS),
+				body: JSON.stringify({ screen: this.screen() })
+			});
+			const result = await response.json().catch(() => null) as { ok: boolean; data?: { session_id: string; token: string; ws_url: string; model: string; voice: string; instructions: string; thread_id: string; today_usd: number }; error?: { message: string } } | null;
+			if (stale()) return dropOwn();
+			if (!result?.ok || !result.data) throw new Error(result?.error?.message ?? `Gemini Live could not start (${response.status})`);
+			const data = result.data;
+			this.openedLine = this.lineNow();
+			socket = new GeminiSocket(data.ws_url, data.token, data.instructions, data.voice, data.model, {
+				onEvent: (event) => { if (!stale()) this.onGemini(event, attempt); },
+				onClose: (info) => { if (!stale() && !info.planned) void this.geminiDropped(info.code, info.reason); }
+			});
+			this.sessionId = data.session_id;
+			this.threadId = data.thread_id;
+			this.todayUsd = data.today_usd;
+			this.transcript = new LiveTranscript(`live-${data.session_id}`);
+			await socket.open();
+			if (stale()) return dropOwn();
+			await socket.listen(mic);
+			if (stale()) return dropOwn();
+			this.mic = mic; this.gemini = socket;
+			this.callStart = Date.now();
+			this.marksSeen = Date.now();
+			liveMarks.offered = true;
+			this.began();
+		} catch (cause) {
+			if (stale()) return dropOwn();
+			const name = (cause as { name?: string })?.name;
+			this.error = name === 'NotAllowedError' ? 'Microphone permission was denied' : name === 'TimeoutError' ? 'Gemini Live did not open in time' : cause instanceof Error ? cause.message : String(cause);
+			dropOwn();
+			this.gemini = null;
+			this.release();
+		}
+	}
+
+	private async stopGemini(reason: string) {
+		this.attempt++;
+		this.state = 'closing';
+		this.ended = reason;
+		await this.reportGeminiUsage(true);
+		await this.saveTurns();
+		this.release();
+	}
+
+	/** Google dropped the socket without a goAway first: one try to carry on with the same conversation. */
+	private async geminiDropped(code: number, reason: string) {
+		if (this.state !== 'on') return;
+		if (!(await this.resumeGemini())) {
+			this.error = reason || `Gemini Live closed the connection (${code})`;
+			void this.stop('The call ended');
+		}
+	}
+
+	private async resumeGemini(): Promise<boolean> {
+		const socket = this.gemini;
+		if (!socket?.handle || this.resuming) return false;
+		this.resuming = true;
+		try { await socket.resume(); return true; } catch { return false; } finally { this.resuming = false; }
+	}
+
+	private onGemini(event: GeminiEvent, attempt: number) {
+		const at = Date.now() - this.callStart;
+		switch (event.type) {
+			case 'heard':
+			case 'said':
+				this.lastSpeechAt = Date.now();
+				if (this.transcript?.add({ type: event.type === 'heard' ? 'session.input_transcript.delta' : 'session.output_transcript.delta', delta: event.text, start_ms: at, end_ms: at })) {
+					if (!this.saveTimer) this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.saveTurns(); }, SAVE_AFTER_MS);
+				}
+				return;
+			case 'audio':
+				this.lastSpeechAt = Date.now();
+				return;
+			case 'tool_calls':
+				for (const call of event.calls) void this.geminiTool(call, attempt);
+				return;
+			case 'tool_cancel':
+				for (const id of event.ids) this.cancelledCalls.add(id);
+				return;
+			case 'go_away': {
+				// Google ends the connection soon: open the next one with the resumption handle before it does.
+				const left = durationMs(event.time_left) ?? 0;
+				setTimeout(() => { if (attempt === this.attempt) void this.resumeGemini(); }, Math.max(0, Math.min(left - 500, 5000)));
+				return;
+			}
+			case 'usage':
+				this.geminiTokens = addUsage(this.geminiTokens, event.usage);
+				return;
+			case 'turn_complete':
+				void this.reportGeminiUsage(false);
+				return;
+			case 'error':
+				this.error = event.message;
+				return;
+		}
+	}
+
+	private answerTool(call: GeminiCall, attempt: number, result: string, scheduling?: 'INTERRUPT' | 'WHEN_IDLE' | 'SILENT') {
+		if (attempt !== this.attempt || this.cancelledCalls.delete(call.id)) return;
+		this.gemini?.answer(call.id, call.name, result, scheduling);
+	}
+
+	private async geminiTool(call: GeminiCall, attempt: number) {
+		const projectId = this.projectId;
+		if (!projectId || this.leftProject()) return;
+		if (call.name === 'watch') {
+			const on = call.args.on !== false;
+			if (!on) { this.stopWatching(); return this.answerTool(call, attempt, 'Stopped looking at the player.'); }
+			const picture = liveSteering.picture();
+			if (!picture) return this.answerTool(call, attempt, toolFailure('show you the picture', 'no player is open on screen (open a shot\'s take, a selection or the cut)'));
+			this.startWatching();
+			return this.answerTool(call, attempt, `Watching ${picture.label || 'the player'}: a frame about once a second, with the operator's marks when they draw. Turn it off when the look is done.`);
+		}
+		this.working += 1;
+		try {
+			if (call.name === 'app') {
+				const request = typeof call.args.request === 'string' ? call.args.request.trim() : '';
+				if (!request) return this.answerTool(call, attempt, toolFailure('do it', 'the request came through empty'));
+				await this.saveTurns();
+				const turnIds = (this.transcript?.all() ?? []).filter((turn) => turn.role === 'user').slice(-2).map((turn) => turn.id);
+				const said = await this.runTask(projectId, request, turnIds, call.id, attempt);
+				if (said !== null) this.answerTool(call, attempt, said);
+				return;
+			}
+			if (call.name === 'ask_council') return this.answerTool(call, attempt, await this.askCouncil(projectId, typeof call.args.question === 'string' ? call.args.question : ''));
+			this.answerTool(call, attempt, toolFailure(`run ${call.name}`, 'there is no such tool'));
 		} finally {
 			this.working = Math.max(0, this.working - 1);
 			this.lastSpeechAt = Date.now();
 		}
+	}
+
+	/** The council on the newest locked version of the cut on screen; answers what the voice is told. */
+	private async askCouncil(projectId: string, question: string): Promise<string> {
+		const project = liveSteering.project();
+		const cutId = screenNow.stage === 'cut' ? screenNow.cut?.cut_id ?? null : null;
+		const cut = project && cutId ? cutsOf(project.production).find((entry) => entry.cut_id === cutId) : null;
+		const locked = cut?.versions?.at(-1) ?? null;
+		if (!cut || !locked) return toolFailure('ask the council', cut ? `${cut.name} has no locked version yet; lock one in Picture first` : 'no cut is on screen (go to Cut first)');
+		if (councilRun.busy()) return 'The council is already sitting on a cut. Say it will answer when it is done.';
+		const label = `${cut.name} v${String(locked.version).padStart(3, '0')}`;
+		await councilRun.run(projectId, cut.cut_id, locked.version, label, question);
+		const answer = councilRun.current;
+		if (!answer || answer.state !== 'done' || !answer.answer) return toolFailure('get a verdict from the council', answer?.error ?? 'it did not answer');
+		const seats = answer.answer.seats.filter((seat) => seat.ok);
+		const scores = seats.map((seat) => `${seat.seat} ${seat.score_round2 ?? seat.score_round1 ?? '?'}/10`).join(', ');
+		const top = answer.answer.notes.filter((note) => note.agree >= 2).slice(0, 3).map((note) => `at ${note.at_s.toFixed(1)} s${note.code ? ` (${note.code})` : ''}: ${note.note}`).join(' | ');
+		return `The council on ${label} (${scores}): ${answer.answer.verdict}${top ? ` Notes most of them agreed on: ${top}.` : ''} All ${answer.answer.notes.length} notes are in Cut → Editor. Say the verdict in two or three sentences, then offer to go through the notes.`;
+	}
+
+	/** Frames of the player go up about once a second, until the look ends or a minute passes with no new ask. */
+	private startWatching() {
+		this.watchUntil = Date.now() + GEMINI_WATCH_MAX_MS;
+		if (this.watchTimer) return;
+		this.watching = true;
+		const tick = () => {
+			if (!this.gemini || Date.now() > this.watchUntil) return this.stopWatching();
+			const picture = liveSteering.picture();
+			if (!picture) return;
+			const frame = grabFrame(picture.source, picture.label, liveMarks.strokes);
+			if (frame) this.gemini.sendFrame(frame);
+		};
+		tick();
+		this.watchTimer = setInterval(tick, GEMINI_FRAME_MS);
+	}
+
+	private stopWatching() {
+		if (this.watchTimer) clearInterval(this.watchTimer);
+		this.watchTimer = null;
+		this.watching = false;
+	}
+
+	private async reportGeminiUsage(closed: boolean) {
+		if (!this.sessionId?.startsWith('gl_')) return;
+		const result = await fetch('/api/live-chat/usage', {
+			method: 'POST', headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ session_id: this.sessionId, tokens: this.geminiTokens, closed })
+		}).then((r) => r.json()).catch(() => null) as { ok: boolean; data?: { chat_usd: number; today_usd: number } } | null;
+		if (!result?.ok || !result.data) return;
+		this.chatUsd = result.data.chat_usd;
+		this.todayUsd = result.data.today_usd;
 	}
 
 	/** The moves, done; a question they leave (#159: Build mix's "Want me to build it?") waits for the spoken yes. */

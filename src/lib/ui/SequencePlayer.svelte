@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import { liveSteering } from '$lib/ui/live-steering.svelte';
+	import LiveMarkLayer from '$lib/ui/chat/LiveMarkLayer.svelte';
 	import type { SpeedPoint } from '$lib/media/speed-curve';
 	/**
 	 * What the player plays and where its edits go. A selection (the shift-clicked beats)
@@ -620,6 +621,8 @@
 		entries: () => clips.map((clip, i) => ({ id: clip.id, card_id: clip.cardId, start_s: starts[i] ?? 0 })),
 		picked: () => [...picking.picked],
 		fps: () => editFps,
+		frame: () => canvas ?? null,
+		frameLabel: () => `${counterShot ?? ''} ${frameTimecode(programTime, editFps)}`.trim(),
 		pick: (ids) => { const known = new Set(clips.map((clip) => clip.id)); const picked = ids.filter((id) => known.has(id)); picking = { picked, anchor: picked[0] ?? null, selected: picked[0] ?? null }; }
 	}));
 
@@ -1412,6 +1415,7 @@
 				{#if standIn}<div class="cover" style={standIn} aria-hidden="true"></div>{/if}
 				<video bind:this={seekPreview} muted playsinline preload="auto" aria-hidden="true" class="cover peek" style:visibility={previewVisible ? 'visible' : 'hidden'} onloadedmetadata={seekPreviewAfterMetadata} onseeked={showSeekPreview} onloadeddata={showSeekPreview}></video>
 				<FrameCounter shot={counterShot} timecode={frameTimecode(programTime, editFps)} />
+				<LiveMarkLayer />
 			</div>
 		</div>
 		<div class="deck">
@@ -1609,6 +1613,7 @@
 			{#if standIn}<div class="pointer-events-none absolute inset-0 rounded-[3px] bg-black bg-no-repeat" style={standIn} aria-hidden="true"></div>{/if}
 			<video bind:this={seekPreview} muted playsinline preload="auto" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full rounded-[3px] bg-black object-contain" style:visibility={previewVisible ? 'visible' : 'hidden'} onloadedmetadata={seekPreviewAfterMetadata} onseeked={showSeekPreview} onloadeddata={showSeekPreview}></video>
 			<FrameCounter shot={counterShot} timecode={frameTimecode(programTime, editFps)} />
+			<LiveMarkLayer />
 		</div>
 
 		<div class="transport mt-3" role="group" aria-label="Transport">

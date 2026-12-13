@@ -226,6 +226,18 @@ _Avoid_: Review notes, comments, feedback
 A flag at one frame of a cut's timeline, saying what is there. It has a kind: a note, a change the Editor made, a technical problem in a take (morphing, artifacts, a bad render), or a continuity break (wardrobe, props, screen direction). Every editor's note is a marker.
 _Avoid_: Comment, pin, flag (in prose)
 
+**Council**:
+Three models from three companies that judge one locked cut version together and agree on notes (R&D, ADR 0019). Gemini watches the cut; the other seats see stills of it. It only leaves words: a spoken verdict, the notes it agreed on and where it still differs. It never edits the cut, renders, or writes to the project.
+_Avoid_: Panel, jury, review board, second opinion (the Editor is one model and makes a copy)
+
+**Seat**:
+One model's place on the council: Gemini Pro (watching the mp4), GPT Sol (stills), and Claude Opus (stills), or the project's Agent model in Claude's place when there is no Claude key. A seat that can't sit is reported, never quietly filled by another model.
+_Avoid_: Member, delegate, judge (in prose)
+
+**Council round**:
+One pass of every seat over the same cut. In round 1 each seat gives its notes, a score out of 10 and a summary; notes on the same moment are merged. Round 2 runs only where they don't all agree: each seat reads the merged notes and says agree or disagree to each, and scores again. Then the chair (Gemini) writes the verdict.
+_Avoid_: Pass (an edit pass is the Editor's), iteration
+
 **Score**:
 The project's song: the music the Agent's first cut is made to. The Agent chooses the shots, their order and how many beats each holds; code puts every cut on a beat.
 _Avoid_: Soundtrack, track, music bed (in prose)
@@ -251,8 +263,12 @@ The single in-app assistant that reasons about the story, drafts beats and promp
 _Avoid_: NERATE, Stage Agent, assistant, copilot, bot
 
 **Live chat**:
-A spoken session with the Agent that the operator turns on and off. Its voice talks and steers the app; real work (pitches, prompts, story writing, judging the cut) is done by the Agent, the same one the operator types to. Nothing runs or bills while it is off.
+A spoken session with the Agent that the operator turns on and off. Its voice talks and steers the app; real work (pitches, prompts, story writing, judging the cut) is done by the Agent, the same one the operator types to. Nothing runs or bills while it is off. Its voice is GPT-Live, or Gemini Live, which can also watch the player and see the operator's marks (ADR 0020, experimental).
 _Avoid_: voice mode, voice agent, call, second Agent
+
+**Mark**:
+A stroke the operator draws on the player's picture during a Gemini Live call, so the voice sees what "this right here" means. It fades after 20 seconds. Not a **marker** (those sit on a cut's timeline).
+_Avoid_: annotation, circle (in prose), pin
 
 **Heads-up**:
 Something the Agent wants to tell the operator without being asked: a result is ready, a next step is open, or a choice looks off. The app's rules decide when one is due and the Agent words it; it waits, shown on the Agent's mark, until the operator opens it, says "not now", or it no longer applies. It only ever suggests: any spend or real-data change still waits for the operator's yes.

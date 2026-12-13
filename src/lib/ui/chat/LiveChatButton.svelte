@@ -30,14 +30,14 @@
 		<!-- The label never changes (nothing reflows on click): the fill and the dot say it's on. -->
 		<button type="button" class={['tg', 'live-key', live && 'is-live']} onclick={toggle} disabled={liveChat.state === 'closing' || (liveChat.state !== 'off' && !live)} aria-pressed={live}
 			title={live ? 'End the spoken chat and release the microphone' : 'Talk with the Agent out loud. Ends itself after two quiet minutes.'}>
-			<span class={['dot', live && liveChat.state === 'on' && 'on', busy && 'wait']} aria-hidden="true"></span>Live chat
+			<span class={['dot', live && liveChat.state === 'on' && 'on', busy && 'wait']} aria-hidden="true"></span>Live chat{liveChat.engine === 'gemini-live' ? ' · Gemini' : ''}
 		</button>
 		{#if live && busy}
 			<span class="meta">{liveChat.state === 'connecting' ? 'Connecting…' : 'Ending…'}</span>
 		{:else if live && liveSteering.last}
 			<span class="meta move" title={liveSteering.last}>{liveSteering.last}</span>
 		{:else if live}
-			<span class="meta" title={`${liveChat.working ? 'The Agent is working on what you asked. ' : ''}This chat ${formatUsd(liveChat.chatUsd)}: this call's voice time. Today: every call today plus the fast reader. The Agent's own work is billed apart. ${LIVE_PRICE_TEXT}.`}>{#if liveChat.working}<span class="work">Agent working · </span>{/if}<span class="words">this chat&nbsp;</span>{@render usd(liveChat.chatUsd)} · {@render today()}</span>
+			<span class="meta" title={`${liveChat.working ? 'The Agent is working on what you asked. ' : ''}This chat ${formatUsd(liveChat.chatUsd)}: this call's voice time. Today: every call today plus the fast reader. The Agent's own work is billed apart. ${LIVE_PRICE_TEXT}.`}>{#if liveChat.watching}<span class="work">Watching · </span>{/if}{#if liveChat.working}<span class="work">Agent working · </span>{/if}<span class="words">this chat&nbsp;</span>{@render usd(liveChat.chatUsd)} · {@render today()}</span>
 		{:else if liveChat.error}
 			<span class="meta warn" role="alert" title={liveChat.error}>{liveChat.error}</span>
 		{:else if liveChat.ended && liveChat.projectId === projectId}

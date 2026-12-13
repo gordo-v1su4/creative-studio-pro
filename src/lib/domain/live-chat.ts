@@ -16,8 +16,13 @@ export const LIVE_IDLE_TIMEOUT_S = 20;
 export const LIVE_DEFAULT_DAILY_WARN_USD = 2;
 
 export type LiveUsage = { active_seconds: number; paused_seconds: number };
-/** What `GET /api/live-chat` answers: whether Live chat is offered, today's total, and the warning amount. */
-export type LiveStatus = { available: boolean; today_usd: number; daily_warn_usd: number };
+/** Which voice a Live chat uses (R&D): GPT-Live (ADR 0014), or Gemini Live, which also sees the player. */
+export type LiveEngine = 'gpt-live' | 'gemini-live';
+/**
+ * What `GET /api/live-chat` answers: whether Live chat is offered (the chosen engine's key is set), today's total,
+ * the warning amount, the chosen engine and which engines have a key.
+ */
+export type LiveStatus = { available: boolean; today_usd: number; daily_warn_usd: number; engine: LiveEngine; engines: Record<LiveEngine, boolean> };
 /** The published price, as the app says it. */
 export const LIVE_PRICE_TEXT = `GPT-Live costs $${LIVE_RATE_ACTIVE_PER_MIN.toFixed(2)} a minute talking and $${LIVE_RATE_STANDBY_PER_MIN.toFixed(2)} a minute in Standby`;
 
