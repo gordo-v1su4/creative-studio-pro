@@ -45,8 +45,11 @@ export const NO_MAP = 'The app map could not be read. Use the moves above; for w
  * brief (Live chat 14). `{{app_map}}` is the app map (#159, `prompts/app-map.md`): where everything is.
  */
 export function liveInstructions(promptFile: string, fields: LiveFields): string {
-	const at = promptFile.indexOf('\n---\n');
-	const body = at >= 0 ? promptFile.slice(at + 5) : promptFile;
+	// A Windows checkout reads the prompt with CRLF line ends; without this the `---` line isn't found and the header
+	// (with its literal `{{…}}`) would go to the voice.
+	const text = promptFile.replace(/\r\n/g, '\n');
+	const at = text.indexOf('\n---\n');
+	const body = at >= 0 ? text.slice(at + 5) : text;
 	// Heads-up (#145) and Score by voice (#147): the talk level and the score moves are moves too, handled by the app before the others.
 	const filled: Required<LiveFields> = { steering: `${steeringBrief()}\n${TALK_LEVEL_BRIEF}\n${SCORE_VOICE_BRIEF}`, ...fields, story: fields.story || NO_STORY, app_map: mapBrief(fields.app_map ?? '') || NO_MAP };
 	return body.replace(/\{\{(show|project|stage|screen_context|steering|story|app_map)\}\}/g, (_, key: keyof LiveFields) => filled[key]).trim() + '\n';

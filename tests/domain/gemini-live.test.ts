@@ -83,3 +83,9 @@ describe('Gemini Live: messages and audio', () => {
 		expect(toPcm16(new Float32Array([2, -2]), 16_000)).toEqual(new Uint8Array([0xff, 0x7f, 0x00, 0x80]));
 	});
 });
+
+import { liveInstructions } from '../../src/lib/server/live-chat';
+test('a prompt read with CRLF line ends (a Windows checkout) still drops its header', () => {
+	const out = liveInstructions('# Head {{show}}\r\n\r\n---\r\n\r\nShow: {{show}}.\r\n', { show: 'BLR', project: 'TR130', stage: 'Cut', screen_context: '' });
+	expect(out).toBe('Show: BLR.\n');
+});
